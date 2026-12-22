@@ -1,0 +1,214 @@
+name: MOST Windows prototype
+on:
+  workflow_dispatch:
+    inputs:
+      snapshots:
+        description: Print screenshots of chosen screens to the log
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['windows/**', 'shared/**', '.github/workflows/windows.yml']
+permissions:
+  contents: read
+concurrency:
+  group: most-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    # A runner on the owner's computer (repository variable WINDOWS_RUNS_ON,
+    # e.g. ["self-hosted","Windows","X64"]), or GitHub's own when it is unset.
+    runs-on: ${{ fromJSON(vars.WINDOWS_RUNS_ON || '"windows-2022"') }}
+    timeout-minutes: 30
+    # The Windows app lives in windows/; the code shared with Android in shared/.
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.ref }}
+      - name: Verify selected commit
+        shell: pwsh
+        working-directory: .
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) {
+            throw "Selected branch changed. Run the workflow again."
+          }
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: '3.32.8'
+      - name: Generate Windows scaffold
+        shell: pwsh
+        run: |
+          flutter create --platforms=windows --project-name most --org pl.majestic --no-pub generated
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./app/windows/setup.ps1
+      - name: Dependencies
+        working-directory: windows/generated
+        run: flutter pub add file_picker:8.3.7 desktop_drop:0.5.0 shared_preferences:2.5.3 cryptography:2.7.0 webcrypto:0.6.0 ffi:2.2.0 window_manager:0.5.1 qr_flutter:4.1.0
+      - name: Analyze
+        working-directory: windows/generated
+        run: flutter analyze
+      - name: Install NASM for BoringSSL
+        shell: pwsh
+        run: |
+          # A self-hosted runner may have NASM already.
+          if (-not (Test-Path 'C:\Program Files\NASM\nasm.exe') -and -not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          "C:\Program Files\NASM" >> $env:GITHUB_PATH
+      - name: Build native AES library for tests
+        working-directory: windows/generated
+        run: dart run webcrypto:setup
+      - name: Test
+        working-directory: windows/generated
+        run: flutter test
+      # Screenshots for visual review, printed as hex between markers.
+      - name: Screen snapshots
+        if: inputs.snapshots == true
+        working-directory: windows/generated
+        shell: bash
+        run: |
+          MOST_SNAPSHOTS=1 flutter test test/zz_snapshot_test.dart || echo "::warning::Some snapshots failed"
+          for f in test/snapshots/*.png; do
+            echo "SNAP_BEGIN $(basename "$f")"
+            python -c 'import sys; d=open(sys.argv[1],"rb").read().hex(); print("\n".join(d[i:i+3000] for i in range(0,len(d),3000)))' "$f"
+            echo "SNAP_END"
+          done
+      - name: Build Windows
+        shell: pwsh
+        run: |
+          # appVersion and appBuild in main.dart are the single source of the version.
+          $src = Get-Content app/lib/main.dart -Raw
+          $version = [regex]::Match($src, "const appVersion = '(\d+\.\d+\.\d+)-[a-z0-9]+';").Groups[1].Value
+          $build = [regex]::Match($src, 'const appBuild = (\d+);').Groups[1].Value
+          if (-not $version -or -not $build) { throw 'appVersion or appBuild not found in main.dart' }
+          Push-Location generated
+          flutter build windows --release --build-name=$version --build-number=$build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+      - name: Check release startup, single instance and restart
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./app/windows/smoke.ps1
+      # Flutter apps need the Visual C++ runtime, which a clean Windows does
+      # not have. It ships next to most.exe (app-local deployment).
+      - name: Add the Visual C++ runtime
+        shell: pwsh
+        run: |
+          $release = 'generated/build/windows/x64/runner/Release'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe') | Sort-Object FullName -Descending | Select-Object -First 1
+          $crt = (Get-ChildItem (Join-Path $vs 'VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\vcruntime140.dll') | Sort-Object FullName -Descending | Select-Object -First 1).DirectoryName
+          if (-not $dumpbin -or -not $crt) { throw 'Visual C++ tools or runtime not found.' }
+          function Imports { Get-ChildItem $release -Recurse -Include *.exe, *.dll | ForEach-Object {
+            & $dumpbin.FullName /nologo /dependents $_.FullName } | ForEach-Object { $_.Trim().ToLowerInvariant() } |
+            Where-Object { $_ -match '^(msvcp|vcruntime|concrt|vccorlib)[a-z0-9_]*\.dll$' } | Sort-Object -Unique }
+          foreach ($dll in Imports) {
+            Copy-Item (Join-Path $crt $dll) $release -Force
+            Write-Host "app-local: $dll"
+          }
+          foreach ($dll in Imports) {
+            if (-not (Test-Path (Join-Path $release $dll))) { throw "$dll is imported but not shipped." }
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: MOST-Windows-dev
+          path: windows/generated/build/windows/x64/runner/Release/
+          if-no-files-found: error
+          retention-days: 7
+
+      # Signs the package with the MOST upload key (the Android keystore,
+      # added here as UPDATE_KEYSTORE_BASE64 and UPDATE_KEYSTORE_PASSWORD).
+      # The private key only exists in this job's temporary folder.
+      - name: Package and sign development update
+        id: package
+        shell: bash
+        env:
+          KEY_BASE64: ${{ secrets.UPDATE_KEYSTORE_BASE64 }}
+          KEY_PASSWORD: ${{ secrets.UPDATE_KEYSTORE_PASSWORD }}
+        run: |
+          version="$(sed -n "s/^const appVersion = '\(.*\)';/\1/p" app/lib/main.dart)"
+          build="$(sed -n 's/^const appBuild = \([0-9]*\);/\1/p' app/lib/main.dart)"
+          name="MOST-Windows-${version}-b${build}.zip"
+          (cd generated/build/windows/x64/runner/Release && 7z a -tzip "$OLDPWD/$name" . > /dev/null)
+          sha256sum "$name" > "$name.sha256"
+          {
+            echo "name=$name"
+            echo "tag=windows-${version}-b${build}"
+            echo "version=$version"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
+          if [[ -z "$KEY_BASE64" || -z "$KEY_PASSWORD" ]]; then
+            echo "::notice::Update signing key is not configured. The package is neither signed nor published."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          umask 077
+          key="$RUNNER_TEMP/most-update"
+          printf '%s' "$KEY_BASE64" | base64 -d > "$key.p12"
+          openssl version
+          # A pasted secret can end with a line break; the keystore password does not.
+          KEY_PASSWORD="$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')"
+          export KEY_PASSWORD
+          # Java 24+ protects PKCS#12 files with PBMAC1, which older OpenSSL builds
+          # cannot verify. The key itself is still decrypted with the password, so
+          # a wrong password fails at the next check.
+          if ! openssl pkcs12 -in "$key.p12" -passin env:KEY_PASSWORD -nocerts -nodes -out "$key.pem" 2>/dev/null; then
+            openssl pkcs12 -in "$key.p12" -passin env:KEY_PASSWORD -nocerts -nodes -nomacver -out "$key.pem"
+          fi
+          grep -q "PRIVATE KEY" "$key.pem" || { echo "::error::Could not decrypt the update key. Check UPDATE_KEYSTORE_PASSWORD."; exit 1; }
+          openssl pkey -in "$key.pem" -pubout -out "$key.pub.pem"
+          openssl pkey -in "$key.pem" -pubout -outform DER -out "$key.pub.der"
+          openssl dgst -sha256 -sign "$key.pem" -out "$name.sig" "$name"
+          # Signed release manifest: binds the package to its version and build,
+          # so an older signed package cannot be offered again as a newer one.
+          printf 'product=MOST-Windows\nversion=%s\nbuild=%s\nfile=%s\nsha256=%s\n' \
+            "$version" "$build" "$name" "$(sha256sum "$name" | cut -d' ' -f1)" > "$name.release"
+          openssl dgst -sha256 -sign "$key.pem" -out "$name.release.sig" "$name.release"
+          rm -f "$key.pem" "$key.p12"
+          openssl dgst -sha256 -verify "$key.pub.pem" -signature "$name.sig" "$name"
+          openssl dgst -sha256 -verify "$key.pub.pem" -signature "$name.release.sig" "$name.release"
+          public="$(python -c 'import sys; print(open(sys.argv[1], "rb").read().hex())' "$key.pub.der")"
+          echo "UPDATE_PUBLIC_KEY_HEX=$public"
+          expected="$(sed -n "s/^const updatePublicKey = '\([0-9a-f]*\)';/\1/p" app/lib/updater.dart)"
+          if [[ "$public" != "$expected" ]]; then
+            echo "::warning::updatePublicKey in app/lib/updater.dart does not match the signing key. Not publishing."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Publish development update to MOST-Website
+        if: steps.package.outputs.signed == 'true' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MOST_RELEASES_TOKEN }}
+          NAME: ${{ steps.package.outputs.name }}
+          TAG: ${{ steps.package.outputs.tag }}
+          VERSION: ${{ steps.package.outputs.version }}
+          BUILD: ${{ steps.package.outputs.build }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::notice::MOST_RELEASES_TOKEN is not configured. Skipping the update release."
+            exit 0
+          fi
+          repo="3mmajestic/MOST-Website"
+          if gh release view "$TAG" -R "$repo" >/dev/null 2>&1; then
+            echo "::notice::$TAG already exists. Bump appVersion and appBuild to publish an update."
+            exit 0
+          fi
+          gh release create "$TAG" "$NAME" "$NAME.sha256" "$NAME.sig" "$NAME.release" "$NAME.release.sig" -R "$repo" --prerelease --target main \
+            --title "MOST Windows ${VERSION} (build ${BUILD})" \
+            --notes "Wersja testowa MOST Windows ${VERSION} (build ${BUILD}), commit ${GITHUB_SHA::7}. Podpisana kluczem MOST. Bez niezależnego audytu bezpieczeństwa. Instalacja przez aktualizator w aplikacji albo ręcznie: rozpakuj ZIP i uruchom most.exe."
+          # Keep the five newest Windows development releases, by build number.
+          gh release list -R "$repo" --limit 100 --json tagName \
+            --jq '[.[] | select(.tagName | test("^windows-.+-b[0-9]+$"))] | sort_by(.tagName | capture("-b(?<b>[0-9]+)$").b | tonumber) | reverse | .[5:] | .[].tagName' |
+          while read -r old; do
+            gh release delete "$old" -R "$repo" --yes --cleanup-tag
+          done

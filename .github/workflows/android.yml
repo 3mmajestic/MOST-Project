@@ -1,0 +1,286 @@
+name: MOST Android · CI and release build
+
+on:
+  workflow_dispatch:
+    inputs:
+      snapshots:
+        description: "Render screenshots of the main screens into the log"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "shared/**"
+      - ".github/workflows/android.yml"
+
+concurrency:
+  group: most-android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # A runner on the owner's computer (repository variable ANDROID_RUNS_ON,
+    # e.g. ["self-hosted","Linux","X64"] for a runner in WSL), or GitHub's own.
+    runs-on: ${{ fromJSON(vars.ANDROID_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 45
+    # The Android app lives in android/; the code shared with Windows in shared/.
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # GitHub's Ubuntu image has the Android SDK; a self-hosted runner gets it here.
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        if: runner.environment == 'self-hosted'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: "3.32.8"
+          cache: true
+
+      - name: Pin Flutter Android JDK to Java 17
+        run: |
+          flutter config --jdk-dir "$JAVA_HOME"
+          java -version
+
+      - name: Generate Android Flutter scaffold
+        run: flutter create --platforms=android --project-name most --org pl.majestic --no-pub generated
+
+      - name: Add MOST app sources, Android integration and launcher icon
+        shell: bash
+        run: |
+          cp app/pubspec.yaml generated/pubspec.yaml
+          cp app/analysis_options.yaml generated/analysis_options.yaml
+          cp app/lib/*.dart ../shared/lib/*.dart generated/lib/
+          cp app/test/*.dart ../shared/test/*.dart generated/test/
+          mkdir -p generated/android/app/src/main/kotlin/pl/majestic/most
+          cp app/android/MainActivity.kt generated/android/app/src/main/kotlin/pl/majestic/most/MainActivity.kt
+          cp app/android/MostTransferService.kt generated/android/app/src/main/kotlin/pl/majestic/most/MostTransferService.kt
+          mkdir -p generated/android/app/src/main/res
+          cp -R app/android/res/. generated/android/app/src/main/res/
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import xml.etree.ElementTree as ET
+
+          path = Path("generated/android/app/src/main/AndroidManifest.xml")
+          manifest = path.read_text(encoding="utf-8")
+          manifest = re.sub(r'android:label="[^"]+"', 'android:label="MOST"', manifest, count=1)
+          # Flutter's generated manifest already sets android:icon; avoid a duplicate attribute.
+          permissions = [
+              '    <uses-permission android:name="android.permission.INTERNET" />',
+              '    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />',
+              '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />',
+              '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+              '    <uses-permission android:name="android.permission.WAKE_LOCK" />',
+              '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
+          ]
+          for permission in permissions:
+              name = re.search(r'android:name="([^"]+)"', permission).group(1)
+              if name not in manifest:
+                  manifest = manifest.replace("<application", permission + "\n    <application", 1)
+          service = '''    <service
+                      android:name="pl.majestic.most.MostTransferService"
+                      android:exported="false"
+                      android:foregroundServiceType="dataSync" />
+          '''
+          if "MostTransferService" not in manifest:
+              manifest = manifest.replace("</application>", service + "\n</application>", 1)
+          manifest = manifest.replace("<application", '<uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application', 1)
+          share = """
+                      <intent-filter>
+                          <action android:name="android.intent.action.SEND" />
+                          <action android:name="android.intent.action.SEND_MULTIPLE" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="*/*" />
+                      </intent-filter>
+          """
+          manifest = manifest.replace("</activity>", share + "</activity>", 1)
+          # Keep local preferences, diagnostics and transfer history out of automatic backups.
+          manifest = re.sub(r'\s+android:allowBackup="[^"]*"', '', manifest)
+          manifest = manifest.replace("<application", '<application android:allowBackup="false"', 1)
+          application = ET.fromstring(manifest).find("application")
+          if application is None or application.get("{http://schemas.android.com/apk/res/android}allowBackup") != "false":
+              raise RuntimeError("Missing backup opt-out")
+          path.write_text(manifest, encoding="utf-8")
+
+          gradle_path = Path("generated/android/app/build.gradle.kts")
+          gradle = gradle_path.read_text(encoding="utf-8")
+          gradle, count = re.subn(r'(?m)^([ \t]*)ndkVersion\s*=.*$', r'\1ndkVersion = "27.0.12077973"', gradle)
+          if count != 1:
+              raise RuntimeError("Unexpected Flutter NDK configuration")
+          gradle_path.write_text(gradle, encoding="utf-8")
+          PY
+
+      - name: Resolve dependencies
+        working-directory: android/generated
+        run: flutter pub get
+
+      - name: Analyze
+        working-directory: android/generated
+        run: flutter analyze
+
+      - name: Build native AES library for tests
+        working-directory: android/generated
+        run: dart run webcrypto:setup
+      - name: Test
+        working-directory: android/generated
+        run: flutter test
+
+      # Screenshots for visual review, printed as hex between markers. Hex
+      # cannot contain secret values such as the key alias, which GitHub masks.
+      - name: Screen snapshots
+        if: inputs.snapshots == true
+        working-directory: android/generated
+        shell: bash
+        run: |
+          MOST_SNAPSHOTS=1 flutter test test/zz_snapshot_test.dart || echo "::warning::Some snapshots failed"
+          for f in test/snapshots/*.png; do
+            echo "SNAP_BEGIN $(basename "$f")"
+            python3 -c 'import sys; d=open(sys.argv[1],"rb").read().hex(); print("\n".join(d[i:i+3000] for i in range(0,len(d),3000)))' "$f"
+            echo "SNAP_END"
+          done
+
+      - name: Configure production upload-key signing when secrets are available
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Upload-key secrets are not configured. Building a development APK with the generated debug key."
+            exit 0
+          fi
+
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > generated/android/app/most-upload-key.jks
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("generated/android/app/build.gradle.kts")
+          gradle = path.read_text(encoding="utf-8")
+
+          signing = """    signingConfigs {
+                  create("release") {
+                      storeFile = file("most-upload-key.jks")
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+
+          """
+          if 'create("release")' not in gradle:
+              gradle = gradle.replace("android {", "android {\n" + signing, 1)
+
+          debug_line = 'signingConfig = signingConfigs.getByName("debug")'
+          release_line = 'signingConfig = signingConfigs.getByName("release")'
+          if debug_line in gradle:
+              gradle = gradle.replace(debug_line, release_line, 1)
+          elif release_line not in gradle:
+              match = re.search(r'(buildTypes\s*\{\s*release\s*\{)', gradle)
+              if match:
+                  gradle = gradle[:match.end()] + "\n            " + release_line + gradle[match.end():]
+              else:
+                  marker = "\nflutter {"
+                  if marker not in gradle:
+                      raise SystemExit("Could not locate Flutter Gradle block to configure release signing")
+                  gradle = gradle.replace(
+                      marker,
+                      '\nbuildTypes {\n    getByName("release") {\n        ' + release_line + '\n    }\n}\n' + marker,
+                      1,
+                  )
+
+          path.write_text(gradle, encoding="utf-8")
+          PY
+
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build Android APK
+        working-directory: android/generated
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build apk --release
+
+      - name: Build Google Play Android App Bundle
+        if: steps.signing.outputs.ready == 'true'
+        working-directory: android/generated
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build appbundle --release
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: MOST-Android-build
+          path: |
+            android/generated/build/app/outputs/flutter-apk/app-release.apk
+            android/generated/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Show APK signing certificate
+        continue-on-error: true
+        shell: bash
+        run: |
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          echo "apksigner: $signer"
+          "$signer" verify --print-certs generated/build/app/outputs/flutter-apk/app-release.apk 2>&1 | head -20
+
+      # Development updates for the in-app updater. Needs MOST_RELEASES_TOKEN:
+      # a fine-grained token with Contents read and write on MOST-Website only.
+      - name: Publish development update to MOST-Website
+        if: steps.signing.outputs.ready == 'true' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MOST_RELEASES_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::notice::MOST_RELEASES_TOKEN is not configured. Skipping the update release."
+            exit 0
+          fi
+          full="$(sed -n 's/^version: *//p' app/pubspec.yaml)"
+          version="${full%%+*}"
+          build="${full##*+}"
+          tag="android-${version}-b${build}"
+          repo="3mmajestic/MOST-Website"
+          if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            echo "::notice::$tag already exists. Bump the version to publish an update."
+            exit 0
+          fi
+          apk="MOST-Android-${version}-b${build}.apk"
+          cp generated/build/app/outputs/flutter-apk/app-release.apk "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+          gh release create "$tag" "$apk" "$apk.sha256" -R "$repo" --prerelease --target main \
+            --title "MOST Android ${version} (build ${build})" \
+            --notes "Wersja testowa MOST Android ${version} (build ${build}), commit ${GITHUB_SHA::7}. Bez niezależnego audytu bezpieczeństwa. Instalacja przez aktualizator w aplikacji albo ręcznie z pliku APK."
+          # Keep the five newest Android development releases. Sort by the build
+          # number in the tag: createdAt is the date of the tagged commit, the
+          # same for every release that targets the website's main branch.
+          gh release list -R "$repo" --limit 100 --json tagName \
+            --jq '[.[] | select(.tagName | test("^android-.+-b[0-9]+$"))] | sort_by(.tagName | capture("-b(?<b>[0-9]+)$").b | tonumber) | reverse | .[5:] | .[].tagName' |
+          while read -r old; do
+            gh release delete "$old" -R "$repo" --yes --cleanup-tag
+          done

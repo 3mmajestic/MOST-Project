@@ -1,0 +1,595 @@
+part of 'main.dart';
+
+// The v1 offer contains the SHA-256 before any data is sent. Read a path
+// twice instead of holding a copy. Only a non-rewindable picker stream
+// needs a private spool to supply the second pass.
+class TransferSource {
+  TransferSource(this.file);
+  final PlatformFile file;
+  _PartialFile? _spool;
+  bool _cancelled = false;
+
+  Stream<List<int>> _read([int start = 0]) async* {
+    final path = _spool?.file?.path ?? file.path;
+    if (path != null) {
+      yield* File(path).openRead(start);
+    } else if (file.bytes != null) {
+      final bytes = file.bytes!;
+      for (var i = start; i < bytes.length; i += chunkBytes) {
+        yield Uint8List.sublistView(bytes, i, min(bytes.length, i + chunkBytes));
+      }
+    } else {
+      var skip = start;
+      await for (final data in file.readStream!) {
+        if (skip >= data.length) {
+          skip -= data.length;
+        } else {
+          yield skip == 0 ? data : data.sublist(skip);
+          skip = 0;
+        }
+      }
+    }
+  }
+
+  Future<String> prepare(void Function(int) progress) async {
+    if (!validTransferSize(file.size)) throw const FormatException('Invalid size');
+    // A file on disk: often already hashed in the background since it was
+    // chosen, and natively where the platform offers it.
+    final path = file.path;
+    if (path != null && _spool == null) {
+      final known = await FileHashes.hash(path, file.size, progress);
+      if (_cancelled) throw const FormatException('Cancelled');
+      if (known != null) return known;
+    }
+    final hash = FileDigest(size: file.size);
+    var count = 0;
+    final needsSpool = file.path == null && file.bytes == null;
+    if (needsSpool) _spool = _PartialFile(Directory.systemTemp);
+    var complete = false;
+    try {
+      final input = needsSpool ? file.readStream! : _read();
+      await for (final data in input) {
+        if (_cancelled) throw const FormatException('Cancelled');
+        if (data.length > file.size - count) throw const FormatException('Size changed');
+        if (needsSpool && data.isNotEmpty) await _spool!.write(data);
+        await hash.add(data);
+        count += data.length;
+        progress(count);
+      }
+      if (count != file.size) throw const FormatException('Size changed');
+      if (needsSpool) await _spool!.finish();
+      final digest = await hash.base64();
+      complete = true;
+      return digest;
+    } finally {
+      if (!complete) {
+        hash.abandon();
+        await dispose();
+      }
+    }
+  }
+
+  // start: bytes the recipient already holds from an interrupted transfer.
+  Stream<List<int>> chunks({bool binary = false, int start = 0}) async* {
+    if (start < 0 || start > file.size) throw const FormatException('Invalid resume');
+    final block = binary ? binaryChunkBytes : chunkBytes;
+    var count = start;
+    await for (final data in _read(start)) {
+      if (_cancelled) return;
+      if (data.length > file.size - count) throw const FormatException('Size changed');
+      for (var i = 0; i < data.length; i += block) {
+        if (_cancelled) return;
+        final end = min(i + block, data.length);
+        count += end - i;
+        yield data is Uint8List ? Uint8List.sublistView(data, i, end) : data.sublist(i, end);
+      }
+    }
+    if (!_cancelled && count != file.size) throw const FormatException('Size changed');
+  }
+
+  Future<void> dispose() async {
+    _cancelled = true;
+    await _spool?.discard();
+  }
+}
+
+// Writes are awaited by the TCP reader, so slow storage applies backpressure.
+// Cancellation waits for an in-flight write before closing the handle.
+class _PartialFile {
+  _PartialFile(this.root);
+  final Directory root;
+  Directory? _directory;
+  File? file;
+  RandomAccessFile? _writer;
+  Future<void>? _pending;
+  Future<void>? _cleanup;
+  bool _committed = false, _kept = false;
+
+  // Continues an interrupted transfer: appends to MOST's own staging file.
+  _PartialFile.existing(File staged) : root = staged.parent.parent {
+    _directory = staged.parent;
+    file = staged;
+  }
+
+  Future<void> _open() async {
+    if (_writer != null) return;
+    final existing = file;
+    if (existing != null) {
+      _writer = await existing.open(mode: FileMode.writeOnlyAppend);
+      return;
+    }
+    final folder = await root.createTemp('MOST-');
+    _directory = folder;
+    final target = File('${folder.path}${Platform.pathSeparator}.most-part');
+    await target.create(exclusive: true);
+    file = target;
+    _writer = await target.open(mode: FileMode.writeOnly);
+  }
+
+  // Creates the staging file now, before any data arrives.
+  Future<void> prepare() {
+    if (_cleanup != null) throw const FormatException('Cancelled');
+    return _pending = _open();
+  }
+
+  Future<void> write(List<int> data) {
+    if (_cleanup != null) throw const FormatException('Cancelled');
+    return _pending = _write(data);
+  }
+
+  Future<void> _write(List<int> data) async {
+    await _open();
+    await _writer!.writeFrom(data);
+  }
+
+  Future<void> finish() {
+    if (_cleanup != null) throw const FormatException('Cancelled');
+    return _pending = _finish();
+  }
+
+  Future<void> _finish() async {
+    await _open();
+    await _writer!.flush();
+    await _writer!.close();
+    _writer = null;
+  }
+
+  Future<File> publish(String name, bool Function() active) {
+    final result = _publish(name, active);
+    _pending = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  Future<File> _publish(String name, bool Function() active) async {
+    final folder = _directory!;
+    final result = File('${folder.path}${Platform.pathSeparator}$name');
+    if (!active() || _cleanup != null) throw const FormatException('Cancelled');
+    if (name == '.most-part') {
+      _committed = true;
+      return file!;
+    }
+    // Reserve the final name exclusively in our fresh per-transfer directory.
+    await result.create(exclusive: true);
+    try {
+      if (!active() || _cleanup != null) throw const FormatException('Cancelled');
+      await file!.rename(result.path);
+      _committed = true;
+      return result;
+    } finally {
+      if (!_committed) await result.delete();
+    }
+  }
+
+  Future<void> discard() => _cleanup ??= _discard();
+
+  // Closes the file but leaves it on disk, so a later session can resume.
+  Future<bool> keep() async {
+    if (_cleanup == null) _kept = true;
+    await discard();
+    return _kept && !_committed && file != null;
+  }
+
+  Future<void> _discard() async {
+    try { await _pending; } catch (_) { /* Already reported by the caller. */ }
+    if (_committed) return;
+    try { await _writer?.close(); } on FileSystemException { /* Best effort. */ }
+    _writer = null;
+    if (_kept) return;
+    try { await file?.delete(); } on FileSystemException { /* Already removed. */ }
+    // Never delete recursively in a directory selected by the user.
+    try { await _directory?.delete(); } on FileSystemException { /* Not empty. */ }
+  }
+}
+
+// SHA-256 of a file, computed on a background isolate for files of at least
+// [backgroundBytes], so hashing runs on another CPU core in parallel with
+// reading, decryption and the socket. Small files are hashed inline, which
+// avoids the cost of starting an isolate. The digest is the same Dart
+// SHA-256 as in older versions, so offers stay compatible.
+// add() waits while more than [window] bytes are queued, so a fast disk
+// or network cannot grow memory use. Each chunk is copied to the worker,
+// so callers may reuse their buffers.
+class FileDigest {
+  FileDigest({int size = 0}) {
+    if (size >= backgroundBytes) {
+      _worker = _DigestWorker.start()..ignore();
+    } else {
+      _sink = Sha256().newHashSink();
+    }
+  }
+
+  static const backgroundBytes = 1024 * 1024;
+  static const window = 4 * 1024 * 1024;
+  HashSink? _sink;
+  Future<_DigestWorker>? _worker;
+  bool _closed = false;
+
+  // After base64() or abandon() the data is ignored: a write that was in
+  // flight during cancellation must finish quietly, as before.
+  Future<void> add(List<int> data) async {
+    if (_closed || data.isEmpty) return;
+    final sink = _sink;
+    if (sink != null) {
+      sink.add(data);
+      return;
+    }
+    final worker = await _worker!;
+    if (_closed) return;
+    worker.send(data);
+    while (worker.queued > window && !_closed && !worker.failed) {
+      await worker.room();
+    }
+  }
+
+  Future<String> base64() async {
+    _closed = true;
+    final sink = _sink;
+    if (sink != null) {
+      sink.close();
+      return base64Encode((await sink.hash()).bytes);
+    }
+    return base64Encode(await (await _worker!).finish());
+  }
+
+  // Ends an unfinished digest and stops its isolate.
+  void abandon() {
+    if (_closed) return;
+    _closed = true;
+    _worker?.then((worker) => worker.kill(), onError: (Object _) {});
+  }
+}
+
+void _digestMain(SendPort output) {
+  final input = ReceivePort();
+  final sink = Sha256().newHashSink();
+  output.send(input.sendPort);
+  input.listen((message) async {
+    if (message is Uint8List) {
+      sink.add(message);
+      output.send(message.length);
+    } else {
+      sink.close();
+      final digest = Uint8List.fromList((await sink.hash()).bytes);
+      input.close();
+      Isolate.exit(output, digest);
+    }
+  });
+}
+
+class _DigestWorker {
+  _DigestWorker._(this._isolate, this._events, this._input);
+
+  static Future<_DigestWorker> start() async {
+    final events = ReceivePort();
+    final ready = Completer<SendPort>();
+    _DigestWorker? worker;
+    final isolate = await Isolate.spawn(_digestMain, events.sendPort,
+        onError: events.sendPort, onExit: events.sendPort, debugName: 'most-sha256');
+    events.listen((message) {
+      if (message is SendPort) {
+        ready.complete(message);
+      } else if (message is int) {
+        final active = worker!;
+        active.queued -= message;
+        if (active.queued <= FileDigest.window) active._release();
+      } else if (message is Uint8List) {
+        final result = worker!._result;
+        if (!result.isCompleted) result.complete(message);
+        events.close();
+      } else {
+        final error = StateError('SHA-256 worker stopped');
+        if (!ready.isCompleted) ready.completeError(error);
+        worker?._fail(error);
+        events.close();
+      }
+    });
+    return worker = _DigestWorker._(isolate, events, await ready.future);
+  }
+
+  final Isolate _isolate;
+  final ReceivePort _events;
+  final SendPort _input;
+  final _result = Completer<Uint8List>();
+  Completer<void>? _room;
+  int queued = 0;
+  bool failed = false;
+
+  void send(List<int> data) {
+    queued += data.length;
+    _input.send(data is Uint8List ? data : Uint8List.fromList(data));
+  }
+
+  Future<void> room() => (_room ??= Completer<void>()).future;
+
+  void _release() {
+    final room = _room;
+    _room = null;
+    room?.complete();
+  }
+
+  void _fail(Object error) {
+    failed = true;
+    _release();
+    if (!_result.isCompleted) {
+      _result.completeError(error);
+      _result.future.ignore();
+    }
+  }
+
+  Future<Uint8List> finish() {
+    _input.send(null);
+    return _result.future;
+  }
+
+  void kill() {
+    _isolate.kill(priority: Isolate.immediate);
+    _events.close();
+    _fail(StateError('SHA-256 worker abandoned'));
+  }
+}
+
+class IncomingFile {
+  IncomingFile(this.size, {Directory? staging, this.binary = false, File? resume}) {
+    if (!validTransferSize(size)) throw const FormatException('Invalid size');
+    // Keep the existing fast path for tiny messages. Never allocate a buffer
+    // proportional to an untrusted, unbounded offer.
+    bytes = Uint8List(size <= memoryThreshold ? size : 0);
+    if (size > memoryThreshold) {
+      _part = resume != null
+          ? _PartialFile.existing(resume)
+          : _PartialFile(staging ?? Directory.systemTemp);
+    }
+  }
+
+  static const memoryThreshold = 4 * chunkBytes;
+  final int size;
+  final bool binary;
+  late final Uint8List bytes;
+  int length = 0;
+  _PartialFile? _part;
+  late final _hash = FileDigest(size: size);
+
+  void _validate(Object? offset, List<int> data) {
+    if (offset is! int || offset != length || data.isEmpty ||
+        data.length > (binary ? binaryChunkBytes : chunkBytes) || data.length > size - length) {
+      throw const FormatException('Invalid chunk');
+    }
+  }
+
+  void append(Object? offset, List<int> data) {
+    _validate(offset, data);
+    if (_part != null) throw StateError('Use appendChunk for disk writes');
+    bytes.setRange(length, length + data.length, data);
+    // At most memoryThreshold bytes reach this path, below the digest window.
+    unawaited(_hash.add(data));
+    length += data.length;
+  }
+
+  Future<void> appendChunk(Object? offset, List<int> data) async {
+    final part = _part;
+    if (part == null) {
+      append(offset, data);
+    } else {
+      _validate(offset, data);
+      await part.write(data);
+      await _hash.add(data);
+      length += data.length;
+    }
+  }
+
+  Future<void> _verify(String name, String expectedHash) async {
+    if (!validTransferName(name) || length != size) {
+      throw const FormatException('Invalid or incomplete file');
+    }
+    if (await _hash.base64() != expectedHash) {
+      throw const FormatException('Hash mismatch');
+    }
+    final part = _part;
+    if (part != null) {
+      await part.finish();
+      if (await part.file!.length() != size) throw const FormatException('Invalid or incomplete file');
+    }
+  }
+
+  // Reads the bytes kept from an interrupted transfer back into SHA-256, so
+  // the final check still covers the whole file. Returns the resume offset.
+  Future<int> restore({void Function(int done, int total)? progress}) async {
+    final part = _part;
+    final staged = part?.file;
+    if (part == null || staged == null || length != 0) throw const FormatException('Invalid resume');
+    final total = await staged.length();
+    if (total > size) throw const FormatException('Invalid resume');
+    var done = 0;
+    await for (final data in staged.openRead(0, total)) {
+      await _hash.add(data);
+      done += data.length;
+      progress?.call(done, total);
+    }
+    if (done != total) throw const FormatException('Invalid resume');
+    length = total;
+    return total;
+  }
+
+  // Path of the kept partial file, or null when it was deleted instead.
+  Future<String?> keep() async {
+    final part = _part;
+    _hash.abandon();
+    // A complete file is kept too (Android: the save dialog was closed);
+    // sending it again then only checks SHA-256 and saves.
+    if (part == null || length < resumeMinimumBytes || length > size) {
+      await part?.discard();
+      return null;
+    }
+    return await part.keep() ? part.file!.path : null;
+  }
+
+  Directory? get stagingRoot => _part?.root;
+
+  // Path of the staging file, created now so it can be remembered before
+  // the first byte. Null for small files kept in memory.
+  Future<String?> stagedPath() async {
+    final part = _part;
+    if (part == null) return null;
+    await part.prepare();
+    return part.file?.path;
+  }
+
+  Future<void> discard() async {
+    _hash.abandon();
+    await _part?.discard();
+  }
+
+  Future<void> save({
+    required Directory destination,
+    required String name,
+    required String expectedHash,
+    required bool Function() active,
+    required Future<void> Function(File file) onSaved,
+  }) async {
+    try {
+      await _verify(name, expectedHash);
+      if (!active()) return;
+      final part = _part ??= _PartialFile(destination);
+      if (size <= memoryThreshold) {
+        await part.write(bytes);
+        if (!active()) return;
+        await part.finish();
+      }
+      if (!active()) return;
+      final saved = await part.publish(name, active);
+      // The completed file is durable even if the acknowledgement fails.
+      await onSaved(saved);
+    } finally {
+      await discard();
+    }
+  }
+}
+
+// Whole-file SHA-256 of a file on disk, before it is offered.
+//
+// Computed natively where the platform offers it (Android: the system
+// SHA-256 with the CPU's crypto instructions; Windows: CNG), otherwise with
+// the Dart digest on a background isolate. Started as soon as files are
+// chosen, so the offer usually does not wait. Results are remembered per
+// path, size and modification time; a changed file is hashed again, and the
+// receiver still checks every byte against this digest.
+typedef NativeFileHash = Future<String> Function(String path, void Function(int done) progress);
+NativeFileHash? nativeFileHash;
+
+class _HashJob {
+  _HashJob(this.key);
+  final String key;
+  late final Future<String> result;
+  int done = 0;
+  final listeners = <void Function(int)>{};
+  void report(int value) {
+    done = value;
+    for (final listener in listeners.toList()) {
+      listener(value);
+    }
+  }
+}
+
+class FileHashes {
+  // Smaller files hash in a moment while they are offered.
+  static const minimum = 8 * 1024 * 1024;
+  static final _jobs = <String, _HashJob>{};
+
+  static Future<_HashJob?> _job(String path, int size) async {
+    final FileStat stat;
+    try {
+      stat = await File(path).stat();
+    } on FileSystemException {
+      return null;
+    }
+    if (stat.type != FileSystemEntityType.file || stat.size != size) return null;
+    final key = '$path|$size|${stat.modified.microsecondsSinceEpoch}';
+    final running = _jobs[key];
+    if (running != null) return running;
+    final job = _HashJob(key);
+    job.result = _compute(path, size, job.report);
+    _jobs[key] = job;
+    // A failed job is forgotten, so the next attempt starts over.
+    job.result.then((_) {}, onError: (Object _) => _jobs.remove(key));
+    while (_jobs.length > 64) {
+      _jobs.remove(_jobs.keys.first);
+    }
+    return job;
+  }
+
+  static Future<String> _compute(String path, int size, void Function(int) progress) async {
+    final native = nativeFileHash;
+    if (native != null) {
+      try {
+        return await native(path, progress);
+      } catch (_) {
+        // Fall back to the Dart digest below.
+      }
+    }
+    final digest = FileDigest(size: size);
+    var count = 0;
+    try {
+      await for (final data in File(path).openRead()) {
+        await digest.add(data);
+        count += data.length;
+        progress(count);
+      }
+      if (count != size) throw const FormatException('Size changed');
+      return await digest.base64();
+    } catch (_) {
+      digest.abandon();
+      rethrow;
+    }
+  }
+
+  // Starts hashing a chosen file in the background.
+  static void warm(String? path, int size) {
+    if (path == null || size < minimum || !validTransferSize(size)) return;
+    unawaited(() async {
+      try {
+        await (await _job(path, size))?.result;
+      } catch (_) {
+        // Hashed again when the file is offered.
+      }
+    }());
+  }
+
+  // After a transfer that did not complete: a file changed in place with
+  // its size and time kept would otherwise fail again with the same digest.
+  static void forget(String path) => _jobs.removeWhere((key, _) => key.startsWith('$path|'));
+
+  // The digest, or null when the file cannot be hashed this way.
+  static Future<String?> hash(String path, int size, void Function(int) progress) async {
+    final job = await _job(path, size);
+    if (job == null) return null;
+    job.listeners.add(progress);
+    progress(job.done);
+    try {
+      return await job.result;
+    } catch (_) {
+      return null;
+    } finally {
+      job.listeners.remove(progress);
+    }
+  }
+}

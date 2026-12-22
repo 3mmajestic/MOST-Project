@@ -1,0 +1,40 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:most/main.dart';
+
+void main() {
+  test('Discovery labels reject hidden direction changes and extra lines', () {
+    expect(validDeviceLabel('Pokój 2 📱'), isTrue);
+    for (final name in ['   ', 'X' * 65, 'A\nB', 'A\u202eB', 'A\u2066B']) {
+      expect(validDeviceLabel(name), isFalse);
+    }
+  });
+
+  test('Reject empty, short and all-zero shared secrets', () {
+    expect(usableSharedSecret([]), isFalse);
+    expect(usableSharedSecret(List.filled(31, 1)), isFalse);
+    expect(usableSharedSecret(List.filled(32, 0)), isFalse);
+    expect(usableSharedSecret([...List.filled(31, 0), 1]), isTrue);
+  });
+
+  test('Reject misleading display controls in names and manifests', () {
+    for (final mark in ['\u202e', '\u2066', '\ufeff', '\u200b', '\u0085', '\u2028', '\u061c']) {
+      final name = 'obraz${mark}ek.jpg';
+      expect(validTransferName(name), isFalse);
+      expect(parseManifest([['ok', 1], [name, 2]], 2, 'ok', 1), isEmpty);
+    }
+    expect(validTransferName('Łódź 👩‍💻.jpg'), isTrue);
+  });
+
+  test('Review the final extension before granting or consuming consent', () {
+    for (final name in ['foto.jpg.EXE', 'test.ApK', 'dokument.Ps1', 'link.lnk', 'a.xlsm']) {
+      final rows = [('ok.jpg', 10), (name, 20)];
+      expect(validTransferName(name), isTrue);
+      expect(canApproveTogether(rows), isFalse);
+      expect(QueueConsent(rows, 'folder').advance(
+        {'repeat': true, 'count': 2, 'index': 2}, name, 20,
+      ), isNull);
+    }
+    expect(canApproveTogether([('zdjęcie.png', 5), ('opis.txt', 0)]), isTrue);
+    expect(canApproveTogether([]), isFalse);
+  });
+}

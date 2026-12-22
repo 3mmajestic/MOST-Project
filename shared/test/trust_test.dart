@@ -1,0 +1,240 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:most/main.dart';
+
+// Trusted devices: a long-term identity signed over each session. Same test
+// on Windows and Android.
+class _Pipe {
+  final toInitiator = StreamController<String>();
+  final toResponder = StreamController<String>();
+  late final fromResponder = StreamIterator(toInitiator.stream);
+  late final fromInitiator = StreamIterator(toResponder.stream);
+  Future<String?> read(StreamIterator<String> lines) async => await lines.moveNext() ? lines.current : null;
+}
+
+Future<(HandshakeKeys, HandshakeKeys, _Pipe)> _session() async {
+  final pipe = _Pipe();
+  final keys = await Future.wait([
+    exchangeKeys(initiator: true, nextLine: () => pipe.read(pipe.fromResponder), sendLine: pipe.toResponder.add, active: () => true),
+    exchangeKeys(initiator: false, nextLine: () => pipe.read(pipe.fromInitiator), sendLine: pipe.toInitiator.add, active: () => true),
+  ]);
+  return (keys[0]!, keys[1]!, pipe);
+}
+
+Future<DeviceIdentity> _identity(int fill) => DeviceIdentity.fromSeed(List<int>.filled(32, fill));
+
+void main() {
+  test('Both devices learn and verify each other\'s identity', () async {
+    final (a, b, pipe) = await _session();
+    final alice = await _identity(1), bob = await _identity(2);
+    final peers = await Future.wait([
+      exchangeIdentity(initiator: true, shared: a.shared, transcript: a.transcript, own: alice,
+        nextLine: () => pipe.read(pipe.fromResponder), sendLine: pipe.toResponder.add, active: () => true),
+      exchangeIdentity(initiator: false, shared: b.shared, transcript: b.transcript, own: bob,
+        nextLine: () => pipe.read(pipe.fromInitiator), sendLine: pipe.toInitiator.add, active: () => true),
+    ]);
+    expect(peers[0]!.key, base64Encode(bob.publicKey));
+    expect(peers[1]!.key, base64Encode(alice.publicKey));
+    expect(peers[0]!.fingerprint, await identityFingerprint(bob.publicKey));
+    expect(peers[0]!.fingerprint, matches(RegExp(r'^[0-9A-F]{4}( [0-9A-F]{4}){4}$')));
+  });
+
+  test('An identity from another session is rejected', () async {
+    final (a, _, first) = await _session();
+    final alice = await _identity(1);
+    // Capture what Alice sends in the first session.
+    // Alice sends her identity, then the connection ends.
+    await exchangeIdentity(initiator: true, shared: a.shared, transcript: a.transcript, own: alice,
+      nextLine: () async => null, sendLine: first.toResponder.add, active: () => true);
+    final captured = await first.read(first.fromInitiator);
+    expect(captured, startsWith(identityPrefix));
+    // Replay it to Bob in a new session.
+    final (_, b2, second) = await _session();
+    final bob = await _identity(2);
+    final bobSide = exchangeIdentity(initiator: false, shared: b2.shared, transcript: b2.transcript, own: bob,
+      nextLine: () => second.read(second.fromInitiator), sendLine: second.toInitiator.add, active: () => true);
+    second.toResponder.add(captured!);
+    await expectLater(bobSide, throwsA(isA<FormatException>().having((e) => e.message, 'message', 'Invalid identity')));
+  });
+
+  test('The identity seed is kept and reused', () async {
+    String? saved;
+    final store = IdentityStore()..load(null, save: (seed) => saved = seed);
+    final first = await store.identity;
+    expect(saved, isNotNull);
+    final again = IdentityStore()..load(saved);
+    expect((await again.identity).publicKey, first.publicKey);
+    expect(await again.fingerprint, await store.fingerprint);
+    final broken = IdentityStore()..load('not base64!');
+    expect((await broken.identity).publicKey, hasLength(32));
+  });
+
+  test('The trust list remembers, warns about impostors and forgets', () async {
+    List<String>? rows;
+    final store = TrustStore()..persist = (value) => rows = value;
+    final peer = PeerIdentity(base64Encode(List<int>.filled(32, 7)), 'AAAA BBBB CCCC DDDD EEEE');
+    store.remember(peer, 'Laptop Kuby');
+    expect(store.find(peer.key)?.name, 'Laptop Kuby');
+    expect(store.impersonates('laptop kuby', base64Encode(List<int>.filled(32, 8))), isTrue);
+    expect(store.impersonates('Laptop Kuby', peer.key), isFalse);
+    final loaded = TrustStore()..load([...rows!, 'garbage', '{"key":"short"}']);
+    expect(loaded.devices, hasLength(1));
+    expect(loaded.devices.single.fingerprint, peer.fingerprint);
+    store.remove(peer.key);
+    expect(store.find(peer.key), isNull);
+    expect(rows, isEmpty);
+  });
+
+  test('A vault seals the key, the plain copy goes, and a lost box means a new identity', () async {
+    final vault = _FakeVault();
+    final plain = base64Encode(List<int>.filled(32, 9));
+    String? sealed;
+    var dropped = false;
+    final store = IdentityStore()..load(plain, vault: vault,
+        saveSealed: (value) => sealed = value, dropPlain: () => dropped = true);
+    final first = await store.identity;
+    expect(store.protection, 'Test vault');
+    expect(store.fromPlain, isTrue);
+    expect(dropped, isTrue);
+    expect(sealed, isNot(contains(plain)));
+    // Next start: the key comes from the vault only.
+    final again = IdentityStore()..load(null, sealed: sealed, vault: vault);
+    expect((await again.identity).publicKey, first.publicKey);
+    expect(again.fromPlain, isFalse);
+    // Another system cannot open the box: a new key, never the old one.
+    String? saved;
+    final elsewhere = IdentityStore()..load(null, sealed: sealed, vault: _FakeVault(), save: (value) => saved = value);
+    expect((await elsewhere.identity).publicKey, isNot(first.publicKey));
+    expect(elsewhere.sealedLost, isTrue);
+    expect(saved, isNull);
+    // A system that cannot seal keeps the plain key, as before.
+    final none = IdentityStore()..load(plain, vault: _FakeVault(broken: true), dropPlain: () => fail('dropped'));
+    expect((await none.identity).publicKey, first.publicKey);
+    expect(none.protection, isNull);
+  });
+
+  test('The trust list carries an HMAC; a list changed outside MOST is cleared', () async {
+    final identities = IdentityStore()..load(base64Encode(List<int>.filled(32, 4)));
+    List<String> rows = const [];
+    final peer = PeerIdentity(base64Encode(List<int>.filled(32, 7)), 'AAAA BBBB CCCC DDDD EEEE');
+    final store = TrustStore()..persist = (value) => rows = value;
+    store.protect(identities.trustKey);
+    await store.ready!;
+    store.remember(peer, 'Laptop Kuby');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(rows.last, startsWith(TrustStore.macRow));
+    // The saved list loads again as it was.
+    final again = TrustStore()..load(rows);
+    again.protect(identities.trustKey);
+    await again.ready!;
+    expect(again.tampered, isFalse);
+    expect(again.find(peer.key)?.name, 'Laptop Kuby');
+    // Someone adds a device of their own to the saved list.
+    final evil = TrustedDevice(key: base64Encode(List<int>.filled(32, 66)), name: 'Laptop Kuby 2',
+        fingerprint: 'ZZZZ ZZZZ ZZZZ ZZZZ ZZZZ', added: DateTime.now(), seen: DateTime.now());
+    final forged = TrustStore()..load([evil.encode(), ...rows]);
+    forged.protect(identities.trustKey);
+    await forged.ready!;
+    expect(forged.tampered, isTrue);
+    expect(forged.devices, isEmpty);
+    // Without the HMAC row: accepted only while moving from an older version.
+    final stripped = rows.where((row) => !row.startsWith(TrustStore.macRow)).toList();
+    final legacy = TrustStore()..load(stripped);
+    legacy.protect(identities.trustKey, acceptLegacy: () => true);
+    await legacy.ready!;
+    expect(legacy.find(peer.key), isNotNull);
+    final removed = TrustStore()..load([evil.encode(), ...stripped]);
+    removed.protect(identities.trustKey, acceptLegacy: () => false);
+    await removed.ready!;
+    expect(removed.devices, isEmpty);
+  });
+  test('A new identity: a new key, sealed, and the old trusted devices are gone', () async {
+    final vault = _FakeVault();
+    String? sealed;
+    var droppedPlain = false, droppedSealed = false;
+    final store = IdentityStore()..load(base64Encode(List<int>.filled(32, 21)), vault: vault,
+        saveSealed: (value) => sealed = value, dropPlain: () => droppedPlain = true,
+        dropSealed: () => droppedSealed = true);
+    final old = await store.identity;
+    final oldPrint = await store.fingerprint;
+    List<String> rows = const [];
+    final trust = TrustStore()..persist = (value) => rows = value;
+    trust.protect(store.trustKey);
+    await trust.ready!;
+    trust.remember(PeerIdentity(base64Encode(List<int>.filled(32, 8)), 'AAAA BBBB CCCC DDDD EEEE'), 'Telefon');
+    final renewed = await store.renew();
+    await trust.restart(store.trustKey);
+    expect(renewed.publicKey, isNot(old.publicKey));
+    expect(await store.fingerprint, isNot(oldPrint));
+    expect(store.readyKey, renewed.publicKey);
+    expect(store.protection, 'Test vault');
+    expect(droppedPlain, isTrue);
+    expect(droppedSealed, isFalse);
+    expect(trust.devices, isEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(rows, hasLength(1));
+    expect(rows.single, startsWith(TrustStore.macRow));
+    // The next start loads the new key from the vault.
+    final again = IdentityStore()..load(null, sealed: sealed, vault: vault);
+    expect((await again.identity).publicKey, renewed.publicKey);
+    // Without a vault that works, the old sealed key is removed.
+    final plain = IdentityStore()..load(base64Encode(List<int>.filled(32, 22)), sealed: sealed,
+        vault: _FakeVault(broken: true), dropSealed: () => droppedSealed = true, save: (_) {});
+    await plain.renew();
+    expect(droppedSealed, isTrue);
+    expect(plain.protection, isNull);
+  });
+
+  test('Devices unused for 90 days are forgotten', () {
+    final store = TrustStore();
+    final now = DateTime.utc(2026, 12, 19);
+    TrustedDevice device(int seed, String name, int days) => TrustedDevice(key: base64Encode(List<int>.filled(32, seed)),
+        name: name, fingerprint: 'F$seed', added: now.subtract(const Duration(days: 200)),
+        seen: now.subtract(Duration(days: days)));
+    store.load([device(1, 'Stary laptop', 91).encode(), device(2, 'Telefon', 89).encode()]);
+    expect(store.prune(now), 1);
+    expect(store.devices.single.name, 'Telefon');
+  });
+
+  test('Five failed handshakes from one address block it for 10 minutes', () {
+    final guard = AttemptGuard();
+    final start = DateTime(2026, 12, 19, 10);
+    for (var i = 0; i < 4; i++) {
+      expect(guard.failed('192.168.1.50', start.add(Duration(minutes: i))), isFalse);
+    }
+    expect(guard.blockedFor('192.168.1.50', start), isNull);
+    expect(guard.failed('192.168.1.50', start.add(const Duration(minutes: 4))), isTrue);
+    expect(guard.blockedFor('192.168.1.50', start.add(const Duration(minutes: 5))), isNotNull);
+    expect(guard.blockedFor('192.168.1.51', start.add(const Duration(minutes: 5))), isNull);
+    expect(guard.blockedFor('192.168.1.50', start.add(const Duration(minutes: 15))), isNull);
+    // Old failures fall out of the window, and a success clears the count.
+    for (var i = 0; i < 4; i++) {
+      guard.failed('192.168.1.60', start.add(Duration(minutes: i * 4)));
+    }
+    expect(guard.failed('192.168.1.60', start.add(const Duration(minutes: 16))), isFalse);
+    guard.succeeded('192.168.1.60');
+    expect(guard.failed('192.168.1.60', start.add(const Duration(minutes: 17))), isFalse);
+  });
+}
+
+class _FakeVault implements SeedVault {
+  _FakeVault({this.broken = false}) : _id = ++_count;
+  static var _count = 0;
+  final bool broken;
+  final int _id;
+  // Bound to this "system": another one cannot open the box.
+  List<int> get _mask => List<int>.generate(32, (i) => (i * 37 + _id * 101) % 256);
+  @override
+  String get name => 'Test vault';
+  @override
+  Future<String?> seal(List<int> seed) async =>
+      broken ? null : base64Encode([_id, for (var i = 0; i < seed.length; i++) seed[i] ^ _mask[i]]);
+  @override
+  Future<List<int>?> open(String sealed) async {
+    final box = base64Decode(sealed);
+    if (broken || box.length != 33 || box[0] != _id) return null;
+    return [for (var i = 0; i < 32; i++) box[i + 1] ^ _mask[i]];
+  }
+}

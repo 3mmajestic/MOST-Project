@@ -1,0 +1,757 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:most/main.dart';
+
+// Stability of long and repeated transfers over real loopback TCP, with the
+// real encryption, file I/O and SHA-256 checks. Sizes stay small enough for
+// CI (no 100 GB files): what matters is many frames, many files, many
+// sessions, and interruptions at awkward moments.
+
+int _byte(int i, int seed) => (i ^ (i >> 8) ^ (i >> 16) ^ seed) & 255;
+
+Future<File> _writePattern(String path, int size, int seed) async {
+  final sink = File(path).openWrite();
+  const block = 1 << 20;
+  for (var start = 0; start < size; start += block) {
+    final length = start + block > size ? size - start : block;
+    final data = Uint8List(length);
+    for (var i = 0; i < length; i++) {
+      data[i] = _byte(start + i, seed);
+    }
+    sink.add(data);
+  }
+  await sink.close();
+  return File(path);
+}
+
+Future<void> _expectPattern(File file, int size, int seed) async {
+  expect(await file.length(), size, reason: file.path);
+  var offset = 0;
+  await for (final part in file.openRead()) {
+    for (var i = 0; i < part.length; i++) {
+      if (part[i] != _byte(offset + i, seed)) {
+        fail('${file.path}: byte ${offset + i} differs');
+      }
+    }
+    offset += part.length;
+  }
+}
+
+// Anything MOST leaves behind while receiving: partial files, and the
+// per-transfer folders (MOST-xxxx) that never received a finished file.
+Future<List<String>> _leftovers(Directory target) async {
+  final found = <String>[];
+  await for (final entry in target.list(recursive: true)) {
+    if (entry.path.endsWith('.most-part')) found.add(entry.path);
+    if (entry is Directory && entry.path.split(Platform.pathSeparator).last.startsWith('MOST-') &&
+        !await entry.list().any((child) => child is File && !child.path.endsWith('.most-part'))) {
+      found.add(entry.path);
+    }
+  }
+  return found;
+}
+
+Future<List<File>> _received(Directory target) async => [
+  await for (final entry in target.list(recursive: true))
+    if (entry is File && !entry.path.endsWith('.most-part')) entry,
+];
+
+class _Pair {
+  _Pair(this.left, this.right);
+  final MostHomeState left, right;
+  ServerSocket? listener;
+  Socket? outgoing, incoming;
+
+  Future<void> waitFor(String stage, bool Function() ready, {
+    Duration limit = const Duration(seconds: 20),
+    bool disconnecting = false,
+  }) async {
+    final watch = Stopwatch()..start();
+    while (!ready()) {
+      if (watch.elapsed > limit ||
+          (!disconnecting && (left.connection == null || right.connection == null))) {
+        fail('$stage: ${left.connectionStatus} / ${left.transferStatus} / '
+            '${right.connectionStatus} / ${right.transferStatus}');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
+  // A relay between the devices, for tests that cut a transfer at an exact
+  // point: bytes from left to right are counted, and once [cutAt] is reached
+  // the relay passes nothing more and closes both connections. Polling the
+  // received byte count instead could let a fast machine finish the file
+  // before the drop.
+  ServerSocket? relayListener;
+  Socket? relayIn, relayOut;
+  int relayed = 0;
+  int? cutAt;
+  bool cut = false;
+
+  void _cut() {
+    cut = true;
+    relayIn?.destroy();
+    relayOut?.destroy();
+    outgoing?.destroy();
+    incoming?.destroy();
+  }
+
+  Future<void> _openRelay(Future<Socket> accepted) async {
+    relayListener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final fromLeft = relayListener!.first;
+    outgoing = await Socket.connect(relayListener!.address, relayListener!.port, timeout: const Duration(seconds: 5));
+    relayIn = await fromLeft.timeout(const Duration(seconds: 5));
+    relayOut = await Socket.connect(listener!.address, listener!.port, timeout: const Duration(seconds: 5));
+    incoming = await accepted.timeout(const Duration(seconds: 5));
+    relayed = 0;
+    cutAt = null;
+    cut = false;
+    final toRight = relayOut!, toLeft = relayIn!;
+    toLeft.listen((data) {
+      if (cut) return;
+      final limit = cutAt;
+      if (limit != null && relayed + data.length >= limit) {
+        relayed = limit;
+        _cut();
+        return;
+      }
+      relayed += data.length;
+      toRight.add(data);
+    }, onDone: () => toRight.destroy(), onError: (Object _) => toRight.destroy(), cancelOnError: true);
+    toRight.listen((data) {
+      if (!cut) toLeft.add(data);
+    }, onDone: () => toLeft.destroy(), onError: (Object _) => toLeft.destroy(), cancelOnError: true);
+  }
+
+  // A fresh encrypted session: key exchange and approval on both sides.
+  Future<void> connect({bool relay = false}) async {
+    listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final accepted = listener!.first;
+    if (relay) {
+      await _openRelay(accepted);
+    } else {
+      outgoing = await Socket.connect(listener!.address, listener!.port, timeout: const Duration(seconds: 5));
+      incoming = await accepted.timeout(const Duration(seconds: 5));
+    }
+    left.attachConnection(outgoing!, initiator: true);
+    right.attachConnection(incoming!, initiator: false);
+    await waitFor('key exchange', () => left.verificationCode != null && right.verificationCode != null);
+    expect(right.verificationCode, left.verificationCode);
+    await left.approveSession!();
+    await right.approveSession!();
+    await waitFor('approval', () => left.verified && right.verified &&
+        left.sendFrame != null && right.sendFrame != null);
+  }
+
+  // Attaches both sides; [remember] ticks "Remember this device" on each side.
+  Future<void> attach({bool remember = false}) async {
+    listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final accepted = listener!.first;
+    outgoing = await Socket.connect(listener!.address, listener!.port, timeout: const Duration(seconds: 5));
+    incoming = await accepted.timeout(const Duration(seconds: 5));
+    left.attachConnection(outgoing!, initiator: true);
+    right.attachConnection(incoming!, initiator: false);
+    left.trustOnApprove = remember;
+    right.trustOnApprove = remember;
+    await waitFor('key exchange', () => left.verificationCode != null && right.verificationCode != null);
+  }
+
+  Future<void> close() async {
+    left.closeConnectionTransport();
+    right.closeConnectionTransport();
+    outgoing?.destroy();
+    incoming?.destroy();
+    relayIn?.destroy();
+    relayOut?.destroy();
+    relayIn = relayOut = null;
+    await relayListener?.close();
+    relayListener = null;
+    await listener?.close();
+    listener = null;
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+}
+
+Future<void> _withPair(WidgetTester tester, Future<void> Function(_Pair pair, Directory root) body) async {
+  final left = GlobalKey<MostHomeState>();
+  final right = GlobalKey<MostHomeState>();
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(1560, 780);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
+  await tester.pumpWidget(Row(textDirection: TextDirection.ltr, children: [
+    Expanded(child: MostApp(key: left)),
+    Expanded(child: MostApp(key: right)),
+  ]));
+  final pair = _Pair(left.currentState!, right.currentState!);
+  final ok = await tester.runAsync(() async {
+    final root = await Directory.systemTemp.createTemp('most-stability-');
+    try {
+      await body(pair, root);
+      return true;
+    } finally {
+      await pair.close();
+      await root.delete(recursive: true);
+    }
+  });
+  expect(ok, isTrue);
+  await tester.pumpWidget(const SizedBox.shrink());
+}
+
+void main() {
+  testWidgets('QR pairing: a scanned code connects without the code and both remember', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      // The right device shows its QR code; the left one scans it.
+      final key = (await pair.right.identities.identity).publicKey;
+      pair.left.expectPairing(PairingCode('127.0.0.1', key: key, token: pair.right.pairingTokens.current(DateTime.now())));
+      await pair.attach();
+      await pair.waitFor('QR approval', () => pair.left.verified && pair.right.verified);
+      expect(pair.left.trust.devices, hasLength(1));
+      expect(pair.right.trust.devices, hasLength(1));
+      // The token is used up.
+      expect(pair.right.pairingTokens.valid(DateTime.now()), isEmpty);
+      await pair.close();
+
+      // A QR code with another key: someone is in the middle, the scanner stops.
+      final stranger = await DeviceIdentity.fromSeed(List<int>.filled(32, 3));
+      pair.left.trust.clear();
+      pair.right.trust.clear();
+      pair.left.expectPairing(PairingCode('127.0.0.1', key: stranger.publicKey,
+          token: pair.right.pairingTokens.current(DateTime.now())));
+      pair.listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final accepted = pair.listener!.first;
+      pair.outgoing = await Socket.connect(pair.listener!.address, pair.listener!.port);
+      pair.incoming = await accepted.timeout(const Duration(seconds: 5));
+      pair.left.attachConnection(pair.outgoing!, initiator: true);
+      pair.right.attachConnection(pair.incoming!, initiator: false);
+      await pair.waitFor('mismatch', () => pair.left.connection == null, disconnecting: true);
+      expect(pair.left.verificationCode, isNull);
+      expect(pair.left.verified || pair.right.verified, isFalse);
+      expect(securityLog.events.any((e) => e.pl.contains('nie zgadza się z zeskanowanym kodem QR')), isTrue);
+    });
+  });
+
+  testWidgets('Text: a message arrives encrypted and intact, only in a verified session', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      expect(await pair.left.sendText('przed połączeniem'), isFalse);
+      await pair.connect();
+      const text = 'Zażółć gęślą jaźń 🔐\nhttps://example.com/a?b=c "cudzysłów"';
+      expect(await pair.left.sendText(text), isTrue);
+      await pair.waitFor('text', () => pair.right.incomingText != null);
+      expect(pair.right.incomingText, text);
+      expect(await pair.left.sendText('x' * (maxSharedTextBytes + 1)), isFalse);
+      expect(await pair.right.sendText('odpowiedź'), isTrue);
+      await pair.waitFor('reply', () => pair.left.incomingText == 'odpowiedź');
+    });
+  });
+
+  testWidgets('Trust: a remembered device connects without the code, a forgotten one asks again', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      // First time: people compare the code and remember each other.
+      await pair.attach(remember: true);
+      expect(pair.left.peerTrusted || pair.right.peerTrusted, isFalse);
+      await pair.left.approveSession!();
+      await pair.right.approveSession!();
+      await pair.waitFor('first approval', () => pair.left.verified && pair.right.verified);
+      expect(pair.left.trust.devices, hasLength(1));
+      expect(pair.right.trust.devices, hasLength(1));
+      expect(pair.left.trust.devices.single.fingerprint, await pair.right.identities.fingerprint);
+      await pair.close();
+
+      // Next time: both sides prove their identity and approve on their own.
+      await pair.attach();
+      await pair.waitFor('trusted approval', () => pair.left.verified && pair.right.verified);
+      expect(pair.left.peerTrusted && pair.right.peerTrusted, isTrue);
+      await pair.close();
+
+      // One side forgot the other: that side asks for the code again.
+      pair.right.trust.clear();
+      await pair.attach();
+      await pair.waitFor('one-sided trust', () => pair.left.localApproved);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(pair.right.verified, isFalse);
+      expect(pair.right.peerTrusted, isFalse);
+      await pair.right.approveSession!();
+      await pair.waitFor('code compared', () => pair.left.verified && pair.right.verified);
+    });
+  });
+
+  testWidgets('Stability: 24 files of awkward sizes in one session', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      final sender = pair.left, receiver = pair.right;
+      final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
+      receiver.downloadDir = target.path;
+      receiver.keepHistory = true;
+      // Empty, chunk borders, one byte around 64 KiB frames and up to 6 MiB.
+      final sizes = <int>[
+        0, 1, chunkBytes - 1, chunkBytes, chunkBytes + 1, 65535, 65536, 65537,
+        3 * 65536, 1 << 20, (1 << 20) + 1, 6 * 1024 * 1024 + 7,
+        for (var i = 0; i < 12; i++) 1000 + i * 271813,
+      ];
+      final files = <PlatformFile>[];
+      for (var i = 0; i < sizes.length; i++) {
+        final name = 'plik ${i.toString().padLeft(2, '0')} ąę.bin';
+        final file = await _writePattern('${root.path}${Platform.pathSeparator}$name', sizes[i], i);
+        files.add(PlatformFile(name: name, size: sizes[i], path: file.path));
+      }
+      await pair.connect();
+      sender.addFiles(files);
+      await sender.offerFile();
+      for (var i = 0; i < sizes.length; i++) {
+        await pair.waitFor('offer $i', () =>
+            receiver.transferPhase == 'incoming' && receiver.incomingName == files[i].name);
+        await receiver.answerOffer(true);
+        // History is written when the file is saved, before the next offer.
+        await pair.waitFor('file $i', () => receiver.recent.length == i + 1, limit: const Duration(minutes: 1));
+      }
+      await pair.waitFor('batch end', () => sender.transferPhase == 'done' && sender.files.isEmpty);
+      expect(sender.batchSent, sizes.length);
+      final saved = await _received(target);
+      expect(saved.length, sizes.length);
+      for (var i = 0; i < sizes.length; i++) {
+        final file = saved.singleWhere((f) => f.path.endsWith(files[i].name));
+        await _expectPattern(file, sizes[i], i);
+      }
+      expect(receiver.recent.length, sizes.length);
+      await _expectNoLeftovers(target);
+      // Diagnostics keep a bounded history.
+      expect(receiver.transferDiag.records.length, lessThanOrEqualTo(10));
+      expect(sender.transferDiag.records.length, lessThanOrEqualTo(10));
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  testWidgets('Stability: one long 64 MiB transfer in binary mode', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      final sender = pair.left, receiver = pair.right;
+      final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
+      receiver.downloadDir = target.path;
+      const size = 64 * 1024 * 1024 + 13;
+      final source = await _writePattern('${root.path}${Platform.pathSeparator}duży.bin', size, 77);
+      await pair.connect();
+      sender.addFiles([PlatformFile(name: 'duży.bin', size: size, path: source.path)]);
+      await sender.offerFile();
+      await pair.waitFor('offer', () => receiver.transferPhase == 'incoming', limit: const Duration(minutes: 1));
+      final watch = Stopwatch()..start();
+      await receiver.answerOffer(true);
+      await pair.waitFor('long transfer', () => sender.transferPhase == 'done' && receiver.transferPhase == 'done',
+          limit: const Duration(minutes: 3));
+      watch.stop();
+      expect(sender.binaryChunks, isTrue);
+      debugPrint('MOST_STABILITY long bytes=$size ms=${watch.elapsedMilliseconds}');
+      final saved = await _received(target);
+      expect(saved.length, 1);
+      await _expectPattern(saved.single, size, 77);
+      await _expectNoLeftovers(target);
+      expect(receiver.incomingFile, isNull);
+      expect(sender.outgoingSource, isNull);
+    });
+  }, timeout: const Timeout(Duration(minutes: 6)));
+
+  testWidgets('Stability: 8 sessions in a row, both directions', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
+      pair.left.downloadDir = target.path;
+      pair.right.downloadDir = target.path;
+      for (var round = 0; round < 8; round++) {
+        final forward = round.isEven;
+        final sender = forward ? pair.left : pair.right;
+        final receiver = forward ? pair.right : pair.left;
+        final size = 2 * 1024 * 1024 + round * 4099;
+        final name = 'sesja $round.bin';
+        final source = await _writePattern('${root.path}${Platform.pathSeparator}$name', size, 100 + round);
+        await pair.connect();
+        sender.addFiles([PlatformFile(name: name, size: size, path: source.path)]);
+        await sender.offerFile();
+        await pair.waitFor('offer $round', () => receiver.transferPhase == 'incoming');
+        await receiver.answerOffer(true);
+        await pair.waitFor('round $round', () => sender.transferPhase == 'done' && receiver.transferPhase == 'done');
+        await pair.close();
+        await pair.waitFor('closed $round', () => pair.left.connection == null && pair.right.connection == null,
+            disconnecting: true);
+        for (final peer in [pair.left, pair.right]) {
+          expect(peer.transferPhase, 'idle', reason: 'round $round');
+          expect(peer.verified, isFalse);
+          expect(peer.outgoingSource, isNull);
+          expect(peer.incomingFile, isNull);
+          expect(peer.transferTimer?.isActive, isNot(true));
+        }
+      }
+      final saved = await _received(target);
+      expect(saved.length, 8);
+      for (var round = 0; round < 8; round++) {
+        await _expectPattern(saved.singleWhere((f) => f.path.endsWith('sesja $round.bin')),
+            2 * 1024 * 1024 + round * 4099, 100 + round);
+      }
+      await _expectNoLeftovers(target);
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  for (final who in ['receiver', 'sender']) {
+    testWidgets('Stability: $who cancels in the middle, then the same file goes through', (tester) async {
+      await _withPair(tester, (pair, root) async {
+        final sender = pair.left, receiver = pair.right;
+        final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
+        receiver.downloadDir = target.path;
+        const size = 40 * 1024 * 1024 + 5;
+        final source = await _writePattern('${root.path}${Platform.pathSeparator}przerwany.bin', size, 9);
+        final selection = PlatformFile(name: 'przerwany.bin', size: size, path: source.path);
+
+        await pair.connect();
+        sender.addFiles([selection]);
+        await sender.offerFile();
+        await pair.waitFor('offer', () => receiver.transferPhase == 'incoming');
+        await receiver.answerOffer(true);
+        await pair.waitFor('a quarter', () => receiver.transferBytes > size ~/ 4, limit: const Duration(minutes: 1));
+        (who == 'receiver' ? receiver : sender).cancelTransfer();
+        await pair.waitFor('both closed', () => sender.connection == null && receiver.connection == null,
+            disconnecting: true);
+        // The other side learns it was a cancellation, not a broken link.
+        if (who == 'receiver') {
+          expect(sender.connectionStatus, 'Odbiorca anulował transfer');
+        } else {
+          expect(receiver.connectionStatus, 'Nadawca anulował transfer');
+        }
+        for (final peer in [sender, receiver]) {
+          expect(peer.transferPhase, 'idle');
+          expect(peer.incomingFile, isNull);
+          expect(peer.outgoingSource, isNull);
+        }
+        // No partial file may survive, and nothing counts as received.
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(receiver.partials.count, 0);
+        expect(await _received(target), isEmpty);
+        await _expectNoLeftovers(target);
+        expect(receiver.lastSavedPath, isNull);
+        await pair.close();
+
+        await pair.connect();
+        if (sender.files.isEmpty) sender.addFiles([selection]);
+        await sender.offerFile();
+        await pair.waitFor('second offer', () => receiver.transferPhase == 'incoming');
+        await receiver.answerOffer(true);
+        await pair.waitFor('second transfer', () => sender.transferPhase == 'done' && receiver.transferPhase == 'done',
+            limit: const Duration(minutes: 2));
+        final saved = await _received(target);
+        expect(saved.length, 1);
+        await _expectPattern(saved.single, size, 9);
+        await _expectNoLeftovers(target);
+      });
+    }, timeout: const Timeout(Duration(minutes: 5)));
+  }
+
+  // Starts a transfer and breaks the connection like a pulled cable once
+  // the recipient has more than half of the file.
+  // Breaks the connection like a pulled cable once [ready] is true.
+  Future<void> dropWhen(_Pair pair, MostHomeState sender, MostHomeState receiver, bool Function() ready) async {
+    await pair.waitFor('drop point', ready, limit: const Duration(minutes: 1));
+    pair.outgoing!.destroy();
+    pair.incoming!.destroy();
+    await pair.waitFor('both noticed', () => sender.connection == null && receiver.connection == null,
+        disconnecting: true, limit: const Duration(seconds: 30));
+  }
+
+  // Cuts the connection when a bit over half of the file went over the wire (relay),
+  // so the receiver never gets the whole file, however fast the machine.
+  Future<void> dropHalfway(_Pair pair, MostHomeState sender, MostHomeState receiver,
+      PlatformFile selection) async {
+    await pair.connect(relay: true);
+    if (sender.files.isEmpty) sender.addFiles([selection]);
+    await sender.offerFile();
+    await pair.waitFor('offer', () => receiver.transferPhase == 'incoming');
+    // 60 % on the wire: a little over half of the file reaches the disk.
+    pair.cutAt = pair.relayed + selection.size * 3 ~/ 5;
+    await receiver.answerOffer(true);
+    await pair.waitFor('drop point', () => pair.cut, disconnecting: true, limit: const Duration(minutes: 1));
+    await pair.waitFor('both noticed', () => sender.connection == null && receiver.connection == null,
+        disconnecting: true, limit: const Duration(seconds: 30));
+    expect(receiver.recent.where((item) => item.received && item.filename == selection.name), isEmpty,
+        reason: 'the file must not arrive whole before the drop');
+  }
+
+  Future<void> sendAgain(_Pair pair, MostHomeState sender, MostHomeState receiver,
+      PlatformFile selection) async {
+    await pair.close();
+    await pair.connect();
+    if (sender.files.isEmpty) sender.addFiles([selection]);
+    await sender.offerFile();
+    await pair.waitFor('offer again', () => receiver.transferPhase == 'incoming');
+    await receiver.answerOffer(true);
+  }
+
+  testWidgets('Resume: the connection drops, the same file continues where it stopped', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      final sender = pair.left, receiver = pair.right;
+      final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
+      receiver.downloadDir = target.path;
+      const size = 40 * 1024 * 1024 + 3;
+      final source = await _writePattern('${root.path}${Platform.pathSeparator}zerwany.bin', size, 3);
+      final selection = PlatformFile(name: 'zerwany.bin', size: size, path: source.path);
+      await dropHalfway(pair, sender, receiver, selection);
+      for (final peer in [sender, receiver]) {
+        expect(peer.transferPhase, 'idle');
+        expect(peer.incomingFile, isNull);
+        expect(peer.verified, isFalse);
+      }
+      // The received part stays, nothing counts as received yet.
+      await pair.waitFor('part kept', () => receiver.partials.count == 1, disconnecting: true);
+      expect(await _received(target), isEmpty);
+      expect((await _leftovers(target)).where((p) => p.endsWith('.most-part')), hasLength(1));
+      final kept = await receiver.partials.rows.single.file.length();
+      expect(kept, greaterThan(size ~/ 2));
+      expect(receiver.connectionStatus, contains('Wyślij plik ponownie'));
+
+      await sendAgain(pair, sender, receiver, selection);
+      await pair.waitFor('resumed transfer', () => sender.transferPhase == 'done' && receiver.transferPhase == 'done',
+          limit: const Duration(minutes: 2));
+      expect(receiver.resumedFrom, kept);
+      expect(sender.resumedFrom, kept);
+      expect(receiver.transferDiag.records.first.resumedFrom, kept);
+      final saved = await _received(target);
+      expect(saved.length, 1);
+      await _expectPattern(saved.single, size, 3);
+      await _expectNoLeftovers(target);
+      expect(receiver.partials.count, 0);
+    });
+  }, timeout: const Timeout(Duration(minutes: 4)));
+
+  testWidgets('Resume: a download is remembered from its start, so a forced close keeps it', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      final sender = pair.left, receiver = pair.right;
+      final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
+      receiver.downloadDir = target.path;
+      const size = 24 * 1024 * 1024 + 5;
+      final source = await _writePattern('${root.path}${Platform.pathSeparator}zamkniety.bin', size, 29);
+      await pair.connect();
+      sender.addFiles([PlatformFile(name: 'zamkniety.bin', size: size, path: source.path)]);
+      await sender.offerFile();
+      await pair.waitFor('offer', () => receiver.transferPhase == 'incoming');
+      await receiver.answerOffer(true);
+      await pair.waitFor('half', () => receiver.transferBytes > size ~/ 2, limit: const Duration(minutes: 1));
+      // What MOST has already stored, as killing the app would leave it.
+      final stored = receiver.partials.rows.map((row) => row.encode()).toList();
+      expect(stored, hasLength(1));
+      expect(receiver.partials.count, 0, reason: 'a download in progress is not shown as unfinished');
+      final afterRestart = PartialStore()..load(stored);
+      final row = afterRestart.find(receiver.incomingHash!, size, 'zamkniety.bin', target.path);
+      expect(row, isNotNull);
+      expect(await row!.file.length(), greaterThan(size ~/ 2));
+      // Startup cleanup leaves it alone.
+      expect(await removeOrphanParts(target, afterRestart), 0);
+      expect(row.file.existsSync(), isTrue);
+      // A finished download is forgotten.
+      await pair.waitFor('finished', () => sender.transferPhase == 'done' && receiver.transferPhase == 'done',
+          limit: const Duration(minutes: 2));
+      expect(receiver.partials.rows, isEmpty);
+      await _expectPattern((await _received(target)).single, size, 29);
+    });
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  testWidgets('Resume: two drops in a row, each attempt continues from the last one', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      final sender = pair.left, receiver = pair.right;
+      final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
+      receiver.downloadDir = target.path;
+      const size = 48 * 1024 * 1024 + 11;
+      final source = await _writePattern('${root.path}${Platform.pathSeparator}dwa.bin', size, 17);
+      final selection = PlatformFile(name: 'dwa.bin', size: size, path: source.path);
+      await pair.connect();
+      sender.addFiles([selection]);
+      await sender.offerFile();
+      await pair.waitFor('offer', () => receiver.transferPhase == 'incoming');
+      await receiver.answerOffer(true);
+      await dropWhen(pair, sender, receiver, () => receiver.transferBytes > size ~/ 4);
+      await pair.waitFor('first part', () => receiver.partials.count == 1, disconnecting: true);
+      final first = await receiver.partials.rows.single.file.length();
+
+      await sendAgain(pair, sender, receiver, selection);
+      await pair.waitFor('resumed once', () => receiver.transferPhase == 'receiving');
+      expect(receiver.resumedFrom, first);
+      // Soon after resuming, while most of the file is still to come, so a
+      // fast machine cannot finish before the connection breaks.
+      await dropWhen(pair, sender, receiver, () => receiver.transferBytes > first + 4 * 1024 * 1024);
+      await pair.waitFor('second part', () => receiver.partials.count == 1, disconnecting: true);
+      final second = await receiver.partials.rows.single.file.length();
+      expect(second, greaterThan(first));
+
+      await sendAgain(pair, sender, receiver, selection);
+      await pair.waitFor('finished', () => sender.transferPhase == 'done' && receiver.transferPhase == 'done',
+          limit: const Duration(minutes: 2));
+      expect(receiver.resumedFrom, second);
+      await _expectPattern((await _received(target)).single, size, 17);
+      await _expectNoLeftovers(target);
+      expect(receiver.partials.count, 0);
+    });
+  }, timeout: const Timeout(Duration(minutes: 4)));
+
+  testWidgets('A drop while the recipient prepares leaves nothing and the next attempt works', (tester) async {
+    final previous = freeSpaceProbe;
+    addTearDown(() => freeSpaceProbe = previous);
+    await _withPair(tester, (pair, root) async {
+      final sender = pair.left, receiver = pair.right;
+      final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
+      receiver.downloadDir = target.path;
+      const size = 8 * 1024 * 1024;
+      final source = await _writePattern('${root.path}${Platform.pathSeparator}wczesny.bin', size, 23);
+      final selection = PlatformFile(name: 'wczesny.bin', size: size, path: source.path);
+      // Hold the recipient in the middle of its checks.
+      final hold = Completer<void>();
+      freeSpaceProbe = (path) async {
+        await hold.future;
+        return null;
+      };
+      await pair.connect();
+      sender.addFiles([selection]);
+      await sender.offerFile();
+      await pair.waitFor('offer', () => receiver.transferPhase == 'incoming');
+      unawaited(receiver.answerOffer(true));
+      await dropWhen(pair, sender, receiver, () => receiver.transferPhase == 'choosing');
+      hold.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(receiver.incomingFile, isNull);
+      expect(receiver.partials.count, 0);
+      await _expectNoLeftovers(target);
+
+      freeSpaceProbe = (path) async => null;
+      await sendAgain(pair, sender, receiver, selection);
+      await pair.waitFor('finished', () => sender.transferPhase == 'done' && receiver.transferPhase == 'done',
+          limit: const Duration(minutes: 2));
+      expect(receiver.resumedFrom, 0);
+      await _expectPattern((await _received(target)).single, size, 23);
+    });
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  testWidgets('Resume: a damaged kept part is caught by SHA-256 and deleted', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      final sender = pair.left, receiver = pair.right;
+      final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
+      receiver.downloadDir = target.path;
+      const size = 24 * 1024 * 1024;
+      final source = await _writePattern('${root.path}${Platform.pathSeparator}uszkodzony.bin', size, 21);
+      final selection = PlatformFile(name: 'uszkodzony.bin', size: size, path: source.path);
+      await dropHalfway(pair, sender, receiver, selection);
+      await pair.waitFor('part kept', () => receiver.partials.count == 1, disconnecting: true);
+      // Change one byte of the kept part, as a disk error or tampering would.
+      final part = receiver.partials.rows.single.file;
+      final bytes = await part.readAsBytes();
+      bytes[4096] ^= 0xff;
+      await part.writeAsBytes(bytes, flush: true);
+
+      await sendAgain(pair, sender, receiver, selection);
+      await pair.waitFor('rejected', () => receiver.connection == null && sender.connection == null,
+          disconnecting: true, limit: const Duration(minutes: 2));
+      expect(receiver.connectionStatus, 'Niezgodna suma SHA-256. Plik nie został zapisany.');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(await _received(target), isEmpty);
+      await _expectNoLeftovers(target);
+      expect(receiver.partials.count, 0);
+    });
+  }, timeout: const Timeout(Duration(minutes: 4)));
+
+  for (final old in ['sender', 'receiver']) {
+    testWidgets('Resume: with an older $old the transfer starts over, as before', (tester) async {
+      await _withPair(tester, (pair, root) async {
+        final sender = pair.left, receiver = pair.right;
+        (old == 'sender' ? sender : receiver).resumeProtocol = false;
+        final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
+        receiver.downloadDir = target.path;
+        const size = 24 * 1024 * 1024 + 9;
+        final source = await _writePattern('${root.path}${Platform.pathSeparator}stary.bin', size, 5);
+        final selection = PlatformFile(name: 'stary.bin', size: size, path: source.path);
+        await dropHalfway(pair, sender, receiver, selection);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(receiver.partials.count, 0);
+        await _expectNoLeftovers(target);
+        expect(receiver.connectionStatus, 'Połączenie zostało przerwane');
+
+        await sendAgain(pair, sender, receiver, selection);
+        await pair.waitFor('again from zero', () => sender.transferPhase == 'done' && receiver.transferPhase == 'done',
+            limit: const Duration(minutes: 2));
+        expect(receiver.resumedFrom, 0);
+        expect(sender.resumedFrom, 0);
+        await _expectPattern((await _received(target)).single, size, 5);
+
+        // A cancel never sends the new message to an older version.
+        await pair.close();
+        final second = PlatformFile(name: 'stary2.bin', size: size, path: source.path);
+        await pair.connect();
+        sender.addFiles([second]);
+        await sender.offerFile();
+        await pair.waitFor('offer 2', () => receiver.transferPhase == 'incoming');
+        await receiver.answerOffer(true);
+        await pair.waitFor('a quarter', () => receiver.transferBytes > size ~/ 4, limit: const Duration(minutes: 1));
+        sender.cancelTransfer();
+        await pair.waitFor('closed', () => sender.connection == null && receiver.connection == null,
+            disconnecting: true);
+        expect(receiver.connectionStatus, isNot('Niepoprawny komunikat protokołu'));
+        expect(sender.connectionStatus, isNot('Niepoprawny komunikat protokołu'));
+      });
+    }, timeout: const Timeout(Duration(minutes: 4)));
+  }
+
+  testWidgets('Resume: turned off, a dropped transfer leaves nothing behind', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      final sender = pair.left, receiver = pair.right;
+      receiver.partials.hours = 0;
+      final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
+      receiver.downloadDir = target.path;
+      const size = 16 * 1024 * 1024;
+      final source = await _writePattern('${root.path}${Platform.pathSeparator}bez.bin', size, 8);
+      await dropHalfway(pair, sender, receiver, PlatformFile(name: 'bez.bin', size: size, path: source.path));
+      // The part is deleted in the background; a slow runner needs longer.
+      final watch = Stopwatch()..start();
+      while ((receiver.partials.count > 0 || (await _received(target)).isNotEmpty) &&
+          watch.elapsed < const Duration(seconds: 5)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(receiver.partials.count, 0);
+      expect(await _received(target), isEmpty);
+      await _expectNoLeftovers(target);
+    });
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  testWidgets('Free space: a file that does not fit is declined before any data moves', (tester) async {
+    final previous = freeSpaceProbe;
+    addTearDown(() => freeSpaceProbe = previous);
+    await _withPair(tester, (pair, root) async {
+      final sender = pair.left, receiver = pair.right;
+      final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
+      receiver.downloadDir = target.path;
+      const size = 3 * 1024 * 1024;
+      final source = await _writePattern('${root.path}${Platform.pathSeparator}duży.bin', size, 2);
+      freeSpaceProbe = (path) async => size ~/ 2;
+      await pair.connect();
+      sender.addFiles([PlatformFile(name: 'duży.bin', size: size, path: source.path)]);
+      await sender.offerFile();
+      await pair.waitFor('offer', () => receiver.transferPhase == 'incoming');
+      await receiver.answerOffer(true);
+      await pair.waitFor('declined', () => sender.transferPhase == 'idle');
+      expect(sender.transferStatus, 'Odbiorca ma za mało wolnego miejsca na ten plik');
+      expect(receiver.transferStatus, contains('Za mało miejsca'));
+      expect(receiver.transferPhase, 'idle');
+      // The session stays usable: with enough room the same file goes through.
+      freeSpaceProbe = (path) async => 1 << 40;
+      await sender.offerFile();
+      await pair.waitFor('offer 2', () => receiver.transferPhase == 'incoming');
+      await receiver.answerOffer(true);
+      await pair.waitFor('sent', () => sender.transferPhase == 'done' && receiver.transferPhase == 'done');
+      await _expectPattern((await _received(target)).single, size, 2);
+    });
+  }, timeout: const Timeout(Duration(minutes: 3)));
+}
+
+// Cleanup after a broken connection runs in the background: give it a few
+// seconds on a busy CI machine, but a real leak still fails.
+Future<void> _expectNoLeftovers(Directory target) async {
+  final watch = Stopwatch()..start();
+  var left = await _leftovers(target);
+  while (left.isNotEmpty && watch.elapsed < const Duration(seconds: 5)) {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    left = await _leftovers(target);
+  }
+  expect(left, isEmpty);
+}

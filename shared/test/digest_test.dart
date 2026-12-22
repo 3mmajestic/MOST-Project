@@ -1,0 +1,100 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:most/main.dart';
+
+// The digest must stay bit-for-bit identical to the Dart SHA-256 used by
+// older versions: the value travels in the offer and is checked by peers.
+// Inputs of at least FileDigest.backgroundBytes are hashed on an isolate.
+Future<String> dartDigest(List<int> data) async =>
+    base64Encode((await Sha256().hash(data)).bytes);
+
+Future<String> fileDigest(List<int> data, List<int> splits) async {
+  final digest = FileDigest(size: data.length);
+  var offset = 0, i = 0;
+  while (offset < data.length) {
+    final size = min(splits[i++ % splits.length], data.length - offset);
+    await digest.add(Uint8List.fromList(data.sublist(offset, offset + size)));
+    offset += size;
+  }
+  return digest.base64();
+}
+
+void main() {
+  test('Known SHA-256 vectors', () async {
+    expect(await fileDigest(const [], const [1]),
+        '47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=');
+    expect(await fileDigest(utf8.encode('abc'), const [1]),
+        'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=');
+  });
+
+  test('Inline and background digests match the Dart digest for any chunk split', () async {
+    final random = Random(45873);
+    final data = Uint8List.fromList(List.generate(3 * 1024 * 1024 + 7, (_) => random.nextInt(256)));
+    final expected = await dartDigest(data);
+    for (final splits in const [
+      [65536], [16384], [1], [65537, 3, 4096], [1048576, 13],
+    ]) {
+      final input = splits.first == 1 ? data.sublist(0, 70000) : data;
+      final reference = splits.first == 1 ? await dartDigest(input) : expected;
+      expect(await fileDigest(input, splits), reference, reason: 'splits $splits');
+    }
+  });
+
+  test('More data than the queue window keeps a bounded queue and the same result', () async {
+    final block = Uint8List.fromList(List.generate(65536, (i) => (i * 31) % 251));
+    final digest = FileDigest(size: FileDigest.window * 3);
+    final reference = Sha256().newHashSink();
+    final count = (FileDigest.window * 3) ~/ block.length + 5;
+    for (var i = 0; i < count; i++) {
+      await digest.add(block);
+      reference.add(block);
+    }
+    reference.close();
+    expect(await digest.base64(), base64Encode((await reference.hash()).bytes));
+  });
+
+  test('An abandoned or finished digest ignores late data without throwing', () async {
+    for (final size in [1000, FileDigest.backgroundBytes]) {
+      final digest = FileDigest(size: size);
+      await digest.add(Uint8List(1000));
+      digest.abandon();
+      digest.abandon();
+      await digest.add(Uint8List(1));
+    }
+    final done = FileDigest();
+    await done.add(utf8.encode('abc'));
+    expect(await done.base64(), 'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=');
+    await done.add(Uint8List(5));
+    done.abandon();
+  });
+
+  test('Received file is verified with the background digest and saved intact', () async {
+    final root = await Directory.systemTemp.createTemp('most-digest-test-');
+    try {
+      final random = Random(45874);
+      final data = Uint8List.fromList(List.generate(5 * 1024 * 1024 + 11, (_) => random.nextInt(256)));
+      final file = File('${root.path}${Platform.pathSeparator}input.bin');
+      await file.writeAsBytes(data, flush: true);
+      final incoming = IncomingFile(data.length, staging: root);
+      var offset = 0;
+      while (offset < data.length) {
+        final end = min(offset + chunkBytes, data.length);
+        await incoming.appendChunk(offset, Uint8List.sublistView(data, offset, end));
+        offset = end;
+      }
+      final expected = await dartDigest(data);
+      String? saved;
+      await incoming.save(destination: root, name: 'copy.bin', expectedHash: expected,
+          active: () => true, onSaved: (f) async => saved = f.path);
+      expect(saved, isNotNull);
+      expect(await dartDigest(await File(saved!).readAsBytes()), expected);
+    } finally {
+      await root.delete(recursive: true);
+    }
+  });
+}

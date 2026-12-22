@@ -1,0 +1,383 @@
+part of 'main.dart';
+
+// "What's new" sheet shown on launch. It returns on every start until the
+// user ticks "Don't show again", which hides it until the next version.
+// It is also available from Settings → About. It never covers a session
+// prompt: verification and file decisions always take priority.
+
+typedef NewsLine = (String pl, String en);
+
+class ChangeEntry {
+  const ChangeEntry(this.version, this.date, this.items);
+  final String version, date;
+  final List<NewsLine> items;
+}
+
+const changelog = <ChangeEntry>[
+  ChangeEntry('0.3.31-dev', '19.12.2026', [
+    ('Nowy klucz tożsamości w Ustawienia → Bezpieczeństwo, np. po sprzedaży albo oddaniu urządzenia: zmienia odcisk, zapomina zaufane urządzenia, a inne urządzenia poproszą o porównanie kodu. Wymaga drugiego potwierdzenia.',
+      'A new identity key in Settings → Security, for example after selling or giving away a device: it changes the fingerprint and forgets trusted devices, and other devices ask to compare the code. It needs a second confirmation.'),
+    ('Zaufane urządzenie nieużywane przez 90 dni jest zapominane i przy następnym połączeniu znów porównasz kod.',
+      'A trusted device unused for 90 days is forgotten, and the next connection compares the code again.'),
+    ('Limit nieudanych prób: po 5 nieudanych próbach połączenia w ciągu 10 minut (zły klucz, fałszywe potwierdzenie, niezgodny kod QR) adres jest blokowany na 10 minut i trafia do dziennika bezpieczeństwa.',
+      'Failed attempt limit: after 5 failed connection attempts within 10 minutes (a wrong key, a forged confirmation, a QR code that does not match) the address is blocked for 10 minutes and logged.'),
+    ('Cały przebieg połączenia (klucze, tożsamość, QR, potwierdzenie, ramki) jest teraz jednym wspólnym kodem z Windows; kod Windows i Androida jest w jednym repozytorium.',
+      'The whole connection flow (keys, identity, QR, approval, frames) is now one piece of code shared with Windows; the Windows and Android code is in one repository.'),
+  ]),
+  ChangeEntry('0.3.30-dev', '18.12.2026', [
+    ('Parowanie przez QR bez kodu: zeskanuj telefonem kod QR z komputera (albo odwrotnie) i gotowe. Kod niesie klucz urządzenia i jednorazowy token ważny 10 minut; jeśli po drugiej stronie odezwie się inny klucz, połączenie jest przerywane. Urządzenia od razu się zapamiętują.',
+      'QR pairing without the code: scan the computer\'s QR code with the phone (or the other way round) and you are done. The code carries the device key and a one-time token valid for 10 minutes; if another key answers, the connection stops. The devices remember each other right away.'),
+    ('Klucz tożsamości w sejfie systemu: Android Keystore, klucz, którego system nie wydaje aplikacji (Android 6+, przeniesiony automatycznie przy pierwszym uruchomieniu). Lista zaufanych urządzeń jest chroniona HMAC-SHA256: zmieniona poza MOST zostaje wyczyszczona. Stan widać w Ustawienia → Bezpieczeństwo.',
+      'The identity key in the system vault: Android Keystore, a key the system never hands to the app (Android 6+, moved automatically on the first start). The trusted-devices list is protected by HMAC-SHA256: if changed outside MOST it is cleared. See the state in Settings → Security.'),
+    ('Szyfrowanie sesji jest teraz jednym, wspólnym kodem dla Windows i Androida, sprawdzanym tymi samymi testami (powtórzone, przestawione i odbite ramki są odrzucane).',
+      'Session encryption is now one shared piece of code for Windows and Android, checked by the same tests (replayed, reordered and reflected frames are rejected).'),
+  ]),
+  ChangeEntry('0.3.29-dev', '18.12.2026', [
+    ('Zaufane urządzenia: po pierwszym porównaniu kodu zaznacz „Zapamiętaj to urządzenie”, a następnym razem połączysz się bez kodu. Urządzenie potwierdza się podpisem Ed25519 nad każdą sesją; podróbka z tą samą nazwą dostaje czerwone ostrzeżenie. Listą zarządzasz w Ustawienia → Bezpieczeństwo.',
+      'Trusted devices: tick “Remember this device” after the first code comparison and next time you connect without the code. The device proves itself with an Ed25519 signature over every session; an impostor with the same name gets a red warning. Manage the list in Settings → Security.'),
+    ('Wysyłanie tekstu: link, notatkę lub zawartość schowka wyślesz przyciskiem „Wyślij tekst” w połączonej sesji. Tekst jest szyfrowany jak pliki, a odbiorca kopiuje go jednym kliknięciem. Nie trafia do historii ani dziennika.',
+      'Text sharing: send a link, a note or the clipboard with “Send text” in a connected session. The text is encrypted like files and the recipient copies it with one click. It is not kept in the history or any log.'),
+    ('Protokół w wersji 3: obie aplikacje trzeba zaktualizować razem.',
+      'Protocol version 3: update both apps together.'),
+  ]),
+  ChangeEntry('0.3.28-dev', '18.12.2026', [
+    ('Nowa zakładka Ustawienia → Bezpieczeństwo: lista aktywnych zabezpieczeń, stan bieżącego połączenia (kod, protokół, szyfrowanie), test kryptografii uruchamiany na urządzeniu i dziennik zdarzeń bezpieczeństwa z tej sesji.',
+      'New Settings → Security page: active protections, the state of the current connection (code, protocol, encryption), a cryptography self-test run on the device and a security event log for this session.'),
+    ('Dziennik bezpieczeństwa jest tylko w pamięci i nie zawiera nazw plików; pokazuje m.in. połączenia, potwierdzone kody, sprawdzone pliki, odrzucone połączenia i zablokowane dane.',
+      'The security log is memory-only and holds no file names; it shows connections, confirmed codes, checked files, refused connections and blocked data.'),
+  ]),
+  ChangeEntry('0.3.27-dev', '18.12.2026', [
+    ('Tło pod każdym oknem (połączenie, odbiór pliku, „Co nowego”, ostrzeżenie o wersji rozwojowej) jest lekko rozmyte i przyciemnione.',
+      'The background under every window (connection, file receive, “What\'s new”, development build warning) is slightly blurred and dimmed.'),
+  ]),
+  ChangeEntry('0.3.26-dev', '18.12.2026', [
+    ('Bezpieczeństwo: nowe uzgadnianie kluczy (wersja 2) z zobowiązaniem klucza. Napastnik w sieci ma jedną próbę na połączenie (szansa 1 na 2^64) zamiast możliwości dopasowania 16-znakowego kodu. Wymaga nowej wersji MOST na obu urządzeniach.',
+      'Security: a new key exchange (version 2) with a key commitment. An attacker on the network gets one try per connection (a 1 in 2^64 chance) instead of being able to match the 16-character code. Needs the new MOST on both devices.'),
+    ('Połączenia przychodzące tylko z adresów sieci lokalnej; urządzenie, które połączy się i milczy, jest rozłączane po 15 sekundach.',
+      'Incoming connections only from local network addresses; a device that connects and stays silent is disconnected after 15 seconds.'),
+    ('Odpowiedzi wykrywania są ograniczone (najwyżej jedna na sekundę dla adresu), a pakiety spoza sieci lokalnej są pomijane.',
+      'Discovery replies are limited (at most one per second per address), and packets from outside the local network are ignored.'),
+    ('Więcej typów plików, które mogą uruchomić kod (np. .html, .svg, .cer, skróty i makra Office), wymaga osobnego potwierdzenia.',
+      'More file types that can run code (e.g. .html, .svg, .cer, shortcuts and Office macros) need a separate confirmation.'),
+  ]),
+  ChangeEntry('0.3.25-dev', '18.12.2026', [
+    ('Przycisk „Zamknij” w ostrzeżeniu o wersji rozwojowej nie ucina się już na wąskim ekranie.',
+      'The “Close” button in the development build warning no longer gets cut off on narrow screens.'),
+  ]),
+  ChangeEntry('0.3.24-dev', '18.12.2026', [
+    ('Nowe powiadomienia w stylu MOST: pływająca karta na dole, na środku okna, z ikoną sukcesu, ostrzeżenia lub błędu.',
+      'New MOST-style notices: a floating card at the bottom centre of the window, with a success, warning or error icon.'),
+    ('Mniejsze i czytelniejsze ostrzeżenie o wersji rozwojowej, także przy dużej czcionce systemowej.',
+      'A smaller, clearer development build warning, also with a large system font.'),
+    ('Typ pliku przy nazwie: rodzaj i rozszerzenie (np. „Obraz · JPG”) w kolejce, prośbie o odbiór, sesji i historii; kolejka pokazuje łączny rozmiar.',
+      'File type next to the name: kind and extension (e.g. “Image · JPG”) in the queue, receive request, session and history; the queue shows its total size.'),
+    ('Komunikaty o połączeniu bez technicznego żargonu („Rozłączono” zamiast „Rozłączono TCP”).',
+      'Connection messages without technical jargon (“Disconnected”).'),
+  ]),
+  ChangeEntry('0.3.23-dev', '18.12.2026', [
+    ('Ostrzeżenie o wersji rozwojowej przy uruchomieniu: przed pierwszym użyciem każdej nowej wersji trzeba potwierdzić ryzyko (albo zamknąć aplikację).',
+      'Development build warning at startup: before the first use of each new version you confirm the risk (or close the app).'),
+  ]),
+  ChangeEntry('0.3.22-dev', '18.12.2026', [
+    ('Szybsze przygotowanie pliku: suma SHA-256 liczy się natywnie (sprzętowe instrukcje procesora) i rusza w tle od razu po wybraniu pliku, więc wysyłka zwykle nie czeka.',
+      'Faster file preparation: SHA-256 is computed natively (the CPU\'s crypto instructions) and starts in the background as soon as a file is chosen, so sending usually does not wait.'),
+    ('Ikony plików według rozszerzeń: zdjęcia, filmy, muzyka, archiwa, PDF, dokumenty, arkusze, prezentacje, kod i aplikacje.',
+      'File icons by extension: photos, videos, music, archives, PDF, documents, spreadsheets, slides, code and apps.'),
+  ]),
+  ChangeEntry('0.3.21-dev', '18.12.2026', [
+    ('Wznawianie działa też po zamknięciu lub awarii aplikacji: MOST zapamiętuje odbierany plik od pierwszego bajtu, a nie dopiero przy zerwaniu połączenia.',
+      'Resuming also works after the app is closed or crashes: MOST remembers a download from its first byte, not only when the connection drops.'),
+  ]),
+  ChangeEntry('0.3.20-dev', '18.12.2026', [
+    ('Naprawiono błąd „Nie udało się uruchomić UDP (bind)” po zamknięciu i ponownym otwarciu MOST: zamknięcie kończy teraz całą aplikację, po dokończeniu trwającego zapisu.',
+      'Fixed “UDP startup failed (bind)” after closing and reopening MOST: closing now ends the whole app, after any save in progress.'),
+    ('Przesunięcie MOST z listy ostatnich aplikacji zatrzymuje też usługę w tle.',
+      'Swiping MOST away from recent apps also stops the background service.'),
+    ('Gdy port jest zajęty, MOST mówi wprost, co zrobić.',
+      'When a port is busy, MOST says plainly what to do.'),
+    ('Połączone urządzenie nie znika z listy w trakcie sesji, więc widać jego nazwę zamiast „Drugie urządzenie”.',
+      'The connected device stays listed during the session, so its name shows instead of “Other device”.'),
+  ]),
+  ChangeEntry('0.3.19-dev', '18.12.2026', [
+    ('Zamknięcie okna zapisu nie gubi odebranego pliku: wyślij go ponownie, a MOST tylko sprawdzi SHA-256 i od razu zapyta, gdzie zapisać.',
+      'Closing the save dialog no longer loses the received file: send it again and MOST only checks SHA-256 and asks where to save it.'),
+    ('Zmiana sieci nie czyści już listy urządzeń ani zaznaczenia, gdy tylko dochodzi nowy adres (VPN, WSL); połączone urządzenie zostaje na liście.',
+      'A network change no longer clears the device list or the selection when only an address is added (VPN, WSL); the connected device stays listed.'),
+    ('Długie zapisywanie nie kończy się limitem czasu: odbiorca podtrzymuje połączenie, także gdy okno zapisu na Androidzie jest otwarte dłużej.',
+      'Long saves no longer time out: the recipient keeps the session alive, also while the Android save dialog stays open.'),
+    ('Pozostałości po awarii lub wymuszonym zamknięciu w trakcie odbioru są usuwane przy starcie.',
+      'Leftovers of a crash or a forced close during a download are removed at startup.'),
+    ('Kontrola wolnego miejsca liczy zachowaną część tylko wtedy, gdy naprawdę zostanie wznowiona.',
+      'The free space check counts a kept part only when it will really be continued.'),
+  ]),
+  ChangeEntry('0.3.18-dev', '17.12.2026', [
+    ('Wznawianie przerwanych transferów: po zerwaniu połączenia wyślij plik ponownie, a odbiór ruszy od miejsca przerwania.',
+      'Resuming interrupted transfers: after a dropped connection, send the file again and it continues where it stopped.'),
+    ('Odebrana część jest trzymana w prywatnym folderze MOST 1 lub 24 godziny (Ustawienia → Przerwane transfery). Cały plik nadal sprawdza SHA-256.',
+      'The received part is kept in MOST\'s private folder for 1 or 24 hours (Settings → Interrupted transfers). SHA-256 still checks the whole file.'),
+    ('Sprawdzanie wolnego miejsca przed odbiorem; nadawca dowie się, dlaczego plik odrzucono.',
+      'Free space is checked before receiving; the sender learns why the file was declined.'),
+    ('Anulowanie widać po obu stronach jako anulowanie, a nie jako zerwane połączenie.',
+      'A cancellation shows as a cancellation on both sides, not as a broken connection.'),
+    ('Zmiana sieci Wi-Fi lub adresu jest wykrywana: lista urządzeń odświeża się od razu.',
+      'A change of Wi-Fi network or address is detected: the device list refreshes at once.'),
+    ('Urządzenia, które wyłączą wykrywanie lub zamkną MOST, znikają z listy od razu, pozostałe po 8 s ciszy zamiast 15.',
+      'Devices that turn discovery off or close MOST leave the list at once, others after 8 s of silence instead of 15.'),
+    ('Te same komunikaty o błędach w wersji Android i Windows.', 'The same error messages on Android and Windows.'),
+  ]),
+  ChangeEntry('0.3.17-dev', '17.12.2026', [
+    ('Powiadomienie, gdy komputer chce się połączyć albo plik czeka na decyzję, także przy zablokowanym ekranie.',
+      'A notification when a computer wants to connect or a file waits for a decision, also with the screen locked.'),
+    ('Nowa opcja „Czekaj na połączenia w tle” (domyślnie włączona, działa przy włączonym wykrywaniu).',
+      'New option "Wait for connections in the background" (on by default, works while discovery is on).'),
+    ('Model telefonu jest domyślnie widoczny w sieci lokalnej.', 'The phone model is visible on the local network by default.'),
+    ('Okno połączenia pokazuje oba urządzenia; nowa ikona telefonu.', 'The connection window shows both devices; a new phone icon.'),
+  ]),
+  ChangeEntry('0.3.16-dev', '17.12.2026', [
+    ('Połączenie z komputerem nie zrywa się po wyjściu z aplikacji ani po zablokowaniu telefonu.',
+      'The connection to the computer survives leaving the app and locking the phone.'),
+    ('Podczas połączenia widać powiadomienie MOST; telefon może wtedy normalnie usypiać.',
+      'A MOST notification is shown while connected; the phone can still sleep normally.'),
+  ]),
+  ChangeEntry('0.3.15-dev', '17.12.2026', [
+    ('Diagnostyka transferu: czasy przygotowania, przesyłu i zapisu, prędkość średnia i najwyższa.',
+      'Transfer diagnostics: preparation, transfer and save times, average and peak speed.'),
+    ('Anonimowy raport do skopiowania, bez nazw plików i adresów. Ustawienia → Zaawansowane.',
+      'An anonymous report to copy, without file names or addresses. Settings → Advanced.'),
+  ]),
+  ChangeEntry('0.3.14-dev', '17.12.2026', [
+    ('Nowy wybór języka, motywu i ustawień historii: wszystkie opcje widoczne naraz, równo wyrównane.',
+      'New picker for language, theme and history settings: all options visible at once, evenly aligned.'),
+    ('O aplikacji otwiera etap rozwoju i dziennik zmian jako zwykłą stronę.',
+      'About opens the development stage and changelog as a regular page.'),
+  ]),
+  ChangeEntry('0.3.13-dev', '17.12.2026', [
+    ('Ekran nowości z etapem rozwoju i tym dziennikiem zmian.', 'This screen: development stage and changelog.'),
+    ('Więcej miejsca wokół podpowiedzi i opisów w Ustawieniach, Wyślij i Odbierz.', 'More room around hints and captions in Settings, Send and Receive.'),
+  ]),
+  ChangeEntry('0.3.11-dev', '17.12.2026', [
+    ('Aktualizator przekazuje pobraną wersję systemowemu instalatorowi.', 'The updater hands the download to the system installer.'),
+    ('Błędy aktualizacji pokazują kod przyczyny.', 'Update errors show a reason code.'),
+  ]),
+  ChangeEntry('0.3.9-dev', '17.12.2026', [
+    ('Aktualizacje z aplikacji: Ustawienia → Aktualizacje.', 'In-app updates: Settings → Updates.'),
+    ('Android instaluje tylko wersje podpisane tym samym kluczem.', 'Android installs only builds signed with the same key.'),
+  ]),
+  ChangeEntry('0.3.8-dev', '17.12.2026', [
+    ('Suma SHA-256 liczona w tle, na osobnym rdzeniu procesora.', 'SHA-256 computed in the background on a separate CPU core.'),
+    ('Odbiór z komputera w testach ok. 2,5× szybszy (48–58 MiB/s).', 'Receiving from a computer about 2.5× faster in tests (48–58 MiB/s).'),
+  ]),
+  ChangeEntry('0.3.7-dev', '17.12.2026', [
+    ('Tryb wydajnego Wi-Fi podczas odbierania plików.', 'High-performance Wi-Fi mode while receiving files.'),
+  ]),
+  ChangeEntry('0.3.5-dev', '17.12.2026', [
+    ('Natywne szyfrowanie AES-GCM bloków z danymi.', 'Native AES-GCM encryption of data blocks.'),
+    ('Średnia prędkość także w Mbit/s.', 'Average speed also in Mbit/s.'),
+  ]),
+  ChangeEntry('0.3.4-dev', '17.12.2026', [
+    ('Procent, prędkość i czas do końca dla każdego pliku.', 'Percentage, speed and time left for every file.'),
+  ]),
+  ChangeEntry('0.3.3-dev', '16.12.2026', [
+    ('Ostrzeżenie i osobna zgoda przy instalatorach i skryptach.', 'Warning and separate approval for installers and scripts.'),
+    ('Odrzucanie nieprawidłowych kluczy i znaków sterujących w nazwach.', 'Invalid keys and control characters in names are rejected.'),
+  ]),
+  ChangeEntry('0.3.1-dev', '16.12.2026', [
+    ('Tryb binarny z blokami 64 KiB, zgodny ze starszymi wersjami.', 'Binary mode with 64 KiB blocks, compatible with older versions.'),
+  ]),
+  ChangeEntry('0.3.0-dev', '16.12.2026', [
+    ('Transfer strumieniowy: pliki większe niż 16 MiB.', 'Streaming transfer: files larger than 16 MiB.'),
+  ]),
+  ChangeEntry('0.2.7-dev', '16.12.2026', [
+    ('Wyszukiwanie i filtry w historii transferów.', 'Search and filters in transfer history.'),
+  ]),
+  ChangeEntry('0.2.6-dev', '16.12.2026', [
+    ('Łączenie od razu po zeskanowaniu kodu QR.', 'Connect right after scanning a QR code.'),
+  ]),
+  ChangeEntry('0.2.0-dev', '16.12.2026', [
+    ('Nowy wygląd GUI 2.0 na Androidzie.', 'New GUI 2.0 look on Android.'),
+  ]),
+];
+
+const _now = <NewsLine>[
+  ('Wznawianie przerwanych transferów', 'Resuming interrupted transfers'),
+  ('Niezawodność: wolne miejsce, zmiana sieci, anulowanie', 'Reliability: free space, network changes, cancelling'),
+];
+const _next = <NewsLine>[
+  ('Testy na prawdziwych urządzeniach i poprawki', 'Tests on real devices and fixes'),
+  ('Wersja na iOS (po uzgodnieniu)', 'An iOS version (once agreed)'),
+];
+
+extension _News on MostHomeState {
+  void closeNews() {
+    pulse();
+    final never = newsNever;
+    update(() {
+      showNews = false;
+      newsLogOpen = false;
+    });
+    if (never) unawaited(persist('newsSeen', appVersion));
+  }
+
+  Widget _bullet(String text, {Color? dot}) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(padding: const EdgeInsets.only(top: 7, right: 10),
+        child: Container(width: 6, height: 6,
+          decoration: BoxDecoration(color: dot ?? accent, shape: BoxShape.circle))),
+      Expanded(child: Text(text, style: const TextStyle(height: 1.35))),
+    ]),
+  );
+
+  Widget _label(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(text.toUpperCase(), style: TextStyle(color: accent, fontSize: 12,
+      fontWeight: FontWeight.w700, letterSpacing: 1.1)),
+  );
+
+  Widget _statusCard({bool onPage = false}) => Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: onPage ? panel : bg, borderRadius: BorderRadius.circular(onPage ? 18 : 16),
+        border: Border.all(color: line)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.construction_outlined, color: accent, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text(tr('Etap: wydajność i stabilność', 'Stage: performance and stability'),
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
+        ]),
+        const SizedBox(height: 8),
+        Text(tr('MOST jest w fazie testowej. W testach na urządzeniach autora transfer Windows ↔ Android osiąga ok. 48–66 MiB/s. Aplikacja nie przeszła niezależnego audytu bezpieczeństwa.',
+          'MOST is in testing. On the author\'s devices, Windows ↔ Android transfers reach about 48–66 MiB/s. The app has not had an independent security audit.'),
+          style: TextStyle(color: muted, height: 1.4)),
+        const SizedBox(height: 14),
+        _label(tr('Teraz', 'Now')),
+        for (final item in _now) _bullet(tr(item.$1, item.$2)),
+        const SizedBox(height: 8),
+        _label(tr('Następnie', 'Next')),
+        for (final item in _next) _bullet(tr(item.$1, item.$2), dot: muted),
+      ]),
+    );
+
+  Widget _entry(ChangeEntry entry, {bool current = false}) => Padding(
+    padding: const EdgeInsets.only(top: 14),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text.rich(TextSpan(text: entry.version, style: TextStyle(fontWeight: FontWeight.w700,
+          color: current ? accent : null),
+        children: [TextSpan(text: '  ·  ${entry.date}', style: TextStyle(color: muted, fontWeight: FontWeight.w400))])),
+      const SizedBox(height: 6),
+      for (final item in entry.items) _bullet(tr(item.$1, item.$2), dot: current ? accent : muted),
+    ]),
+  );
+
+  // Settings → About → Development stage and changelog: a normal page,
+  // without the launch sheet's "don't show again" and "let's go".
+  List<Widget> changelogPage() => [
+    heading(tr('Etap rozwoju', 'Development stage'), '${tr('Wersja', 'Version')} $appVersion'),
+    _statusCard(onPage: true),
+    const SizedBox(height: 24),
+    Text(tr('Dziennik zmian', 'Changelog'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 19)),
+    const SizedBox(height: 4),
+    card(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (var i = 0; i < changelog.length; i++) _entry(changelog[i], current: i == 0),
+      const SizedBox(height: 2),
+    ])),
+  ];
+
+  Widget _newsSheet() {
+    final animate = motion && !MediaQuery.disableAnimationsOf(context);
+    final latest = changelog.first;
+    final log = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final entry in changelog.skip(1)) _entry(entry),
+    ]);
+    final sheet = Material(
+      key: const ValueKey('news-sheet'),
+      color: panel,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        side: BorderSide(color: line)),
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(top: false, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const SizedBox(height: 10),
+        Container(width: 42, height: 4, decoration: BoxDecoration(color: line, borderRadius: BorderRadius.circular(2))),
+        Flexible(child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(22, 18, 22, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              const _BrandMark(46),
+              const SizedBox(width: 14),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(tr('Co nowego w MOST', 'What\'s new in MOST'),
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -.5)),
+                const SizedBox(height: 2),
+                Text('${tr('Wersja', 'Version')} $appVersion · ${latest.date}', style: TextStyle(color: muted)),
+              ])),
+            ]),
+            const SizedBox(height: 20),
+            _label(tr('W tej wersji', 'In this version')),
+            for (final item in latest.items) _bullet(tr(item.$1, item.$2)),
+            const SizedBox(height: 16),
+            _statusCard(),
+            const SizedBox(height: 16),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: const ValueKey('news-log-toggle'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: () { pulse(); update(() => newsLogOpen = !newsLogOpen); },
+                child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(children: [
+                  Icon(Icons.history_edu_outlined, color: accent, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(tr('Dziennik zmian', 'Changelog'),
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
+                  AnimatedRotation(turns: newsLogOpen ? .5 : 0,
+                    duration: animate ? const Duration(milliseconds: 200) : Duration.zero,
+                    child: Icon(Icons.expand_more, color: muted)),
+                ])),
+              ),
+            ),
+            AnimatedSize(
+              duration: animate ? const Duration(milliseconds: 260) : Duration.zero,
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: newsLogOpen ? log : const SizedBox(width: double.infinity),
+            ),
+          ]),
+        )),
+        Divider(height: 1, color: line),
+        Padding(padding: const EdgeInsets.fromLTRB(14, 6, 18, 14), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            CheckboxListTile(
+              key: const ValueKey('news-never'),
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: newsNever,
+              onChanged: (v) => update(() => newsNever = v ?? false),
+              title: Text(tr('Nie pokazuj ponownie', 'Don\'t show again')),
+              subtitle: Text(tr('Wróci dopiero po kolejnej aktualizacji.', 'It returns only after the next update.'),
+                style: TextStyle(color: muted, fontSize: 12)),
+            ),
+            const SizedBox(height: 6),
+            Padding(padding: const EdgeInsets.only(left: 4),
+              child: FilledButton(key: const ValueKey('news-close'), onPressed: closeNews,
+                child: Text(tr('Zaczynajmy', 'Let\'s go')))),
+          ])),
+      ])),
+    );
+    return Stack(fit: StackFit.expand, children: [
+      Positioned.fill(child: Veil(light: light, onDismiss: closeNews)),
+      SafeArea(bottom: false, child: Align(
+        alignment: Alignment.bottomCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 560, maxHeight: MediaQuery.sizeOf(context).height * .9),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: animate ? 1 : 0, end: 0),
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic,
+            builder: (_, offset, child) => FractionalTranslation(translation: Offset(0, offset), child: child),
+            child: sheet,
+          ),
+        ),
+      )),
+    ]);
+  }
+}

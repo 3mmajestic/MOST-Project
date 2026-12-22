@@ -1,0 +1,308 @@
+part of 'main.dart';
+
+// The session handshake of both apps, one copy (MOST-Project/shared):
+// key exchange (handshake.dart), identity and trusted devices (trust.dart),
+// QR pairing, approval and the encrypted frame loop (secure_session.dart).
+// It runs on the app's state; each app provides the same fields and
+// methods, and [sessionReachedCode] for what differs between platforms.
+
+// Handshake failures that count towards AttemptGuard (trust.dart).
+const guardedFailures = {
+  'Invalid public key', 'Invalid commitment', 'Invalid identity', 'Invalid approval',
+  'QR mismatch', 'QR expired', 'Unverified transfer', 'Handshake timeout', 'Handshake frame too large',
+};
+
+extension SessionFlow on MostHomeState {
+  // Settings → Security → "New identity key": a new key, and no device is
+  // trusted any more (trust.dart).
+  Future<void> newIdentity() async {
+    if (connection != null) disconnectConnection(reason: 'Rozłączono: nowy klucz tożsamości');
+    await identities.renew();
+    await trust.restart(identities.trustKey);
+    securityLog.add(SecurityLevel.ok, 'Utworzono nowy klucz tożsamości. Zaufane urządzenia zostały zapomniane.',
+        'Created a new identity key. Trusted devices were forgotten.');
+    update(() {});
+  }
+
+  // New connections from an address that failed too often are refused.
+  bool refusedAfterFailures(Socket client) {
+    String address;
+    try { address = client.remoteAddress.address; } catch (_) { address = '?'; }
+    return connectionGuard.blockedFor(address, DateTime.now()) != null;
+  }
+
+  Future<void> runSessionHandshake(Socket client, bool initiator) async {
+    bool active() => mounted && identical(connection, client);
+    final reader = StreamIterator<TransferFrame>(transferFrames(client));
+    final session = approval;
+    final peerAddress = () {
+      try { return client.remoteAddress.address; } catch (_) { return '?'; }
+    }();
+    securityLog.add(SecurityLevel.info, initiator ? 'Łączenie z $peerAddress' : 'Połączenie przychodzące z $peerAddress',
+        initiator ? 'Connecting to $peerAddress' : 'Incoming connection from $peerAddress');
+    void fail([String? reason]) {
+      if (!active()) return;
+      final fallback = switch (transferPhase) {
+        'confirming' => 'Zapisano plik, ale nie udało się potwierdzić odbioru',
+        'awaiting' => 'Nie otrzymano potwierdzenia zapisu',
+        'done' => 'Druga strona zakończyła sesję',
+        'sending' || 'receiving' when peerResume && transferBytes >= resumeMinimumBytes &&
+            (transferPhase == 'sending' || partials.enabled) =>
+          'Połączenie zostało przerwane. Wyślij plik ponownie, aby dokończyć od miejsca przerwania.',
+        _ => 'Połączenie zostało przerwane',
+      };
+      // After our own cancel, the other side closing is expected.
+      disconnectConnection(reason: _cancelling ? _cancelReason : reason ?? fallback);
+    }
+    void failFor(Object error) {
+      if (active()) logSecurityFailure(error, peerAddress);
+      // Someone who keeps failing the handshake is refused for a while.
+      if (!initiator && !verified && error is FormatException && guardedFailures.contains(error.message) &&
+          connectionGuard.failed(peerAddress, DateTime.now())) {
+        securityLog.add(SecurityLevel.blocked,
+            'Zablokowano połączenia z $peerAddress na 10 minut po 5 nieudanych próbach',
+            'Blocked connections from $peerAddress for 10 minutes after 5 failed attempts');
+      }
+      if (error is FileSystemException) {
+        fail(transferPhase == 'sending'
+            ? 'Nie udało się odczytać pliku. Wybierz go ponownie.'
+            : 'Błąd zapisu. Sprawdź uprawnienia i wolne miejsce w folderze.');
+      } else if (error is FormatException) {
+        fail(switch (error.message) {
+          // The connection ended in the middle of a frame: a broken link.
+          'Incomplete frame' => null,
+          'Size changed' => 'Rozmiar pliku uległ zmianie. Wybierz go ponownie.',
+          'Hash mismatch' => 'Niezgodna suma SHA-256. Plik nie został zapisany.',
+          'Invalid public key' => 'Nieprawidłowy klucz urządzenia. Połączenie odrzucone.',
+          'Invalid commitment' => 'Nieprawidłowy klucz urządzenia. Połączenie odrzucone.',
+          'Invalid identity' => 'Nie udało się potwierdzić tożsamości urządzenia. Połączenie odrzucone.',
+          'QR mismatch' => 'Klucz urządzenia nie zgadza się z kodem QR. Połączenie przerwane.',
+          'QR expired' => 'Kod QR wygasł albo został już użyty. Pokaż go ponownie i zeskanuj jeszcze raz.',
+          'Old peer' => 'Druga strona ma starszą wersję MOST. Zaktualizuj aplikację na obu urządzeniach.',
+          'Handshake timeout' => 'Druga strona nie odpowiedziała. Połącz ponownie.',
+          'Invalid offer' || 'Invalid resume' => 'Niepoprawna nazwa, rozmiar lub suma kontrolna pliku',
+          'Invalid or incomplete file' || 'Invalid chunk' => 'Niekompletne lub niepoprawne dane pliku',
+          'Unverified transfer' => 'Transfer przed obustronną weryfikacją',
+          _ => 'Niepoprawny komunikat protokołu',
+        });
+      } else {
+        fail();
+      }
+    }
+    _sessionError = failFor;
+    handshakeClock.start();
+    handshakeTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (!checkDeadline(client)) return;
+      final remaining = max(0, 90 - handshakeClock.elapsed.inSeconds);
+      if (remaining != secondsLeft) update(() => secondsLeft = remaining);
+    });
+    try {
+      // Version 2 key exchange with a commitment (handshake.dart).
+      Future<String?> nextHandshakeLine() async {
+        if (!await reader.moveNext()) return null;
+        final frame = reader.current;
+        if (frame.binary || frame.data.length > 512) throw const FormatException('Handshake frame too large');
+        return frame.text;
+      }
+      final keys = await exchangeKeys(
+        initiator: initiator,
+        nextLine: nextHandshakeLine,
+        sendLine: client.writeln,
+        active: active,
+      );
+      if (keys == null || !active()) { fail(); return; }
+      securityLog.add(SecurityLevel.ok, 'Uzgodniono klucze (protokół v3) z $peerAddress',
+          'Keys agreed (protocol v3) with $peerAddress');
+      final shared = keys.shared;
+      final transcript = keys.transcript;
+      final code = keys.code;
+      // Approval and frame encryption (secure_session.dart).
+      final secure = await SecureSession.start(keys, initiator: initiator);
+      // Version 3: both devices prove their long-term identity (trust.dart).
+      final peer = await exchangeIdentity(initiator: initiator, shared: shared, transcript: transcript,
+        own: await identities.identity, nextLine: nextHandshakeLine, sendLine: client.writeln, active: active);
+      if (peer == null || !active()) { fail(); return; }
+      final checking = trust.ready;
+      if (checking != null) await checking;
+      if (!active()) return;
+      final known = trust.find(peer.key);
+      final peerName = sessionPeerName(peerAddress);
+      peerIdentity = peer;
+      peerTrusted = known != null;
+      identityWarning = known == null && trust.impersonates(peerName, peer.key);
+      if (identityWarning) {
+        securityLog.add(SecurityLevel.warning,
+            '„$peerName” ma inny klucz niż zaufane urządzenie o tej nazwie. Porównaj kod bardzo uważnie.',
+            '“$peerName” has another key than the trusted device of that name. Compare the code very carefully.');
+      }
+      // Pairing by QR: the scanned code named the key this device must see.
+      final pairing = initiator ? _takePairing(peerAddress) : null;
+      final viaQr = pairing != null && pairing.verifiable;
+      if (viaQr) {
+        if (base64Encode(pairing.key!) != peer.key) throw const FormatException('QR mismatch');
+        trustOnApprove = true;
+        securityLog.add(SecurityLevel.ok, 'Klucz urządzenia $peerAddress zgodny z zeskanowanym kodem QR',
+            'The key of $peerAddress matches the scanned QR code');
+      }
+      if (!active()) return;
+      approveSession = () async {
+        if (!checkDeadline(client) || localApproved || approvalSending) return;
+        update(session.begin);
+        try {
+          final line = await secure.approvalLine(qrToken: viaQr ? pairing.token : null);
+          if (!checkDeadline(client)) return;
+          client.writeln(line);
+          await client.flush();
+          if (!checkDeadline(client)) return;
+          update(() { session.finish(true); finishApproval(); });
+        } catch (_) { fail(); }
+      };
+      update(() {
+        verificationCode = code;
+        connectionStatus = 'Porównaj kod na obu urządzeniach';
+      });
+      // Each app tells the user in its own way (Windows: a shell notice; Android: a
+      // background notification for an incoming connection).
+      sessionReachedCode(initiator);
+      if (known != null || viaQr) {
+        // The other device proved the identity this device trusts, or the
+        // key of the QR code this device scanned.
+        if (known != null) {
+          securityLog.add(SecurityLevel.ok, 'Rozpoznano zaufane urządzenie „${known.name}” (podpis zgodny)',
+              'Recognised the trusted device “${known.name}” (signature valid)');
+        }
+        unawaited(approveSession!());
+      }
+      if (!await reader.moveNext() || !active()) { fail(); return; }
+      final approved = await secure.readApproval(reader.current, qrTokens: pairingTokens.valid(DateTime.now()));
+      if (approved.viaQr) {
+        // The other device scanned this device's QR code: it saw the screen.
+        pairingTokens.consume(approved.qrToken!);
+        trustOnApprove = true;
+        securityLog.add(SecurityLevel.ok, 'Urządzenie $peerAddress zeskanowało kod QR tego urządzenia (dowód HMAC zgodny)',
+            'Device $peerAddress scanned this device\'s QR code (HMAC proof valid)');
+        if (!localApproved && !approvalSending) unawaited(approveSession!());
+      }
+      if (!checkDeadline(client)) return;
+      update(() {
+        session.remote = true;
+        securityLog.add(SecurityLevel.ok, 'Druga strona potwierdziła kod. Połączenie szyfrowane AES-256-GCM.',
+            'The other device confirmed the code. Connection encrypted with AES-256-GCM.');
+        connectionStatus = 'Druga strona zaakceptowała kod';
+        finishApproval();
+      });
+      connectionGuard.succeeded(peerAddress);
+
+      if (!active()) return;
+      final writes = FrameQueue();
+      Future<void> send(Map<String,dynamic> message) => writes.add(() async {
+        if (!active() || !verified) throw const FormatException('Inactive session');
+        final bytes = await secure.seal(message, binaryChunks: binaryChunks);
+        if (!active()) throw const FormatException('Disconnected');
+        client.add(bytes);
+        await client.flush();
+      });
+      update(() => sendFrame = send);
+      while (await reader.moveNext()) {
+        if (!active()) return;
+        if (!await session.allowFrame() || !active() || !verified) {
+          throw const FormatException('Unverified transfer');
+        }
+        final frame = reader.current;
+        if (frame.binary && (!binaryChunks || transferPhase != 'receiving')) {
+          throw const FormatException('Unexpected binary frame');
+        }
+        await handleTransfer(await secure.open(frame), client, send);
+      }
+      fail();
+    } catch (error) {
+      failFor(error);
+    } finally {
+      await reader.cancel();
+    }
+  }
+
+  // Text sharing (text_share.dart).
+  Future<bool> sendText(String text) async {
+    final send = sendFrame;
+    if (send == null || !verified || !fitsSharedText(text)) return false;
+    try {
+      await send({'type': 'text', 'text': text});
+    } catch (_) {
+      return false;
+    }
+    final count = text.characters.length;
+    securityLog.add(SecurityLevel.info, 'Wysłano tekst ($count znaków), zaszyfrowany AES-256-GCM',
+        'Sent a text ($count characters), encrypted with AES-256-GCM');
+    if (mounted) error('Tekst wysłany');
+    return true;
+  }
+  Future<void> copyIncomingText() async {
+    final text = incomingText;
+    if (text == null) return;
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      update(() => incomingText = null);
+      error('Skopiowano do schowka');
+    } catch (_) {
+      error('Nie udało się skopiować tekstu');
+    }
+  }
+
+  // Pairing by QR (secure_session.dart): the code scanned for the next
+  // connection, used once and only within 2 minutes, for the same address.
+  void expectPairing(PairingCode code) {
+    pendingPairing = code;
+    _pairingAt = DateTime.now();
+  }
+  PairingCode? _takePairing(String address) {
+    final code = pendingPairing, at = _pairingAt;
+    pendingPairing = null;
+    _pairingAt = null;
+    if (code == null || at == null || code.address != address ||
+        DateTime.now().difference(at) > const Duration(minutes: 2)) {
+      return null;
+    }
+    return code;
+  }
+  // Text of this device's QR code for [address]: with the identity key and
+  // a one-time token once the identity is loaded; shown again with a new
+  // token once this one expires.
+  String? pairingCodeFor(String address) {
+    final key = identities.readyKey;
+    // Shown again with a new token once this one expires.
+    _qrRefresh ??= Timer(PairingTokens.lifetime, () {
+      _qrRefresh = null;
+      update(() {});
+    });
+    return pairingQrText(address, key: key, token: key == null ? null : pairingTokens.current(DateTime.now()));
+  }
+
+  // After both sides confirmed the code: remember the device if asked to.
+  void _rememberPeer() {
+    final peer = peerIdentity;
+    if (peer == null || !verified) return;
+    if (peerTrusted) {
+      trust.touch(peer.key);
+      return;
+    }
+    if (!trustOnApprove) return;
+    String address;
+    try { address = connection?.remoteAddress.address ?? ''; } catch (_) { address = ''; }
+    final name = sessionPeerName(address);
+    trust.remember(peer, name.isEmpty ? peer.fingerprint : name);
+    peerTrusted = true;
+    securityLog.add(SecurityLevel.ok, 'Zapamiętano zaufane urządzenie „$name” (${peer.fingerprint})',
+        'Remembered the trusted device “$name” (${peer.fingerprint})');
+  }
+
+  // The 90-second limit for comparing the code.
+  bool checkDeadline(Socket client) {
+    if (!mounted || !identical(connection, client)) return false;
+    if (!verified && handshakeClock.elapsedMilliseconds >= 90000) {
+      disconnectConnection(reason: 'Czas weryfikacji minął · połącz ponownie');
+      return false;
+    }
+    return true;
+  }
+}

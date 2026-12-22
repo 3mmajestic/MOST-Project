@@ -1,0 +1,82 @@
+part of 'main.dart';
+
+// Check the full X25519 result before deriving any session keys.
+bool usableSharedSecret(List<int> bytes) {
+  if (bytes.length != 32) return false;
+  var combined = 0;
+  for (final byte in bytes) {
+    combined |= byte;
+  }
+  return combined != 0;
+}
+
+final _unsafeDisplay = RegExp(
+  r'[\x7f-\x9f\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]',
+);
+
+bool validDeviceLabel(String value) =>
+    value.length <= 64 && value.trim().isNotEmpty &&
+    !RegExp(r'[\x00-\x1f]').hasMatch(value) && !_unsafeDisplay.hasMatch(value);
+
+// An extension is a reason for extra review, never proof that a file is safe.
+const _reviewTypes = {
+  'apk', 'apks', 'xapk', 'apkm', 'aab', 'exe', 'com', 'scr', 'msi',
+  'msp', 'mst', 'msix', 'msixbundle', 'appx', 'appxbundle', 'appinstaller',
+  'bat', 'cmd', 'ps1', 'psm1', 'psd1', 'vbs', 'vbe', 'js', 'jse', 'wsf',
+  'wsh', 'hta', 'reg', 'lnk', 'url', 'scf', 'pif', 'cpl', 'dll', 'sys',
+  'jar', 'sh', 'py', 'chm', 'inf', 'msc', 'docm', 'xlsm', 'pptm', 'xlam',
+  'iso', 'img', 'vhd', 'vhdx', 'rdp', 'application', 'gadget',
+  // Further types that run code, change settings or open active content.
+  'vb', 'ws', 'wsc', 'sct', 'shb', 'shs', 'msh', 'msh1', 'msh2', 'mshxml',
+  'ps1xml', 'ps2', 'ps2xml', 'psc1', 'psc2', 'appref-ms', 'settingcontent-ms',
+  'library-ms', 'search-ms', 'searchconnector-ms', 'diagcab', 'ppkg', 'cab',
+  'xll', 'xla', 'xlm', 'xltm', 'dotm', 'potm', 'ppsm', 'ppam', 'sldm',
+  'mde', 'mdb', 'accde', 'ade', 'adp', 'one', 'mht', 'mhtml',
+  'htm', 'html', 'xht', 'xhtml', 'svg', 'website', 'xbap', 'jnlp', 'hlp',
+  'ins', 'isp', 'job', 'cer', 'crt', 'der', 'p7b', 'mobileconfig',
+  'deb', 'rpm', 'dmg', 'pkg', 'app', 'command', 'run', 'so', 'dylib',
+};
+
+String? reviewExtension(String name) {
+  final dot = name.lastIndexOf('.');
+  if (dot < 0) return null;
+  final suffix = name.substring(dot + 1).toLowerCase();
+  return _reviewTypes.contains(suffix) ? suffix : null;
+}
+
+bool canApproveTogether(List<(String, int)> rows) =>
+    rows.isNotEmpty && rows.every((row) => reviewExtension(row.$1) == null);
+
+extension _ReceiptSafety on MostHomeState {
+  String get receiptButton {
+    final accept = tr('Akceptuj', 'Accept');
+    if (acceptGroup && canApproveTogether(manifest)) return '$accept (${manifest.length})';
+    final suffix = reviewExtension(incomingName ?? '');
+    return suffix == null ? accept : '$accept .$suffix';
+  }
+
+  Widget receiptWarning(String name) {
+    final suffix = reviewExtension(name);
+    if (suffix == null && (manifest.isEmpty || canApproveTogether(manifest))) {
+      return const SizedBox.shrink();
+    }
+    final message = suffix == null
+        ? tr('Lista zawiera plik wymagający uwagi. Potwierdź każdy plik osobno.',
+            'This list includes a file requiring review. Confirm each file separately.')
+        : tr('Plik .$suffix może uruchomić kod lub zmienić ustawienia. Przyjmij go tylko, jeśli się go spodziewasz i ufasz nadawcy.',
+            'A .$suffix file may run code or change settings. Accept only if expected and from a trusted sender.');
+    return Container(
+      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: .10),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.warning_amber_rounded, color: accent, size: 22),
+        const SizedBox(width: 8),
+        Expanded(child: Text(message, style: TextStyle(color: accent, fontSize: 14))),
+      ]),
+    );
+  }
+}
