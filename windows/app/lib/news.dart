@@ -191,6 +191,7 @@ const changelog = <ChangeEntry>[
 ];
 
 const _now = <NewsLine>[
+  ('MOST nazywa się teraz Flit. To ta sama aplikacja: ustawienia i zaufane urządzenia zostają', 'MOST is now called Flit. It is the same app: settings and trusted devices stay'),
   ('Bezpieczeństwo: zaufane urządzenia, parowanie przez QR, klucz w sejfie systemu', 'Security: trusted devices, QR pairing, the key in the system vault'),
   ('Testy na prawdziwych urządzeniach i poprawki', 'Tests on real devices and fixes'),
 ];
