@@ -61,6 +61,11 @@ void main() {
     expect(state.quick, isFalse);
     // The veil covers the sidebar up to the top, with the logo in it, but
     // never the title bar.
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1240, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Szybki zrzut'));
     await tester.pumpAndSettle();
     final theme = state.appearance;
