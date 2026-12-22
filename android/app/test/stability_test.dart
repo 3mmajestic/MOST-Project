@@ -501,8 +501,14 @@ void main() {
     // 60 % on the wire: a little over half of the file reaches the disk.
     pair.cutAt = pair.relayed + selection.size * 3 ~/ 5;
     await receiver.answerOffer(true);
-    await pair.waitFor('drop point', () => pair.cut && receiver.transferBytes > selection.size ~/ 2 + 1,
-        limit: const Duration(minutes: 1));
+    await pair.waitFor('drop point', () => pair.cut, limit: const Duration(minutes: 1));
+    // Close only after the receiver worked through all it got: its file has
+    // not grown for half a second.
+    var length = -1;
+    while (receiver.incomingFile != null && receiver.incomingFile!.length != length) {
+      length = receiver.incomingFile!.length;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
     pair._cut();
     await pair.waitFor('both noticed', () => sender.connection == null && receiver.connection == null,
         disconnecting: true, limit: const Duration(seconds: 30));
