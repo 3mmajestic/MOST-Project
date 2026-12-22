@@ -182,7 +182,7 @@ extension _SessionDialog on MostHomeState {
   Widget _sendDialog(Socket client) {
     final items = batch;
     final phase = transferPhase;
-    final cursor = position;
+    final cursor = batchSent;
     final done = phase == 'done';
     // The transport advances the cursor as soon as the peer confirms the save.
     final index = done ? cursor - 1 : cursor;
@@ -200,7 +200,7 @@ extension _SessionDialog on MostHomeState {
           ? tr('Kolejka wstrzymana','Queue paused') : tr('Wysłano pomyślnie','Sent successfully'),
     };
     bool current() => mounted && identical(connection, client) && verified &&
-        identical(batch, items) && position == cursor && transferPhase == phase;
+        identical(batch, items) && batchSent == cursor && transferPhase == phase;
     return _Prompt(
       key: ObjectKey(items),
       animate: motion,
@@ -278,7 +278,7 @@ extension _SessionDialog on MostHomeState {
           const SizedBox(height: 14),
           Text(translate(transferStatus), textAlign: TextAlign.center, style: TextStyle(color: muted)),
           _transferSummary(),
-          if (!repeat && files.isNotEmpty)
+          if (!repeatAllowed && files.isNotEmpty)
             Text(tr('Połącz ponownie, aby wysłać pozostałe pliki.','Reconnect to send remaining files.'),
               textAlign: TextAlign.center),
         ],

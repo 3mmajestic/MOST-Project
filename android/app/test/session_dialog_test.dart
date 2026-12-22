@@ -359,7 +359,7 @@ void main() {
       expect(state.verified, isTrue);
       expect(state.files, [second, last]);
       expect(state.batch, isEmpty);
-      expect(state.position, 0);
+      expect(state.batchSent, 0);
       expect(state.pauseAfter, isFalse);
       expect(state.sent, isEmpty);
       expect(find.byType(Dialog), findsNothing);

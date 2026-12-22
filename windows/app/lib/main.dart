@@ -45,6 +45,7 @@ part 'trust.dart';
 part 'text_share.dart';
 part 'secure_session.dart';
 part 'session_flow.dart';
+part 'transfer_flow.dart';
 part 'vault.dart';
 part 'folders.dart';
 part 'messages.dart';
@@ -573,30 +574,16 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   String get transportLabel => binaryChunks
       ? tr('Tryb binarny', 'Binary mode') : tr('Tryb zgodności', 'Compatibility mode');
 
-  void _reportProgress(int count) {
-    final elapsed = transferClock.elapsedMilliseconds;
-    if (count < transferTotal && elapsed - _lastProgressMs < 100) return;
-    _lastProgressMs = elapsed;
-    meter.sample(elapsed, count);
-    transferDiag.speed(meter.recent);
-    setState(() => transferBytes = count);
-  }
-
   TransferSource? outgoingSource;
   IncomingFile? incomingFile;
   String? lastSavedPath;
   String? incomingName, incomingHash, destination;
   Timer? transferTimer;
-  Completer<void>? _preparation;
-
-  void _finishPreparation() {
-    _preparation?.complete();
-    _preparation = null;
-  }
+  Completer<void>? preparation;
 
   // The user's selection may change while a file dialog is open. Only send
   // entries captured by an explicit click, never later additions.
-  List<PlatformFile> _batch = const [];
+  List<PlatformFile> batch = const [];
   int batchSent = 0;
   bool repeatAllowed = false;
   int incomingIndex = 0, incomingCount = 0;
@@ -605,7 +592,6 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   bool acceptGroup = false;
   // Monotonic across sessions, even when two consecutive names match.
   int offerSerial = 0;
-  int get batchCount => _batch.length;
   bool get canContinue => transferPhase == 'done' && repeatAllowed && verified;
 
   void prepareNext() {
@@ -618,562 +604,13 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   }
 
   void cancelTransfer() {
-    final client = connection;
-    final send = sendFrame;
-    if (client == null || !verified || transferPhase == 'idle' || transferPhase == 'done' || _cancelling) return;
+    if (connection == null || !verified || transferPhase == 'idle' || transferPhase == 'done') return;
     final reason = transferPhase == 'awaiting'
         ? 'Nie otrzymano potwierdzenia zapisu'
         : 'Anulowano transfer i rozłączono';
-    // A cancelled download is never kept for resuming.
-    discardPartial = true;
-    if (!peerResume || send == null) {
-      disconnectConnection(reason: reason);
-      return;
-    }
-    // Tell the other side first, so it shows a cancellation instead of a
-    // broken connection and deletes its partial file too.
-    _cancelling = true;
-    _cancelReason = reason;
-    // Let the other side close first. Closing while its data is still
-    // unread would reset the connection and could swallow the message.
-    void close() {
-      if (mounted && identical(connection, client)) disconnectConnection(reason: reason);
-    }
-    unawaited(send({'type': 'cancel'})
-        .timeout(const Duration(seconds: 1))
-        .then((_) => Future<void>.delayed(const Duration(milliseconds: 1500)), onError: (Object _) {})
-        .whenComplete(close));
+    cancelWith(reason);
   }
 
-  // Keeps the partial file of an interrupted download, unless the user
-  // cancelled, the sender cannot resume or resuming is off.
-  void _releaseIncoming() {
-    _keepAlive?.cancel();
-    _keepAlive = null;
-    final tracked = _activePartial;
-    _activePartial = null;
-    final file = incomingFile;
-    incomingFile = null;
-    if (file == null) {
-      if (tracked != null) partials.untrack(tracked);
-      return;
-    }
-    final hash = incomingHash, name = incomingName, root = file.stagingRoot, size = transferTotal;
-    // 'choosing': a resumed part was just restored; it is kept again.
-    if ((transferPhase != 'receiving' && transferPhase != 'choosing') || !peerResume || discardPartial ||
-        !partials.enabled || hash == null || name == null || root == null) {
-      if (tracked != null) partials.untrack(tracked);
-      unawaited(file.discard());
-      return;
-    }
-    unawaited(file.keep().then((path) {
-      if (path == null) return;
-      partials.keep(PartialRecord(hash: hash, size: size, name: name, path: path,
-          root: root.path, saved: DateTime.now().toUtc()));
-      unawaited(cleanPartials());
-    }, onError: (Object _) {}));
-  }
-
-  void clearTransfer({String status = 'Gotowy do transferu', bool continueBatch = false}) {
-    if (!continueBatch) {
-      _batch = const [];
-      batchSent = 0;
-    }
-    repeatAllowed = false;
-    forgetQueue();
-    binaryChunks = false;
-    _releaseIncoming();
-    resumedFrom = 0;
-    peerResume = discardPartial = _cancelling = false;
-    _lastProgressMs = 0;
-    transferDiag.abort();
-    meter.reset();
-    incomingIndex = incomingCount = 0;
-    _finishPreparation();
-    transferTimer?.cancel();
-    transferClock.stop();
-    transferPhase = 'idle';
-    transferStatus = status;
-    final unfinished = outgoingSource?.file.path;
-    if (unfinished != null && (transferPhase == 'sending' || transferPhase == 'awaiting')) {
-      FileHashes.forget(unfinished);
-    }
-    unawaited(outgoingSource?.dispose());
-    outgoingSource = null;
-    outgoingName = null;
-    incomingName = incomingHash = destination = null;
-    transferBytes = transferTotal = 0;
-  }
-  void armTransferTimeout(Socket client) {
-    transferTimer?.cancel();
-    transferTimer = Timer(const Duration(minutes: 2), () {
-      if (mounted && identical(connection, client)) {
-        disconnectConnection(reason: transferPhase == 'confirming'
-            ? 'Zapisano plik. Upłynął czas wysyłania potwierdzenia.'
-            : 'Limit czasu transferu');
-      }
-    });
-  }
-  Future<void> offerFile() async {
-    if (!verified || connection == null || sendFrame == null || files.isEmpty ||
-        picking || transferPhase != 'idle') {
-      return;
-    }
-    for (final item in files) {
-      if (item.path == null || !validTransferSize(item.size)) {
-        error(tr('Usuń niedostępne pliki lub pliki o nieprawidłowym rozmiarze.',
-            'Remove unavailable files or files with invalid sizes.'));
-        return;
-      }
-      if (!validTransferName(item.name)) {
-        error('Nazwa pliku jest niedozwolona lub za długa');
-        return;
-      }
-    }
-    top();
-    _batch = List<PlatformFile>.unmodifiable(files);
-    batchSent = 0;
-    await _offerNext();
-  }
-
-  Future<void> _offerNext() async {
-    final client = connection;
-    final send = sendFrame;
-    if (!verified || client == null || send == null || batchSent >= batchCount) return;
-    final file = _batch[batchSent];
-    bool active() => mounted && identical(connection, client);
-    _preparation = Completer<void>();
-    setState(() {
-      outgoingName = file.name;
-      transferTotal = file.size;
-      transferBytes = 0;
-      transferPhase = 'preparing';
-      transferStatus = 'Przygotowanie pliku…';
-    });
-    transferDiag.begin(sent: true, size: file.size);
-    armTransferTimeout(client);
-    final source = TransferSource(file);
-    outgoingSource = source;
-    final String digest;
-    final tick = Stopwatch()..start();
-    try {
-      digest = await source.prepare((count) {
-        if (!active() || (count != file.size && tick.elapsedMilliseconds < 200)) return;
-        tick.reset();
-        setState(() => transferBytes = count);
-        armTransferTimeout(client);
-      });
-    } on FileSystemException {
-      if (active()) setState(() => clearTransfer(status: 'Nie udało się odczytać pliku. Wybierz go ponownie.'));
-      return;
-    } on FormatException {
-      if (active()) setState(() => clearTransfer(status: 'Rozmiar pliku uległ zmianie. Wybierz go ponownie.'));
-      return;
-    } catch (_) {
-      if (active()) setState(() => clearTransfer(status: 'Błąd przygotowania pliku'));
-      return;
-    }
-    if (!active()) return;
-    transferDiag.prepared();
-    setState(() {
-      outgoingName = file.name;
-      transferTotal = file.size;
-      transferBytes = 0;
-      transferPhase = 'offered';
-      transferStatus = 'Oczekiwanie na odbiorcę';
-    });
-    armTransferTimeout(client);
-    try {
-      final rows = offerManifest(_batch, batchSent);
-      final queued = send({
-        'type': 'offer', 'name': file.name, 'size': file.size,
-        'hash': digest, 'repeat': true,
-        'index': batchSent + 1, 'count': batchCount,
-        if (supportsBinaryChunks) 'binary64': true,
-        // This version can continue from an offset and understands 'cancel'.
-        if (resumeProtocol) 'resume': true,
-        if (rows != null) 'manifest': rows,
-      });
-      _finishPreparation();
-      await queued;
-    } catch (_) {
-      if (active()) disconnectConnection(reason: 'Nie udało się wysłać oferty pliku');
-    }
-  }
-
-  Future<void> answerOffer(bool accept, {int? serial}) async {
-    if (serial != null && serial != offerSerial) return;
-    final client = connection;
-    final send = sendFrame;
-    if (client == null || send == null || transferPhase != 'incoming') return;
-    setState(() => transferPhase = 'choosing');
-    try {
-      String? folder;
-      if (accept) {
-        final grant = consent;
-        final saved = grant?.folder ?? downloadDir;
-        if (saved.isNotEmpty && await Directory(saved).exists()) {
-          folder = saved;
-        } else if (grant == null) {
-          if (!mounted || !identical(connection, client)) return;
-          folder = await FilePicker.platform.getDirectoryPath();
-        }
-      }
-      if (!mounted || !identical(connection, client)) return;
-      if (folder == null) {
-        setState(() => clearTransfer(status: 'Transfer odrzucony'));
-        await send({'type':'reject'});
-      } else {
-        final chosenFolder = folder;
-        final prepared = await _prepareIncoming(client, send, chosenFolder);
-        if (prepared == null) return;
-        final (file, from) = prepared;
-        // From here a drop releases the file through clearTransfer.
-        incomingFile = file;
-        await _trackIncoming(file);
-        if (!mounted || !identical(connection, client) || transferPhase != 'choosing') return;
-        setState(() {
-          if (acceptGroup && canApproveTogether(manifest)) {
-            consent = QueueConsent(manifest, chosenFolder);
-          }
-          manifest = const [];
-          acceptGroup = false;
-          destination = chosenFolder;
-          incomingFile = file;
-          resumedFrom = from;
-          transferBytes = from;
-          meter.start(from);
-          transferPhase = 'receiving';
-          transferStatus = 'Odbieranie…';
-          transferClock.reset();
-          transferClock.start();
-        });
-        armTransferTimeout(client);
-        transferDiag.accepted(binary: binaryChunks, resumedFrom: from);
-        await send({'type':'accept', if (binaryChunks) 'binary64':true,
-          if (partials.enabled && resumeProtocol) 'resume': true, if (from > 0) 'from': from});
-      }
-    } catch (_) {
-      if (mounted && identical(connection, client)) {
-        disconnectConnection(reason: transferPhase == 'choosing'
-            ? 'Błąd wyboru folderu' : 'Nie udało się wysłać decyzji o odbiorze');
-      }
-    }
-  }
-
-  // Checks free space and continues a kept partial file of the same offer.
-  // Returns null after rejecting or when the session ended meanwhile.
-  Future<(IncomingFile, int)?> _prepareIncoming(Socket client,
-      Future<void> Function(Map<String,dynamic>) send, String folder) async {
-    bool active() => mounted && identical(connection, client) && transferPhase == 'choosing';
-    final size = transferTotal;
-    final kept = peerResume && size > IncomingFile.memoryThreshold
-        ? partials.find(incomingHash!, size, incomingName!, folder) : null;
-    var keptBytes = 0;
-    if (kept != null) {
-      try {
-        keptBytes = await kept.file.length();
-      } on FileSystemException {
-        await partials.forget(kept);
-      }
-    }
-    // Only a part that will really be continued saves space.
-    final resumable = kept != null && keptBytes >= resumeMinimumBytes && keptBytes <= size;
-    final free = await freeSpaceProbe(folder);
-    if (!active()) return null;
-    final need = requiredSpace(size, resumable ? keptBytes : 0);
-    if (free != null && free < need) {
-      final reason = tr('Za mało miejsca na dysku: potrzeba ${sizeLabel(need)}, wolne ${sizeLabel(free)}.',
-          'Not enough disk space: ${sizeLabel(need)} needed, ${sizeLabel(free)} free.');
-      setState(() => clearTransfer(status: reason));
-      error(reason);
-      await send({'type': 'reject', 'reason': 'space'});
-      return null;
-    }
-    if (resumable) {
-      final file = IncomingFile(size, binary: binaryChunks, resume: kept.file);
-      // Re-reading a large part can take a while: keep both timeouts alive.
-      _holdOpen(client, send, active);
-      var shown = 0;
-      try {
-        final from = await file.restore(progress: (done, total) {
-          final percent = done * 100 ~/ max(1, total);
-          if (percent == shown || !active()) return;
-          shown = percent;
-          setState(() => transferStatus = tr('Sprawdzanie odebranej części… $percent%',
-              'Checking the received part… $percent%'));
-        });
-        _keepAlive?.cancel();
-        if (!active()) {
-          unawaited(file.keep());
-          return null;
-        }
-        partials.take(kept);
-        networkLog('Wznawianie od ${sizeLabel(from)}');
-        return (file, from);
-      } catch (_) {
-        _keepAlive?.cancel();
-        await file.discard();
-        await partials.forget(kept);
-        if (!active()) return null;
-      }
-    }
-    return (IncomingFile(size, binary: binaryChunks, staging: Directory(folder)), 0);
-  }
-
-  // Remembers the download before its first byte, so a crash or a forced
-  // close still leaves a part to continue. Only when the sender can resume.
-  Future<void> _trackIncoming(IncomingFile file) async {
-    final hash = incomingHash, name = incomingName, root = file.stagingRoot;
-    if (!peerResume || !partials.enabled || transferTotal < resumeMinimumBytes ||
-        hash == null || name == null || root == null) {
-      return;
-    }
-    try {
-      final path = await file.stagedPath();
-      // The session may have ended meanwhile; clearTransfer handled the file.
-      if (path == null || !identical(incomingFile, file)) return;
-      final row = PartialRecord(hash: hash, size: transferTotal, name: name, path: path,
-          root: root.path, saved: DateTime.now().toUtc());
-      partials.track(row);
-      _activePartial = row;
-    } catch (_) {
-      // Not remembered: an interruption then starts over, as before.
-    }
-  }
-
-  // The download was saved: nothing is left to continue.
-  void _untrackIncoming() {
-    final tracked = _activePartial;
-    _activePartial = null;
-    if (tracked != null) partials.untrack(tracked);
-  }
-
-  // Keeps both transfer timeouts alive while this side works on something
-  // long: checking a kept part, verifying, or the Android save dialog. Only
-  // a peer that announced 'resume' understands 'wait'. Stops after 30 min.
-  void _holdOpen(Socket client, Future<void> Function(Map<String,dynamic>) send, bool Function() still) {
-    _keepAlive?.cancel();
-    var ticks = 0;
-    _keepAlive = Timer.periodic(const Duration(seconds: 20), (timer) {
-      if (!still() || ++ticks > 90) {
-        timer.cancel();
-        return;
-      }
-      armTransferTimeout(client);
-      if (peerResume) unawaited(send({'type': 'wait'}).catchError((Object _) {}));
-    });
-  }
-
-  Future<void> _streamFile(Socket client, Future<void> Function(Map<String,dynamic>) send,
-      TransferSource source, int from) async {
-    bool active() => mounted && identical(connection, client);
-    var offset = from;
-    await for (final data in source.chunks(binary: binaryChunks, start: from)) {
-      if (!active() || _cancelling) return;
-      final end = offset + data.length;
-      await send({'type':'chunk','offset':offset,'data':binaryChunks ? data : base64Encode(data)});
-      transferDiag.chunk();
-      offset = end;
-      if (!active()) return;
-      _reportProgress(end);
-      armTransferTimeout(client);
-    }
-    if (!active()) return;
-    transferDiag.transferred(transferClock.elapsedMilliseconds);
-    transferClock.stop();
-    setState(() { transferPhase = 'awaiting'; transferStatus = 'Oczekiwanie na potwierdzenie zapisu'; });
-    await send({'type':'end'});
-  }
-
-  Future<void> handleTransfer(Map<String,dynamic> message, Socket client, Future<void> Function(Map<String,dynamic>) send) async {
-    bool active() => mounted && identical(connection, client);
-    if (!active() || !verified) throw const FormatException('Unverified session');
-    final type = message['type'];
-    if ((type == 'cancel' || type == 'wait') && !resumeProtocol) {
-      throw const FormatException('Unexpected transfer message');
-    }
-    if (type == 'cancel') {
-      // The other side cancelled: never keep its partial file.
-      final receiving = incomingFile != null || const ['incoming', 'choosing', 'saving'].contains(transferPhase);
-      discardPartial = true;
-      disconnectConnection(reason: receiving ? 'Nadawca anulował transfer' : 'Odbiorca anulował transfer');
-      return;
-    }
-    if (type == 'text') {
-      receiveText(message['text'], client);
-      return;
-    }
-    if (type == 'wait') {
-      // The recipient is checking a kept part, verifying or saving.
-      if (transferPhase == 'offered' || transferPhase == 'awaiting') armTransferTimeout(client);
-      return;
-    }
-    if (type == 'offer' && hasOfferCollision(transferPhase)) {
-      // A slow file read must not let 'busy' reach the other side first.
-      // Wait only until our offer enters FrameQueue, never for a peer reply.
-      // clearTransfer also releases the wait on failure or disconnection.
-      final preparing = _preparation;
-      if (preparing != null) await preparing.future;
-      if (!active()) return;
-      await send({'type': 'reject', 'reason': 'busy'});
-    } else if (type == 'offer' && (transferPhase == 'idle' || canContinue)) {
-      final filename = message['name'], size = message['size'], hash = message['hash'];
-      if (filename is! String || !validTransferName(filename) ||
-          size is! int || !validTransferSize(size) ||
-          hash is! String || base64Decode(hash).length != 32) {
-        throw const FormatException('Invalid offer');
-      }
-      top();
-      final next = canContinue ? consent?.advance(message, filename, size) : null;
-      setState(() {
-        clearTransfer();
-        consent = next;
-        binaryChunks = supportsBinaryChunks && message['binary64'] == true;
-        peerResume = resumeProtocol && message['resume'] == true;
-        final index = message['index'], count = message['count'];
-        repeatAllowed = message['repeat'] == true;
-        if (repeatAllowed && index is int && count is int && index > 0 && index <= count) {
-          incomingIndex = index;
-          incomingCount = count;
-          if (index == 1) manifest = parseManifest(message['manifest'], count, filename, size);
-        }
-        if (!quick) tab = 0;
-        offerSerial++;
-        final risky = reviewExtension(filename);
-        if (risky != null) {
-          securityLog.add(SecurityLevel.warning, 'Plik .$risky może uruchomić kod: wymaga osobnego potwierdzenia',
-              'A .$risky file may run code: it needs a separate confirmation');
-        }
-        incomingName = filename;
-        incomingHash = hash;
-        transferTotal = size;
-        transferBytes = 0;
-        transferPhase = 'incoming';
-        transferStatus = 'Przychodzący plik: $filename';
-      });
-      transferDiag.begin(sent: false, size: size);
-      armTransferTimeout(client);
-      if (next != null) {
-        await answerOffer(true, serial: offerSerial);
-      } else {
-        _notify('offer');
-      }
-    } else if (type == 'reject' && transferPhase == 'offered') {
-      final reason = switch (message['reason']) {
-        'busy' => 'Oba urządzenia wysyłają. Ponów próbę z jednego urządzenia.',
-        'space' => 'Odbiorca ma za mało wolnego miejsca na ten plik',
-        _ => 'Odbiorca odrzucił plik',
-      };
-      setState(() => clearTransfer(status: reason));
-      if (message['reason'] == 'space') error(reason);
-      _notify('stopped');
-    } else if (type == 'accept' && transferPhase == 'offered') {
-      binaryChunks = supportsBinaryChunks && message['binary64'] == true;
-      peerResume = resumeProtocol && message['resume'] == true;
-      final from = resumeProtocol ? message['from'] ?? 0 : 0;
-      if (from is! int || from < 0 || from > transferTotal) throw const FormatException('Invalid offer');
-      transferDiag.accepted(binary: binaryChunks, resumedFrom: from);
-      final source = outgoingSource!;
-      setState(() {
-        resumedFrom = transferBytes = from;
-        meter.start(from);
-        transferPhase = 'sending';
-        transferStatus = 'Wysyłanie…';
-        transferClock.reset();
-        transferClock.start();
-      });
-      if (from > 0) networkLog('Wznawianie od ${sizeLabel(from)}');
-      armTransferTimeout(client);
-      // Sent on its own, so the reader still sees 'cancel' from the recipient.
-      final failed = _sessionError;
-      unawaited(_streamFile(client, send, source, from).catchError((Object error) {
-        if (active()) failed?.call(error);
-      }));
-    } else if (type == 'chunk' && transferPhase == 'receiving') {
-      final data = message['data'];
-      final List<int> bytes;
-      if (binaryChunks && data is Uint8List) {
-        bytes = data;
-      } else if (!binaryChunks && data is String) {
-        bytes = base64Decode(data);
-      } else {
-        throw const FormatException('Invalid chunk');
-      }
-      final buffer = incomingFile!;
-      await buffer.appendChunk(message['offset'], bytes);
-      transferDiag.chunk();
-      if (!active()) return;
-      _reportProgress(buffer.length);
-      armTransferTimeout(client);
-    } else if (type == 'end' && transferPhase == 'receiving') {
-      final buffer = incomingFile!;
-      final receivedName = incomingName!;
-      transferDiag.transferred(transferClock.elapsedMilliseconds);
-      setState(() {
-        transferClock.stop();
-        transferPhase = 'saving';
-        transferStatus = 'Weryfikacja SHA-256 i zapis…';
-      });
-      armTransferTimeout(client);
-      _holdOpen(client, send, () => active() && transferPhase == 'saving');
-      await buffer.save(
-        destination: Directory(destination!),
-        name: receivedName,
-        expectedHash: incomingHash!,
-        active: active,
-        onSaved: (file) async {
-          // Before anyone can open it: treat the file like a download.
-          final marked = await markFromNetwork(file);
-          if (!mounted) return;
-          setState(() => lastSavedPath = file.path);
-          recordTransfer(receivedName, buffer.length, true);
-          if (!active()) return;
-          setState(() {
-            incomingFile = null;
-            _untrackIncoming();
-            transferClock.stop();
-            transferPhase = 'confirming';
-            securityLog.add(SecurityLevel.ok,
-                'Plik odebrany: SHA-256 zgodna, zapisano${marked ? ' z oznaczeniem „pobrano z sieci”' : ''}',
-                'File received: SHA-256 matched, saved${marked ? ' with the Mark of the Web' : ''}');
-            transferStatus = 'Plik zapisany. Wysyłanie potwierdzenia…';
-          });
-          if (incomingCount <= incomingIndex) _notify('saved');
-          await send({'type':'complete', if (repeatAllowed) 'repeat': true});
-          if (!active()) return;
-          transferDiag.finish();
-          setState(() {
-            finishQueueItem(client);
-            transferStatus = 'SHA-256 OK · zapisano plik i wysłano potwierdzenie';
-          });
-        },
-      );
-    } else if (type == 'complete' && transferPhase == 'awaiting') {
-      final confirmed = _batch[batchSent];
-      transferDiag.finish();
-      recordTransfer(confirmed.name, transferTotal, false);
-      setState(() {
-        transferTimer?.cancel();
-        transferClock.stop();
-        unawaited(outgoingSource?.dispose());
-        outgoingSource = null;
-        files.removeWhere((item) => identical(item, confirmed));
-        batchSent++;
-        repeatAllowed = message['repeat'] == true;
-        transferPhase = 'done';
-        transferStatus = 'Odbiorca potwierdził zapis i SHA-256';
-      });
-      if (batchSent < batchCount && repeatAllowed) {
-        clearTransfer(continueBatch: true);
-        await _offerNext();
-      } else {
-        _notify(batchSent < batchCount ? 'stopped' : 'sent');
-      }
-    } else {
-      throw const FormatException('Unexpected transfer message');
-    }
-  }
   String? verificationCode;
   SessionApproval approval = SessionApproval();
   bool get localApproved => approval.local;
@@ -1244,6 +681,54 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     identityWarning = false;
     trustOnApprove = live;
   }
+  // Transfers run in shared/transfer_flow.dart.
+  Future<void> handleTransfer(Map<String,dynamic> message, Socket client, SendMessage send) =>
+      runTransferMessage(message, client, send);
+
+  // Platform side of transfers.
+  void transferCleared({required bool continuing}) {}
+  Future<void> transferActive(bool active, {bool receiving = false}) async {}
+  void measure(int bytes) => transferBytes = bytes;
+  void measureFrom(int from) {}
+  Future<void>? get sendingPaused => null;
+  void endPause() {}
+  bool get holdQueue => false;
+  bool get copiedAfterwards => false;
+  String spaceMessage(String need, String free) => tr('Za mało miejsca na dysku: potrzeba $need, wolne $free.',
+      'Not enough disk space: $need needed, $free free.');
+  void tell(String kind) => _notify(kind);
+  void showTransfer({bool incoming = false}) {
+    top();
+    if (incoming && !quick) tab = 0;
+  }
+  // The transfer panel shows the reason; only a full disk also needs a toast.
+  void stopOutgoing(String reason) {
+    update(() => clearTransfer(status: reason));
+    if (reason == 'Odbiorca ma za mało wolnego miejsca na ten plik') error(reason);
+  }
+  // The folder of an approved queue, the saved download folder, or a dialog.
+  Future<String?> chooseFolder(QueueConsent? grant) async {
+    final client = connection;
+    final saved = grant?.folder ?? downloadDir;
+    if (saved.isNotEmpty && await Directory(saved).exists()) return saved;
+    if (grant != null || !mounted || !identical(connection, client)) return null;
+    return FilePicker.platform.getDirectoryPath();
+  }
+  String stagingFolder(String chosen) => chosen;
+  Future<void> saveIncoming(IncomingFile buffer, Socket client, String name,
+      Future<void> Function(String path, {bool marked}) saved) =>
+    buffer.save(
+      destination: Directory(destination!),
+      name: name,
+      expectedHash: incomingHash!,
+      active: () => mounted && identical(connection, client),
+      onSaved: (file) async {
+        // Before anyone can open it: treat the file like a download.
+        final marked = await markFromNetwork(file);
+        await saved(file.path, marked: marked);
+      },
+    );
+
   void attachConnection(Socket client, {required bool initiator}) {
     connection = client;
     resetHandshake();
