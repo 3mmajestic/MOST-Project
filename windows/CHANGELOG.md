@@ -9,6 +9,7 @@
 - `AttemptGuard`: 5 nieudanych uzgodnień (zły klucz, zobowiązanie, tożsamość, potwierdzenie, QR, przekroczony czas kroku) z jednego adresu w 10 minut blokuje nowe połączenia z niego na 10 minut.
 - Sejf: `SeedVault.open` rozróżnia „nigdy nie otworzę” (null) i „teraz nie mogę” (wyjątek). Po trzech nieudanych próbach działa tymczasowy klucz na jedno uruchomienie, a zapieczętowany klucz i lista zaufanych zostają nietknięte; wcześniej chwilowy błąd trwale zastępował tożsamość.
 - Kod QR na ekranie zmienia się po 8 minutach, token działa 10; po użyciu tokenu odświeżanie liczy się od nowego. Powiadomienie „porównaj kod” tylko wtedy, gdy naprawdę jest co porównać (0,75 s po pokazaniu kodu).
+- Tekst: kolejka do 20 nieprzeczytanych tekstów (`textQueue`), szkic edytora w pamięci (`textDraft`), jedno powiadomienie na 3 s; okna tekstu wspólne dla obu platform (`sharedTextWindow`).
 - Testy wznawiania przecinają połączenie przez przekaźnik po dokładnej liczbie bajtów zamiast odpytywać licznik (plik 16 MiB mógł dojść w całości przed zerwaniem).
 
 ## 0.1.28-dev · v43 · 18.12.2026

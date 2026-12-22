@@ -66,7 +66,7 @@ extension _Interface on MostHomeState {
             light: light,
             maxWidth: texting ? 560 : 620,
             onDismiss: blocked ? null : texting
-                ? () => update(() { if (incomingText != null) { incomingText = null; } else { composingText = false; } })
+                ? dismissText
                 : _News(this).closeNews,
             child: blocked ? _Transfers(this).sessionPrompt() : texting ? textWindow() : _News(this).newsPanel(),
           )),
@@ -110,19 +110,8 @@ extension _Interface on MostHomeState {
     );
   }
 
-  // Text sharing windows (text_share.dart).
-  Widget textWindow() {
-    String address;
-    try { address = connection?.remoteAddress.address ?? ''; } catch (_) { address = ''; }
-    final name = address.isEmpty ? tr('drugie urządzenie', 'the other device') : sessionPeerName(address);
-    final text = incomingText;
-    if (text != null) {
-      return ReceivedTextCard(english: !polish, light: light, accent: accent, peerName: name, text: text,
-        onCopy: () => unawaited(copyIncomingText()), onClose: () => update(() => incomingText = null));
-    }
-    return TextComposer(english: !polish, light: light, accent: accent, peerName: name,
-      onSend: sendText, onClose: () => update(() => composingText = false));
-  }
+  // Text sharing windows (shared/session_flow.dart).
+  Widget textWindow() => sharedTextWindow(english: !polish, light: light, accent: accent);
 
   Widget logo(bool small) {
     final style = TextStyle(fontSize: small ? 17 : 30, letterSpacing: -1, fontWeight: FontWeight.w900);

@@ -249,8 +249,8 @@ class _SecurityCenterState extends State<SecurityCenter> {
       decoration: BoxDecoration(color: warn.withValues(alpha: .10), borderRadius: BorderRadius.circular(14),
         border: Border.all(color: warn.withValues(alpha: .35))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(t('Nowy klucz zmieni odcisk tego urządzenia, zapomni wszystkie zaufane urządzenia i przerwie bieżące połączenie. Inne urządzenia przy następnym połączeniu poproszą o porównanie kodu. Użyj tego np. po sprzedaży albo oddaniu urządzenia.',
-            'A new key changes this device\'s fingerprint, forgets all trusted devices and ends the current connection. Other devices ask to compare the code at the next connection. Use it, for example, after selling or giving away a device.'),
+        Text(t('Nowy klucz zmieni odcisk tego urządzenia, zapomni wszystkie zaufane urządzenia i przerwie bieżące połączenie. Inne urządzenia przy następnym połączeniu poproszą o porównanie kodu. Zrób to np. przed sprzedażą albo oddaniem tego urządzenia.',
+            'A new key changes this device\'s fingerprint, forgets all trusted devices and ends the current connection. Other devices ask to compare the code at the next connection. Do it, for example, before you sell or give away this device.'),
           style: const TextStyle(fontSize: 13)),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 6, children: [
@@ -436,8 +436,8 @@ class _SecurityCenterState extends State<SecurityCenter> {
             Row(children: [
               dot(muted, Icons.link_off_rounded),
               const SizedBox(width: 12),
-              Expanded(child: Text(t('Brak połączenia. Każde nowe połączenie wymaga porównania kodu.',
-                  'No connection. Every new connection needs the code to be compared.'), style: TextStyle(color: muted))),
+              Expanded(child: Text(t('Brak połączenia. Nowe urządzenie wymaga porównania kodu albo zeskanowania QR.',
+                  'No connection. A new device needs its code compared or its QR code scanned.'), style: TextStyle(color: muted))),
             ])
           else
             for (final (label, value) in widget.session) Padding(

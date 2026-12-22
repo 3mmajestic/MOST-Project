@@ -71,6 +71,7 @@ const _messages = {
   'Druga strona nie odpowiedziała. Połącz ponownie.': 'The other device did not respond. Connect again.',
   'Nie udało się potwierdzić tożsamości urządzenia. Połączenie odrzucone.': 'Could not confirm the device identity. Connection rejected.',
   'Tekst wysłany': 'Text sent',
+  'Otrzymano tekst. Pokaże się po zamknięciu tego okna.': 'A text arrived. It appears when you close this window.',
   'Rozłączono: nowy klucz tożsamości': 'Disconnected: new identity key',
   'Klucz urządzenia nie zgadza się z kodem QR. Połączenie przerwane.': 'The device key does not match the QR code. Connection stopped.',
   'Kod QR wygasł albo został już użyty. Pokaż go ponownie i zeskanuj jeszcze raz.': 'The QR code expired or was already used. Show it again and scan it once more.',

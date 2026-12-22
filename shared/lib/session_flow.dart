@@ -231,7 +231,67 @@ extension SessionFlow on MostHomeState {
     }
   }
 
-  // Text sharing (text_share.dart).
+  // Text sharing (text_share.dart). A text never replaces one that is still
+  // on screen, nor closes the composer: it waits for its turn.
+  static const _maxWaitingTexts = 20;
+  void receiveText(Object? raw, Socket client) {
+    final text = receivedSharedText(raw);
+    if (text == null) throw const FormatException('Invalid text');
+    String address;
+    try { address = client.remoteAddress.address; } catch (_) { address = '?'; }
+    final from = sessionPeerName(address);
+    final count = text.characters.length;
+    if (textQueue.length >= _maxWaitingTexts) {
+      securityLog.add(SecurityLevel.warning, 'Pominięto tekst od $from: $_maxWaitingTexts innych czeka na przeczytanie',
+          'Skipped a text from $from: $_maxWaitingTexts others are waiting to be read');
+      return;
+    }
+    securityLog.add(SecurityLevel.info, 'Odebrano tekst od $from ($count znaków)',
+        'Received a text from $from ($count characters)');
+    if (composingText) error('Otrzymano tekst. Pokaże się po zamknięciu tego okna.');
+    update(() {
+      textQueue.add((text, from));
+      if (!composingText && incomingText == null) _nextText();
+    });
+    // Many texts in a row give one notification, not a stream of them.
+    final now = DateTime.now(), last = textNoticeAt;
+    if (last == null || now.difference(last).abs() > const Duration(seconds: 3)) {
+      textNoticeAt = now;
+      tellAboutText();
+    }
+  }
+  void _nextText() {
+    if (textQueue.isEmpty) {
+      incomingText = null;
+      incomingTextFrom = '';
+    } else {
+      final (text, from) = textQueue.removeAt(0);
+      incomingText = text;
+      incomingTextFrom = from;
+    }
+  }
+  void closeIncomingText() => update(_nextText);
+  void closeComposer({bool discard = false}) => update(() {
+    composingText = false;
+    if (discard) textDraft = '';
+    if (incomingText == null) _nextText();
+  });
+  // Back button, Escape or a click beside the window.
+  void dismissText() => incomingText != null ? closeIncomingText() : closeComposer();
+  Widget sharedTextWindow({required bool english, required bool light, required Color accent}) {
+    String address;
+    try { address = connection?.remoteAddress.address ?? ''; } catch (_) { address = ''; }
+    final other = address.isEmpty ? (english ? 'the other device' : 'drugie urządzenie') : sessionPeerName(address);
+    final text = incomingText;
+    if (text != null) {
+      return ReceivedTextCard(english: english, light: light, accent: accent,
+        peerName: incomingTextFrom.isEmpty ? other : incomingTextFrom, text: text, waiting: textQueue.length,
+        onCopy: () => unawaited(copyIncomingText()), onClose: closeIncomingText);
+    }
+    return TextComposer(english: english, light: light, accent: accent, peerName: other,
+      draft: textDraft, onDraft: (value) => textDraft = value,
+      onSend: sendText, onClose: () => closeComposer(discard: true));
+  }
   Future<bool> sendText(String text) async {
     final send = sendFrame;
     if (send == null || !verified || !fitsSharedText(text)) return false;
@@ -251,7 +311,7 @@ extension SessionFlow on MostHomeState {
     if (text == null) return;
     try {
       await Clipboard.setData(ClipboardData(text: text));
-      update(() => incomingText = null);
+      closeIncomingText();
       error('Skopiowano do schowka');
     } catch (_) {
       error('Nie udało się skopiować tekstu');

@@ -227,8 +227,8 @@ extension _Transfers on MostHomeState {
       Text(linked
           ? tr('Upuść pliki w tym oknie, aby wysłać je do połączonego urządzenia.',
               'Drop files anywhere in this window to send them to the connected device.')
-          : tr('Przeciągnij pliki z Eksploratora na urządzenie albo kliknij je, aby się połączyć. Potem porównasz kod na obu ekranach.',
-              'Drag files from File Explorer onto a device, or click it to connect. Then compare the code on both screens.'),
+          : tr('Przeciągnij pliki z Eksploratora na urządzenie albo kliknij je, aby się połączyć. Z nowym urządzeniem porównasz potem kod na obu ekranach.',
+              'Drag files from File Explorer onto a device, or click it to connect. With a new device, then compare the code on both screens.'),
         textAlign: TextAlign.center, style: TextStyle(color: linked && dragging ? accent : muted, height: 1.4,
           fontWeight: linked && dragging ? FontWeight.w700 : FontWeight.normal)),
       const SizedBox(height: 18),

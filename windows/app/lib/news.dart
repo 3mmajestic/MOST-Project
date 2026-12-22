@@ -15,12 +15,14 @@ class ChangeEntry {
 
 const changelog = <ChangeEntry>[
   ChangeEntry('0.1.29-dev', '19.12.2026', [
-    ('Nowy klucz tożsamości w Ustawienia → Bezpieczeństwo, np. po sprzedaży albo oddaniu urządzenia: zmienia odcisk, zapomina zaufane urządzenia, a inne urządzenia poproszą o porównanie kodu. Wymaga drugiego potwierdzenia.',
-      'A new identity key in Settings → Security, for example after selling or giving away a device: it changes the fingerprint and forgets trusted devices, and other devices ask to compare the code. It needs a second confirmation.'),
+    ('Nowy klucz tożsamości w Ustawienia → Bezpieczeństwo, np. przed sprzedażą albo oddaniem urządzenia: zmienia odcisk, zapomina zaufane urządzenia, a inne urządzenia poproszą o porównanie kodu. Wymaga drugiego potwierdzenia.',
+      'A new identity key in Settings → Security, for example before selling or giving away a device: it changes the fingerprint and forgets trusted devices, and other devices ask to compare the code. It needs a second confirmation.'),
     ('Zaufane urządzenie nieużywane przez 90 dni jest zapominane i przy następnym połączeniu znów porównasz kod.',
       'A trusted device unused for 90 days is forgotten, and the next connection compares the code again.'),
     ('Limit nieudanych prób: po 5 nieudanych próbach połączenia w ciągu 10 minut (zły klucz, fałszywe potwierdzenie, niezgodny kod QR) adres jest blokowany na 10 minut i trafia do dziennika bezpieczeństwa.',
       'Failed attempt limit: after 5 failed connection attempts within 10 minutes (a wrong key, a forged confirmation, a QR code that does not match) the address is blocked for 10 minutes and logged.'),
+    ('Wysyłanie tekstu: kolejne teksty czekają na swoją kolej zamiast zastępować nieprzeczytany, a to, co piszesz, nie znika, gdy przyjdzie tekst, prośba o plik albo zerwie się połączenie.',
+      'Text sharing: more texts wait their turn instead of replacing an unread one, and what you are typing stays when a text or a file request arrives or the connection drops.'),
     ('Poprawki: chwilowy błąd sejfu systemu nie zastępuje już klucza tożsamości nowym, kod QR na ekranie zawsze jest aktualny, a zaufane urządzenie łączy się bez powiadomienia o porównaniu kodu.',
       'Fixes: a passing failure of the system vault no longer replaces the identity key, the QR code on screen is always current, and a trusted device connects without a notice to compare the code.'),
     ('Cały przebieg połączenia (klucze, tożsamość, QR, potwierdzenie, ramki) jest teraz jednym wspólnym kodem z Androidem; kod Windows i Androida jest w jednym repozytorium.',

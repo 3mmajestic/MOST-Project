@@ -57,21 +57,33 @@ Widget _textHeader(BuildContext context, Color accent, IconData icon, String tit
 
 class TextComposer extends StatefulWidget {
   const TextComposer({super.key, required this.english, required this.light, required this.accent,
-    required this.peerName, required this.onSend, required this.onClose});
+    required this.peerName, required this.onSend, required this.onClose, this.draft = '', this.onDraft});
   final bool english, light;
   final Color accent;
   final String peerName;
   // Returns true when the text left this device.
   final Future<bool> Function(String text) onSend;
   final VoidCallback onClose;
+  // What was typed before this window was covered or closed, and every
+  // change of it, so nothing typed is lost.
+  final String draft;
+  final ValueChanged<String>? onDraft;
 
   @override
   State<TextComposer> createState() => _TextComposerState();
 }
 
 class _TextComposerState extends State<TextComposer> {
-  final controller = TextEditingController();
+  late final controller = TextEditingController(text: widget.draft);
   bool sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    controller.addListener(_keepDraft);
+  }
+
+  void _keepDraft() => widget.onDraft?.call(controller.text);
 
   String t(String pl, String en) => widget.english ? en : pl;
 
@@ -141,11 +153,13 @@ class _TextComposerState extends State<TextComposer> {
 
 class ReceivedTextCard extends StatelessWidget {
   const ReceivedTextCard({super.key, required this.english, required this.light, required this.accent,
-    required this.peerName, required this.text, required this.onCopy, required this.onClose});
+    required this.peerName, required this.text, required this.onCopy, required this.onClose, this.waiting = 0});
   final bool english, light;
   final Color accent;
   final String peerName, text;
   final VoidCallback onCopy, onClose;
+  // How many more texts wait behind this one.
+  final int waiting;
 
   String t(String pl, String en) => english ? en : pl;
 
@@ -188,7 +202,8 @@ class ReceivedTextCard extends StatelessWidget {
       ],
       const SizedBox(height: 14),
       Wrap(alignment: WrapAlignment.end, spacing: 10, runSpacing: 8, children: [
-        OutlinedButton(onPressed: onClose, child: Text(t('Zamknij', 'Close'))),
+        OutlinedButton(onPressed: onClose,
+          child: Text(waiting > 0 ? t('Następny (czeka: $waiting)', 'Next ($waiting waiting)') : t('Zamknij', 'Close'))),
         FilledButton.icon(
           key: const ValueKey('text-copy'),
           onPressed: onCopy,

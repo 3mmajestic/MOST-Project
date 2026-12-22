@@ -844,18 +844,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       return;
     }
     if (type == 'text') {
-      final text = receivedSharedText(message['text']);
-      if (text == null) throw const FormatException('Invalid text');
-      String address;
-      try { address = client.remoteAddress.address; } catch (_) { address = '?'; }
-      final count = text.characters.length;
-      securityLog.add(SecurityLevel.info, 'Odebrano tekst od ${sessionPeerName(address)} ($count znaków)',
-          'Received a text from ${sessionPeerName(address)} ($count characters)');
-      setState(() {
-        incomingText = text;
-        composingText = false;
-      });
-      notifyBackground('text');
+      receiveText(message['text'], client);
       return;
     }
     if (type == 'wait') {
@@ -1075,6 +1064,13 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   // Text sharing (text_share.dart, sendText in session_flow.dart).
   String? incomingText;
   bool composingText = false;
+  // Who sent [incomingText], the texts waiting behind it, and what was typed
+  // into the composer: kept when a prompt or a lost connection closes it.
+  String incomingTextFrom = '';
+  final textQueue = <(String, String)>[];
+  String textDraft = '';
+  DateTime? textNoticeAt;
+  void tellAboutText() => notifyBackground('text');
   // Pairing by QR (secure_session.dart, session_flow.dart): tokens of the QR
   // codes this device shows, and the code this device scanned.
   final pairingTokens = PairingTokens();
@@ -1118,6 +1114,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     peerIdentity = null;
     peerTrusted = false;
     composingText = false;
+    if (incomingText == null) _nextText();
     identityWarning = false;
     trustOnApprove = widget.live;
   }

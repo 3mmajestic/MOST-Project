@@ -52,20 +52,13 @@ extension _SessionDialog on MostHomeState {
     final texting = !blocked && (incomingText != null || composingText);
     final news = showNews && !blocked && !texting;
     final risk = riskPending;
-    void closeText() => update(() {
-      if (incomingText != null) {
-        incomingText = null;
-      } else {
-        composingText = false;
-      }
-    });
     final covered = blocked || news || risk || texting;
     return PopScope(
       canPop: !covered,
       onPopInvokedWithResult: (popped, _) {
         if (popped) return;
         if (texting && !risk) {
-          closeText();
+          dismissText();
         } else if (news) {
           closeNews();
         }
@@ -76,8 +69,8 @@ extension _SessionDialog on MostHomeState {
         )),
         if (texting) OverlayWindow(
           key: ValueKey(incomingText != null ? 'text-in' : 'text-out'),
-          light: light, maxWidth: 560, onDismiss: closeText,
-          child: _textWindow(client),
+          light: light, maxWidth: 560, onDismiss: dismissText,
+          child: sharedTextWindow(english: english, light: light, accent: accent),
         ),
         if (news) _newsSheet(),
         if (blocked && client != null) ...[
@@ -106,19 +99,6 @@ extension _SessionDialog on MostHomeState {
         ),
       ]),
     );
-  }
-
-  Widget _textWindow(Socket? client) {
-    String address;
-    try { address = client?.remoteAddress.address ?? ''; } catch (_) { address = ''; }
-    final name = address.isEmpty ? tr('drugie urządzenie', 'the other device') : sessionPeerName(address);
-    final text = incomingText;
-    if (text != null) {
-      return ReceivedTextCard(english: english, light: light, accent: accent, peerName: name, text: text,
-        onCopy: () => unawaited(copyIncomingText()), onClose: () => update(() => incomingText = null));
-    }
-    return TextComposer(english: english, light: light, accent: accent, peerName: name,
-      onSend: sendText, onClose: () => update(() => composingText = false));
   }
 
   Widget _codeDialog(Socket client) {

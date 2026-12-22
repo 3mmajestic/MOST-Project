@@ -107,7 +107,6 @@ class _Pair {
   bool cut = false;
 
   void _cut() {
-    cut = true;
     relayIn?.destroy();
     relayOut?.destroy();
     outgoing?.destroy();
@@ -129,8 +128,10 @@ class _Pair {
       if (cut) return;
       final limit = cutAt;
       if (limit != null && relayed + data.length >= limit) {
+        // Pass nothing more; the test closes both sides (dropHalfway) once
+        // the receiver has worked through what it already got.
         relayed = limit;
-        _cut();
+        cut = true;
         return;
       }
       relayed += data.length;
@@ -260,6 +261,36 @@ void main() {
       expect(await pair.left.sendText('x' * (maxSharedTextBytes + 1)), isFalse);
       expect(await pair.right.sendText('odpowiedź'), isTrue);
       await pair.waitFor('reply', () => pair.left.incomingText == 'odpowiedź');
+
+      // Texts that come while one is on screen wait behind it, in order.
+      expect(await pair.left.sendText('drugi'), isTrue);
+      expect(await pair.left.sendText('trzeci'), isTrue);
+      await pair.waitFor('queue', () => pair.right.textQueue.length == 2);
+      expect(pair.right.incomingText, text);
+      pair.right.closeIncomingText();
+      expect(pair.right.incomingText, 'drugi');
+      pair.right.closeIncomingText();
+      expect(pair.right.incomingText, 'trzeci');
+      pair.right.closeIncomingText();
+      expect(pair.right.incomingText, isNull);
+
+      // A text that comes while the user writes leaves the composer open.
+      pair.right.update(() => pair.right.composingText = true);
+      pair.right.textDraft = 'piszę odpowiedź';
+      expect(await pair.left.sendText('w trakcie pisania'), isTrue);
+      await pair.waitFor('waiting text', () => pair.right.textQueue.isNotEmpty);
+      expect(pair.right.composingText, isTrue);
+      expect(pair.right.incomingText, isNull);
+      pair.right.dismissText();
+      expect(pair.right.incomingText, 'w trakcie pisania');
+      expect(pair.right.textDraft, 'piszę odpowiedź');
+      // Unread texts and the draft survive the end of the connection.
+      expect(await pair.left.sendText('ostatni'), isTrue);
+      await pair.waitFor('last text', () => pair.right.textQueue.isNotEmpty);
+      await pair.close();
+      pair.right.closeIncomingText();
+      expect(pair.right.incomingText, 'ostatni');
+      expect(pair.right.textDraft, 'piszę odpowiedź');
     });
   });
 
@@ -484,7 +515,9 @@ void main() {
     // 60 % on the wire: a little over half of the file reaches the disk.
     pair.cutAt = pair.relayed + selection.size * 3 ~/ 5;
     await receiver.answerOffer(true);
-    await pair.waitFor('drop point', () => pair.cut, disconnecting: true, limit: const Duration(minutes: 1));
+    await pair.waitFor('drop point', () => pair.cut && receiver.transferBytes > selection.size ~/ 2 + 1,
+        limit: const Duration(minutes: 1));
+    pair._cut();
     await pair.waitFor('both noticed', () => sender.connection == null && receiver.connection == null,
         disconnecting: true, limit: const Duration(seconds: 30));
     expect(receiver.recent.where((item) => item.received && item.filename == selection.name), isEmpty,
