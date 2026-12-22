@@ -108,6 +108,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.files, isEmpty);
     expect(state.canSendAgain(sent), isFalse);
+    // The notices were shown from real time: let the replaced one finish there.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('Clear includes filtered entries and requires confirmation again after arrival', (tester) async {
