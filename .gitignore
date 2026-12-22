@@ -3,3 +3,4 @@ windows/generated/
 android/generated/
 .dart_tool/
 build/
+ios/generated/

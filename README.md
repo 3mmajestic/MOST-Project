@@ -14,8 +14,9 @@ MOST shares files and text directly between Windows and Android over the local n
 | --- | --- |
 | [`windows/`](windows/README.md) | The Windows app (Flutter): its own screens, the Windows shell integration, DPAPI and the updater. |
 | [`android/`](android/README.md) | The Android app (Flutter + Kotlin): its own screens, the foreground service, Android Keystore and the updater. |
+| [`ios/`](ios/README.md) | The iPhone app (prototype): the mobile app of `android/` with its own native side in Swift. |
 | `shared/` | Code both apps use, one copy: the protocol and session encryption, trusted devices, QR pairing, resuming, messages, the security centre and their tests. |
-| `.github/workflows/` | `windows.yml` and `android.yml`. Each runs when its app or `shared/` changes. |
+| `.github/workflows/` | `windows.yml`, `android.yml` and `ios.yml`. Each runs when its app or `shared/` changes. |
 
 The files in `shared/` are `part of 'main.dart'` in both apps. The workflows copy them next to each app's own files before analysis, tests and the build, so a change in `shared/` is checked on both platforms.
 

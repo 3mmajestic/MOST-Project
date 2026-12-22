@@ -8,7 +8,7 @@ class KeystoreVault implements SeedVault {
   const KeystoreVault();
 
   @override
-  String get name => 'Android Keystore';
+  String get name => onIphone ? 'Keychain' : 'Android Keystore';
 
   @override
   Future<String?> seal(List<int> seed) async {

@@ -1432,9 +1432,10 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
               rememberPeer(id,label,packet.address.address,v);
               receivedPackets++;
               networkLog('RX ${kind ?? "legacy"} ← ${packet.address.address}');
-              if (kind == 'hello' && packet.port == 45873 &&
-                  replyLimiter.allow(packet.address.address, DateTime.now())) {
-                sendDiscovery(s, packet.address, packet.port, 'reply');
+              // An iPhone asks from another port; the answer always goes to
+              // the discovery port.
+              if (kind == 'hello' && replyLimiter.allow(packet.address.address, DateTime.now())) {
+                sendDiscovery(s, packet.address, 45873, 'reply');
               }
             });
           } catch (_) { /* Ignore malformed packets. */ }

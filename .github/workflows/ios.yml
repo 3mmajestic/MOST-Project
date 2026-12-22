@@ -1,0 +1,93 @@
+name: MOST iOS prototype
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ios/**', 'android/app/lib/**', 'shared/lib/**', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+concurrency:
+  group: most-ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    # The iPhone app is the mobile app of android/app/lib with shared/lib and
+    # its own native side in ios/app.
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: '3.32.8'
+          cache: true
+      - name: Generate the iOS scaffold
+        run: |
+          flutter create --platforms=ios --project-name most --org pl.majestic --no-pub generated
+          rm -rf generated/test
+          cp app/pubspec.yaml generated/pubspec.yaml
+          cp ../android/app/analysis_options.yaml generated/analysis_options.yaml
+          cp ../android/app/lib/*.dart ../shared/lib/*.dart generated/lib/
+          cp -R app/integration_test generated/integration_test
+          cp app/AppDelegate.swift generated/ios/Runner/AppDelegate.swift
+          plist=generated/ios/Runner/Info.plist
+          set_key() { /usr/libexec/PlistBuddy -c "Delete :$1" "$plist" 2>/dev/null || true; /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "$plist"; }
+          set_key CFBundleDisplayName string MOST
+          set_key NSLocalNetworkUsageDescription string "MOST wysyła i odbiera pliki bezpośrednio między Twoimi urządzeniami w tej samej sieci Wi-Fi."
+          set_key NSCameraUsageDescription string "Aparat skanuje kod QR z drugiego urządzenia."
+          set_key NSPhotoLibraryUsageDescription string "Wybierasz zdjęcia i filmy do wysłania."
+          set_key UIFileSharingEnabled bool true
+          set_key LSSupportsOpeningDocumentsInPlace bool true
+          # CryptoKit and the packages need a newer iOS than Flutter's default.
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/' generated/ios/Runner.xcodeproj/project.pbxproj
+          sed "s/^# *platform :ios.*/platform :ios, '15.0'/" "$FLUTTER_ROOT/packages/flutter_tools/templates/cocoapods/Podfile-ios" > generated/ios/Podfile
+          grep -q "^platform :ios, '15.0'" generated/ios/Podfile
+          cd generated/ios/Runner/Assets.xcassets/AppIcon.appiconset
+          for f in *.png; do
+            size=$(sips -g pixelWidth "$f" | awk '/pixelWidth/{print $2}')
+            sips -z "$size" "$size" "$GITHUB_WORKSPACE/ios/app/icon.png" --out "$f" > /dev/null
+          done
+      - name: Dependencies
+        working-directory: ios/generated
+        run: flutter pub get
+      - name: Analyze
+        working-directory: ios/generated
+        run: flutter analyze
+      - name: Test in the iPhone simulator
+        working-directory: ios/generated
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k in sorted(d) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone")][-1])')
+          echo "SIMULATOR=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device"
+          flutter test integration_test/ios_test.dart -d "$device" --timeout 5m
+      - name: Screenshot of the running app
+        working-directory: ios/generated
+        run: |
+          flutter build ios --simulator --debug
+          xcrun simctl install "$SIMULATOR" build/ios/iphonesimulator/Runner.app
+          xcrun simctl launch "$SIMULATOR" pl.majestic.most
+          sleep 20
+          xcrun simctl io "$SIMULATOR" screenshot --type=jpeg start.jpg
+          sips -Z 1100 start.jpg > /dev/null
+          echo "SNAP_BEGIN ios_start.jpg"
+          python3 -c 'import sys; d=open(sys.argv[1],"rb").read().hex(); print("\n".join(d[i:i+3000] for i in range(0,len(d),3000)))' start.jpg
+          echo "SNAP_END"
+      - name: Build the unsigned app for iPhone
+        working-directory: ios/generated
+        run: |
+          flutter build ios --release --no-codesign
+          mkdir -p Payload && cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry MOST-iOS-unsigned.ipa Payload
+          ls -lh MOST-iOS-unsigned.ipa
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: MOST-iOS-unsigned
+          path: ios/generated/MOST-iOS-unsigned.ipa
+          retention-days: 14

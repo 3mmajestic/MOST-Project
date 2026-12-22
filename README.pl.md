@@ -14,8 +14,9 @@ MOST przesyła pliki i tekst bezpośrednio między Windows a Androidem w sieci l
 | --- | --- |
 | [`windows/`](windows/README.pl.md) | Aplikacja Windows (Flutter): własne ekrany, integracja z powłoką Windows, DPAPI i aktualizator. |
 | [`android/`](android/README.pl.md) | Aplikacja Android (Flutter + Kotlin): własne ekrany, usługa pierwszoplanowa, Android Keystore i aktualizator. |
+| [`ios/`](ios/README.md) | Aplikacja na iPhone'a (prototyp): aplikacja mobilna z `android/` z własną częścią natywną w Swifcie. |
 | `shared/` | Kod używany przez obie aplikacje, w jednej kopii: protokół i szyfrowanie sesji, zaufane urządzenia, parowanie QR, wznawianie, komunikaty, centrum bezpieczeństwa i ich testy. |
-| `.github/workflows/` | `windows.yml` i `android.yml`. Każdy rusza, gdy zmieni się jego aplikacja albo `shared/`. |
+| `.github/workflows/` | `windows.yml`, `android.yml` i `ios.yml`. Każdy rusza, gdy zmieni się jego aplikacja albo `shared/`. |
 
 Pliki z `shared/` są `part of 'main.dart'` w obu aplikacjach. Workflowy kopiują je obok plików danej aplikacji przed analizą, testami i kompilacją, więc zmiana w `shared/` jest sprawdzana na obu platformach.
 

@@ -46,6 +46,7 @@ part 'secure_session.dart';
 part 'session_flow.dart';
 part 'vault.dart';
 part 'android_save.dart';
+part 'ios_support.dart';
 part 'messages.dart';
 
 const muted = Color(0xffb3b5bd);
@@ -178,6 +179,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final wasVisible = appVisible;
     appVisible = state == AppLifecycleState.resumed;
+    if (onIphone && widget.live) {
+      iosLifecycle(state);
+      return;
+    }
     if (appVisible && androidTransfers && widget.live) {
       unawaited(androidChannel.invokeMethod<void>('clearNotices').catchError((Object _) {}));
     }
@@ -285,7 +290,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   }
 
   Future<void> loadProfile(SharedPreferences prefs) async {
-    if (widget.live && Platform.isAndroid) {
+    if (widget.live && (Platform.isAndroid || onIphone)) {
       try {
         final hardware = await androidChannel.invokeMapMethod<String,String>('hardwareModel');
         hardwareModel = PhoneProfile.hardware(hardware?['brand'],hardware?['model']);
@@ -346,6 +351,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   }
 
   bool get androidTransfers => Platform.isAndroid;
+  // Only on iPhone (ios_support.dart).
+  int iosBeat = 0;
+  bool iosResume = false;
   // Changes for each validated offer, including retries with the same name.
   int offerSerial = 0;
   int tab = 1;
@@ -427,7 +435,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   // power saving, only while the phone downloads.
   (bool, bool, bool, bool)? _serviceState;
   Future<void> setTransferService(bool active, {bool receiving = false}) async {
-    if (!androidTransfers || !widget.live) return;
+    if (!(androidTransfers || onIphone) || !widget.live) return;
     final connected = connection != null;
     final keep = active || connected || (backgroundListen && socket != null);
     final state = (keep, active, active && receiving, connected);
@@ -640,7 +648,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   // Android saves through the system picker after the transfer; other
   // platforms (and tests) choose a folder first.
   Future<String?> receiveFolder() async =>
-      androidTransfers ? 'android-saf' : FilePicker.platform.getDirectoryPath();
+      androidTransfers ? 'android-saf' : onIphone ? await iosDocuments() : await FilePicker.platform.getDirectoryPath();
 
   Future<void> answerOffer(bool accept) async {
     final client = connection;
@@ -1240,6 +1248,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       'name':validDeviceLabel(label) ? label : 'MOST'}));
   }
   void sendDiscovery(RawDatagramSocket s, InternetAddress address, int port, String kind) {
+    if (onIphone) {
+      iosSend(kind, [address.address]);
+      return;
+    }
     try {
       final bytes = s.send(discoveryPacket(kind), address, port);
       if (bytes > 0) { sentPackets++; networkLog('TX $kind → ${address.address}:$port'); }
@@ -1249,6 +1261,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   Future<void> refreshDiscovery() async {
     await refreshNetwork();
     await refreshTargets();
+    iosBeat = 0;
     if (mounted) announce();
   }
   Future<void> startDiscovery() async {
@@ -1267,7 +1280,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       if (!mounted) { s.close(); return; }
       socket = s;
       stage = 'broadcast';
-      s.broadcastEnabled = true;
+      if (!onIphone) s.broadcastEnabled = true;
       stage = 'listen';
       subscription = s.listen((event) {
         if (event != RawSocketEvent.read || !mounted) return;
@@ -1295,9 +1308,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
               peers[id] = (label, packet.address.address, DateTime.now());
               receivedPackets++;
               networkLog('RX ${kind ?? "legacy"} ← ${packet.address.address}');
-              if (kind == 'hello' && packet.port == 45873 &&
-                  replyLimiter.allow(packet.address.address, DateTime.now())) {
-                sendDiscovery(s, packet.address, packet.port, 'reply');
+              // An iPhone asks from another port; the answer always goes to
+              // the discovery port.
+              if (kind == 'hello' && replyLimiter.allow(packet.address.address, DateTime.now())) {
+                sendDiscovery(s, packet.address, 45873, 'reply');
               }
             });
           } catch (_) { /* Ignore malformed packets. */ }
@@ -1328,8 +1342,12 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     final s = socket;
     if (s == null || !mounted) return;
     setState(() {
-      for (final target in broadcastTargets) {
-        sendDiscovery(s, InternetAddress(target), 45873, 'hello');
+      if (onIphone) {
+        iosAnnounce();
+      } else {
+        for (final target in broadcastTargets) {
+          sendDiscovery(s, InternetAddress(target), 45873, 'hello');
+        }
       }
       expirePeers(DateTime.now());
     });
@@ -1374,7 +1392,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     if (_watchingNetwork || socket == null) return;
     _watchingNetwork = true;
     try {
-      final current = localAddresses(await NetworkInterface.list(type: InternetAddressType.IPv4));
+      final current = localAddresses(localInterfaces(await NetworkInterface.list(type: InternetAddressType.IPv4)));
       final before = _knownAddresses;
       _knownAddresses = current;
       if (before == null || sameAddresses(before, current) || !mounted || socket == null) return;
@@ -1410,6 +1428,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   void sayGoodbye() {
     final s = socket;
     if (s == null) return;
+    if (onIphone) {
+      iosSend('bye', [for (final peer in peers.values) peer.$2]);
+      return;
+    }
     for (var i = 0; i < 2; i++) {
       for (final target in broadcastTargets) {
         try {
@@ -1446,7 +1468,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     booting = widget.live;
-    if (widget.live && Platform.isAndroid) {
+    if (widget.live && (Platform.isAndroid || onIphone)) {
       androidChannel.setMethodCallHandler(onNative);
       nativeFileHash = androidFileHash;
       freeSpaceProbe = (path) async {
@@ -1540,7 +1562,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   Future<void> refreshNetwork() async {
     try {
       final interfaces = await NetworkInterface.list(type: InternetAddressType.IPv4);
-      if (mounted) setState(() => addresses = interfaces.expand((i) => i.addresses).map((a) => a.address).toSet().toList());
+      if (mounted) setState(() => addresses = localInterfaces(interfaces).expand((i) => i.addresses).map((a) => a.address).toSet().toList());
     } catch (_) { if (mounted) setState(() => addresses = []); }
   }
   Future<void> save() async {
@@ -1577,7 +1599,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       unawaited(androidChannel.invokeMethod<void>('releaseMulticastLock').catchError((Object _) {}));
     }
     purgeTimer?.cancel();
-    if (widget.live && Platform.isAndroid) androidChannel.setMethodCallHandler(null);
+    if (widget.live && (Platform.isAndroid || onIphone)) androidChannel.setMethodCallHandler(null);
     ip.dispose();
     name.dispose();
     super.dispose();

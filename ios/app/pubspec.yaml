@@ -1,0 +1,30 @@
+name: most
+description: Private local-network file sharing app for iPhone, Android and Windows.
+publish_to: none
+version: 0.3.31+43
+
+environment:
+  sdk: ">=3.8.1 <4.0.0"
+
+# The same packages as android/app/pubspec.yaml, except mobile_scanner: 7.x
+# reads QR codes with Apple's Vision instead of Google's ML Kit.
+dependencies:
+  flutter:
+    sdk: flutter
+  webcrypto: 0.6.0
+  cryptography: 2.7.0
+  desktop_drop: 0.5.0
+  file_picker: 8.3.7
+  shared_preferences: 2.5.3
+  qr_flutter: 4.1.0
+  mobile_scanner: 7.0.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

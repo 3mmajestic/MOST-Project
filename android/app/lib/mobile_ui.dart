@@ -198,7 +198,9 @@ extension _Mobile on MostHomeState {
               : tr('Dodaj kolejne pliki do kolejki.','Add more files to the queue.'),style:TextStyle(color:muted)),
             const SizedBox(height:14),
             FilledButton.icon(onPressed:picking?null:pick,icon:const Icon(Icons.add),label:Text(tr('Wybierz pliki','Choose files'))),
-            TextButton.icon(onPressed:picking?null:()=>folderAction('zipFolder'),icon:const Icon(Icons.folder_zip_outlined,size:19),
+            if (onIphone) TextButton.icon(onPressed: picking ? null : pickPhotos, icon: const Icon(Icons.photo_library_outlined, size: 19),
+              label: Text(tr('Wybierz zdjęcia','Choose photos')))
+            else TextButton.icon(onPressed:picking?null:()=>folderAction('zipFolder'),icon:const Icon(Icons.folder_zip_outlined,size:19),
               label:Text(tr('Dodaj folder jako ZIP','Add folder as ZIP'))),
             if (connection != null && verified && sendFrame != null)
               TextButton.icon(key: const ValueKey('text-open'), onPressed: () => update(() => composingText = true),
@@ -260,7 +262,7 @@ extension _Mobile on MostHomeState {
       hint(tr('Przed transferem porównaj cały kod na obu ekranach.','Compare the entire code on both screens before sending.'),top:2),
     ],
     if(lastSavedPath!=null) Padding(padding:const EdgeInsets.only(top:14),
-      child:SelectableText('${tr("Ostatni zapis","Last save")} · $lastSavedPath',style:TextStyle(color:muted,fontSize:13))),
+      child:SelectableText('${tr("Ostatni zapis","Last save")} · ${onIphone ? lastSavedPath!.split('/Documents/').last : lastSavedPath}',style:TextStyle(color:muted,fontSize:13))),
   ];
 
   Widget scanner() => Stack(fit: StackFit.expand, children: [
@@ -346,6 +348,10 @@ extension _Mobile on MostHomeState {
         protections: [
           ...sharedProtections(english),
           keyProtectionItem(english, identities, trust),
+          if (onIphone) SecurityItem(Icons.folder_outlined, tr('Odebrane pliki zostają na iPhonie', 'Received files stay on this iPhone'),
+            tr('Trafiają do folderu MOST w aplikacji Pliki. Ten folder jest wyłączony z kopii iCloud.',
+              'They go to the MOST folder in the Files app. That folder is left out of iCloud backups.'))
+          else ...[
           SecurityItem(Icons.backup_outlined, tr('Bez kopii w chmurze', 'No cloud backups'),
             tr('Ustawienia, historia i diagnostyka nie trafiają do automatycznej kopii zapasowej Androida.',
               'Settings, history and diagnostics are left out of Android\'s automatic backup.')),
@@ -355,6 +361,7 @@ extension _Mobile on MostHomeState {
           SecurityItem(Icons.folder_off_outlined, tr('Prywatne części plików', 'Private partial files'),
             tr('Niedokończone pliki leżą w prywatnej pamięci MOST, niedostępnej dla innych aplikacji.',
               'Unfinished files stay in MOST\'s private storage, out of reach of other apps.')),
+          ],
         ],
         trust: trust,
         ownFingerprint: identities.fingerprint,
@@ -390,8 +397,8 @@ extension _Mobile on MostHomeState {
       toggle(tr('Wibracje','Haptics'),haptic,(v)=>change('haptic',v,()=>haptic=v)),
       toggle(tr('Wykrywanie przy starcie','Discovery on startup'),autoDiscover,(v)=>change('autoDiscover',v,()=>autoDiscover=v),
         hint: tr('Wykrywanie udostępnia nazwę i IP w sieci lokalnej.','Discovery shares your name and IP on the local network.')),
-      toggle(tr('Postęp w powiadomieniu','Notification progress'),progressNotice,(v)=>change('progressNotice',v,()=>progressNotice=v)),
-      toggle(tr('Czekaj na połączenia w tle','Wait for connections in the background'),backgroundListen,(v){
+      if (!onIphone) toggle(tr('Postęp w powiadomieniu','Notification progress'),progressNotice,(v)=>change('progressNotice',v,()=>progressNotice=v)),
+      if (!onIphone) toggle(tr('Czekaj na połączenia w tle','Wait for connections in the background'),backgroundListen,(v){
           change('backgroundListen',v,()=>backgroundListen=v);
           unawaited(setTransferService(false));
         },
@@ -404,15 +411,15 @@ extension _Mobile on MostHomeState {
     card(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text(tr('Folder pobierania','Download folder'),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
       const SizedBox(height:4),
-      Text(folderLabel.isEmpty?tr('Pytaj przy odbiorze','Ask on receipt'):folderLabel,style:TextStyle(color:muted)),
+      Text(onIphone ? tr('Aplikacja Pliki → Na moim iPhonie → MOST','Files app → On My iPhone → MOST')
+        : folderLabel.isEmpty?tr('Pytaj przy odbiorze','Ask on receipt'):folderLabel,style:TextStyle(color:muted)),
       const SizedBox(height:6),
-      TextButton(onPressed:picking?null:()=>folderAction('chooseFolder'),child:Text(tr('Wybierz folder','Choose folder'))),
+      if (!onIphone) TextButton(onPressed:picking?null:()=>folderAction('chooseFolder'),child:Text(tr('Wybierz folder','Choose folder'))),
       if(folderLabel.isNotEmpty) TextButton(onPressed:()=>folderAction('forgetFolder'),child:Text(tr('Pytaj za każdym razem','Ask every time'))),
     ])),
     const SizedBox(height:14),
     resumeCard(),
-    const SizedBox(height:14),
-    updatesCard(),
+    if (!onIphone) ...[const SizedBox(height:14), updatesCard()],
     const SizedBox(height:6),
     route(tr('Historia transferów','Transfer history'),Icons.history,'history'),
     route(tr('Bezpieczeństwo','Security'),Icons.verified_user_outlined,'security'),
@@ -512,7 +519,7 @@ extension _Mobile on MostHomeState {
             label: Text(tr('Kopiuj raport','Copy report')),
             onPressed: () async {
               pulse();
-              await Clipboard.setData(ClipboardData(text: diagnosticReport(rows, 'Android', tr)));
+              await Clipboard.setData(ClipboardData(text: diagnosticReport(rows, mobileSystem, tr)));
               if (mounted) error(tr('Skopiowano raport.','Report copied.'));
             }),
           OutlinedButton(onPressed: () { pulse(); update(transferDiag.clear); }, child: Text(tr('Wyczyść','Clear'))),
@@ -555,7 +562,7 @@ extension _Mobile on MostHomeState {
     const Text('MOST · $appVersion', textAlign: TextAlign.center,
       style: TextStyle(fontSize:24,fontWeight:FontWeight.w800)),
     const SizedBox(height:4),
-    Text('3mmajestic · Android', textAlign: TextAlign.center, style: TextStyle(color: muted)),
+    Text('3mmajestic · $mobileSystem', textAlign: TextAlign.center, style: TextStyle(color: muted)),
     const SizedBox(height:24),
     card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(tr('Co nowego','What’s new'),style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold)),

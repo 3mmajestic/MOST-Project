@@ -365,6 +365,7 @@ extension _SessionDialog on MostHomeState {
             'incoming' => folderLabel.isNotEmpty
                 ? '${tr("Zapis do","Save to")} $folderLabel' : androidTransfers
                 ? tr('Po odebraniu pliku wybierzesz miejsce zapisu.','Choose where to save after receipt.')
+                : onIphone ? tr('Plik trafi do folderu MOST w aplikacji Pliki.','The file goes to the MOST folder in the Files app.')
                 : tr('Po akceptacji wybierzesz folder zapisu.','Choose a folder after accepting.'),
             'choosing' => tr('Wskaż miejsce zapisu pliku.','Select a destination.'),
             'saving' => tr('Sprawdzam SHA-256 i czekam na zapis.','Verifying SHA-256 and waiting for storage.'),
