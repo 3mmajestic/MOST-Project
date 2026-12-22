@@ -187,27 +187,36 @@ Future<List<int>> qrProof(List<int> token, List<int> transcript, String role) as
 
 class PairingTokens {
   static const lifetime = Duration(minutes: 10);
-  List<int>? _token;
-  DateTime? _created;
+  // The code on screen changes earlier than its token expires, so a code
+  // scanned in the last moment still works.
+  static const shownFor = Duration(minutes: 8);
+  final _tokens = <(List<int>, DateTime)>[];
 
-  // The token for the QR code shown now; a new one after it expired or was used.
+  bool _within(DateTime created, DateTime now, Duration limit) {
+    final age = now.difference(created);
+    // A clock set back does not make a token last longer.
+    return !age.isNegative && age < limit;
+  }
+
+  // The token for the QR code shown now; a new one after [shownFor] or use.
   List<int> current(DateTime now) {
-    final token = _token, created = _created;
-    if (token != null && created != null && now.difference(created) < lifetime) return token;
+    _tokens.removeWhere((entry) => !_within(entry.$2, now, lifetime));
+    if (_tokens.isNotEmpty && _within(_tokens.last.$2, now, shownFor)) return _tokens.last.$1;
     final random = Random.secure();
-    _created = now;
-    return _token = List<int>.generate(16, (_) => random.nextInt(256));
+    final token = List<int>.generate(16, (_) => random.nextInt(256));
+    _tokens.add((token, now));
+    return token;
   }
 
-  Iterable<List<int>> valid(DateTime now) {
-    final token = _token, created = _created;
-    return token != null && created != null && now.difference(created) < lifetime ? [token] : const [];
+  // How long the code from [current] stays on screen from [now].
+  Duration refreshIn(DateTime now) {
+    if (_tokens.isEmpty) return Duration.zero;
+    final left = shownFor - now.difference(_tokens.last.$2);
+    return left.isNegative ? Duration.zero : left;
   }
 
-  void consume(List<int> token) {
-    if (_token != null && _sameBytes(_token!, token)) {
-      _token = null;
-      _created = null;
-    }
-  }
+  Iterable<List<int>> valid(DateTime now) =>
+      [for (final (token, created) in _tokens) if (_within(created, now, lifetime)) token];
+
+  void consume(List<int> token) => _tokens.removeWhere((entry) => _sameBytes(entry.$1, token));
 }

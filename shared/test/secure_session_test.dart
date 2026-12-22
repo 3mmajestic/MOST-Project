@@ -94,8 +94,24 @@ void main() {
     final tokens = PairingTokens();
     final start = DateTime(2026, 12, 18, 20);
     final first = tokens.current(start);
-    expect(tokens.current(start.add(const Duration(minutes: 9))), first);
-    expect(tokens.valid(start.add(const Duration(minutes: 9))), [first]);
+    expect(tokens.current(start.add(const Duration(minutes: 7))), first);
+    expect(tokens.refreshIn(start.add(const Duration(minutes: 7))), const Duration(minutes: 1));
+    // The screen shows a new code after 8 minutes; the old one, perhaps just
+    // scanned, still works until its 10 minutes are over.
+    final shown = tokens.current(start.add(const Duration(minutes: 9)));
+    expect(shown, isNot(first));
+    expect(tokens.valid(start.add(const Duration(minutes: 9))), [first, shown]);
+    expect(tokens.valid(start.add(const Duration(minutes: 11))), [shown]);
+    // After use, the next code gets its own full time on screen.
+    tokens.consume(shown);
+    tokens.current(start.add(const Duration(minutes: 11)));
+    expect(tokens.refreshIn(start.add(const Duration(minutes: 11))), PairingTokens.shownFor);
+  });
+
+  test('A used QR token is gone', () {
+    final tokens = PairingTokens();
+    final start = DateTime(2026, 12, 18, 20);
+    final first = tokens.current(start);
     expect(tokens.valid(start.add(const Duration(minutes: 11))), isEmpty);
     final second = tokens.current(start.add(const Duration(minutes: 11)));
     expect(second, isNot(first));

@@ -46,7 +46,8 @@ abstract class SeedVault {
   String get name;
   // The sealed text, or null when the system cannot seal now.
   Future<String?> seal(List<int> seed);
-  // The seed, or null when this system cannot open the sealed text.
+  // The seed, or null when this system can never open the sealed text (it
+  // was damaged, or sealed elsewhere). Throws when it cannot open it now.
   Future<List<int>?> open(String sealed);
 }
 
@@ -70,6 +71,10 @@ class IdentityStore {
   // A sealed key existed but this system could not open it (for example a
   // backup restored under another account): the identity is new.
   bool sealedLost = false;
+  // The system could not open the sealed key now. The identity is new for
+  // this run only: nothing is saved, and the next start tries again.
+  bool temporary = false;
+  Duration retryDelay = const Duration(milliseconds: 300);
   // The key came from plain preferences (an installation from before the
   // vault): its trusted-devices list may still have no HMAC.
   bool fromPlain = false;
@@ -124,6 +129,7 @@ class IdentityStore {
     _seedBytes = seed;
     fromPlain = false;
     sealedLost = false;
+    temporary = false;
     final id = await DeviceIdentity.fromSeed(seed);
     readyKey = id.publicKey;
     _ready = Future.value(id);
@@ -149,13 +155,32 @@ class IdentityStore {
     final vault = _vault;
     List<int>? seed;
     if (_sealed != null && vault != null) {
-      try {
-        seed = await vault.open(_sealed!);
-      } catch (_) {
-        seed = null;
+      // A system vault can fail for a moment (Android Keystore does while the
+      // phone starts), so it gets three tries.
+      var failed = false;
+      for (var attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0) await Future<void>.delayed(retryDelay);
+        try {
+          seed = await vault.open(_sealed!);
+          failed = false;
+        } catch (_) {
+          seed = null;
+          failed = true;
+        }
+        if (seed != null) break;
       }
       if (seed != null && seed.length == 32) {
         protection = vault.name;
+      } else if (failed) {
+        // Never replace a sealed key that may open next time.
+        temporary = true;
+        final random = Random.secure();
+        final once = List<int>.generate(32, (_) => random.nextInt(256));
+        _seedBytes = once;
+        securityLog.add(SecurityLevel.warning,
+            'Sejf systemu jest chwilowo niedostępny. Do ponownego uruchomienia MOST używa tymczasowego klucza i nie rozpoznaje zaufanych urządzeń.',
+            'The system vault is unavailable for now. Until it is restarted, MOST uses a temporary key and does not recognise trusted devices.');
+        return DeviceIdentity.fromSeed(once);
       } else {
         seed = null;
         sealedLost = true;
@@ -255,6 +280,8 @@ class TrustStore extends ChangeNotifier {
   Future<void>? get ready => _ready;
   // The saved list did not match its HMAC and was cleared.
   bool tampered = false;
+  // This run has only a temporary identity: the saved list stays untouched.
+  bool _frozen = false;
 
   void load(Iterable<String> saved) {
     final rows = saved.toList();
@@ -274,13 +301,36 @@ class TrustStore extends ChangeNotifier {
   // Checks the loaded list against its HMAC. A list without an HMAC is
   // accepted only from an installation that had no HMAC yet ([acceptLegacy]:
   // the key still came from plain preferences), and then saved with one.
-  void protect(Future<List<int>> key, {bool Function()? acceptLegacy}) => _ready = _protect(key, acceptLegacy);
+  // [keyLost]: the old identity could not be opened, so its list cannot be
+  // checked and is cleared. [keyTemporary]: it may open next time, so the
+  // saved list is neither used nor changed in this run.
+  void protect(Future<List<int>> key, {bool Function()? acceptLegacy, bool Function()? keyLost,
+      bool Function()? keyTemporary}) => _ready = _protect(key, acceptLegacy, keyLost, keyTemporary);
 
-  Future<void> _protect(Future<List<int>> keyFuture, bool Function()? acceptLegacy) async {
+  Future<void> _protect(Future<List<int>> keyFuture, bool Function()? acceptLegacy, bool Function()? keyLost,
+      bool Function()? keyTemporary) async {
     // The list as it was saved, before anything this run changes.
     final rows = _rows, stored = _storedMac;
     try {
       final key = await keyFuture;
+      if (keyTemporary?.call() ?? false) {
+        _frozen = true;
+        devices.clear();
+        notifyListeners();
+        return;
+      }
+      if (keyLost?.call() ?? false) {
+        final had = rows.isNotEmpty;
+        devices.clear();
+        _macKey = key;
+        if (had) {
+          securityLog.add(SecurityLevel.warning,
+              'Nie udało się otworzyć klucza tożsamości z sejfu systemu, więc powstał nowy. Zaufane urządzenia zostały zapomniane: połącz się, porównując kod.',
+              'The identity key in the system vault could not be opened, so a new one was created. Trusted devices were forgotten: connect and compare the code.');
+        }
+        _save();
+        return;
+      }
       final valid = stored == null
           ? rows.isEmpty || (acceptLegacy?.call() ?? false)
           : await _mac(key, rows) == stored;
@@ -303,6 +353,10 @@ class TrustStore extends ChangeNotifier {
   }
 
   void _save() {
+    if (_frozen) {
+      notifyListeners();
+      return;
+    }
     final rows = devices.map((d) => d.encode()).toList();
     _rows = rows;
     final key = _macKey;
@@ -386,6 +440,7 @@ class TrustStore extends ChangeNotifier {
     _rows = const [];
     _storedMac = null;
     tampered = false;
+    _frozen = false;
     _macKey = null;
     try {
       _macKey = await keyFuture;
@@ -418,6 +473,7 @@ class AttemptGuard {
     if (recent.length < limit) return false;
     _failures.remove(address);
     _blocked[address] = now.add(pause);
+    if (_blocked.length > 256) _blocked.remove(_blocked.keys.first);
     return true;
   }
 
@@ -432,7 +488,11 @@ class AttemptGuard {
     return until.difference(now);
   }
 
-  void succeeded(String address) => _failures.remove(address);
+  // A session with this address was approved on both sides.
+  void succeeded(String address) {
+    _failures.remove(address);
+    _blocked.remove(address);
+  }
 }
 
 List<int> _identityMessage(String role, List<int> transcript) =>

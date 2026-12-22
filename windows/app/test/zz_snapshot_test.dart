@@ -2,6 +2,7 @@
 // MOST_SNAPSHOTS=1 (manual CI run with "snapshots"), never in normal tests.
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/device_profile.dart';
@@ -15,11 +16,14 @@ class _Udp extends Fake implements RawDatagramSocket {
 
 Future<void> _fonts() async {
   final root = Platform.environment['FLUTTER_ROOT'];
-  if (root == null) return;
+  if (root == null) throw StateError('FLUTTER_ROOT is not set');
   final dir = Directory('$root/bin/cache/artifacts/material_fonts');
   Future<void> load(String family, bool Function(String) pick) async {
     final loader = FontLoader(family);
-    for (final f in dir.listSync().whereType<File>().where((f) => pick(f.uri.pathSegments.last))) {
+    final files = dir.listSync().whereType<File>().where((f) => pick(f.uri.pathSegments.last)).toList();
+    debugPrint('snapshot fonts: $family ${files.map((f) => f.uri.pathSegments.last).join(' ')}');
+    if (files.isEmpty) throw StateError('No font for $family in ${dir.path}');
+    for (final f in files) {
       loader.addFont(Future.value(ByteData.sublistView(Uint8List.fromList(await f.readAsBytes()))));
     }
     await loader.load();
@@ -51,6 +55,12 @@ void main() {
     '05_news_update': (s) { s.showNews = true; },
     '06_risk': (s) { s.riskPending = true; },
     '07_security': (s) { s.tab = 3; s.security = true; },
+    '10_security_devices': (s) {
+      s.tab = 3;
+      s.security = true;
+      s.trust.remember(PeerIdentity('a', '1A2B 3C4D 5E6F 7081 92A3'), 'Google Pixel 9');
+      s.trust.remember(PeerIdentity('b', 'B1C2 D3E4 F506 1728 394A'), 'Laptop salon');
+    },
     '08_text_in': (s) { s.incomingText = 'Hasło do Wi-Fi w biurze: zielona-łódka-42\nPokój 3, drugie piętro'; },
     '09_text_out': (s) { s.tab = 1; s.composingText = true; },
   };
@@ -62,7 +72,7 @@ void main() {
   for (final entry in scenarios.entries) {
     testWidgets('snapshot ${entry.key}', (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.physicalSize = Size(1280, entry.key == '10_security_devices' ? 2400 : 900);
       addTearDown(tester.view.reset);
       SharedPreferences.setMockInitialValues({'language': 'pl', 'welcomed': true});
       final prefs = await SharedPreferences.getInstance();
@@ -73,7 +83,14 @@ void main() {
         state.welcome = false;
         entry.value(state);
       });
-      await tester.pumpAndSettle();
+      // Not pumpAndSettle: some screens animate for as long as they are open.
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      if (entry.key == '10_security_devices') {
+        await tester.tap(find.byKey(const ValueKey('identity-renew')));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
       await expectLater(find.byType(MostApp), matchesGoldenFile('snapshots/${entry.key}.png'));
     }, skip: !enabled);
   }

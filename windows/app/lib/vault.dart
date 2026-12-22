@@ -42,34 +42,31 @@ class DpapiVault implements SeedVault {
 
   static List<int>? _run(List<int> bytes, {required bool protect}) {
     if (!Platform.isWindows || bytes.isEmpty || bytes.length > 4096) return null;
-    try {
-      return using((arena) {
-        final crypt = ffi.DynamicLibrary.open('crypt32.dll');
-        final localFree = ffi.DynamicLibrary.open('kernel32.dll').lookupFunction<
-            ffi.Pointer<ffi.Void> Function(ffi.Pointer<ffi.Void>), ffi.Pointer<ffi.Void> Function(ffi.Pointer<ffi.Void>)>(
-            'LocalFree');
-        final call = crypt.lookupFunction<_DpapiNative, _Dpapi>(protect ? 'CryptProtectData' : 'CryptUnprotectData');
-        ffi.Pointer<_Blob> blob(List<int> value) {
-          final data = arena<ffi.Uint8>(value.length);
-          data.asTypedList(value.length).setAll(0, value);
-          final pointer = arena<_Blob>();
-          pointer.ref
-            ..size = value.length
-            ..data = data;
-          return pointer;
-        }
-        final input = blob(bytes), entropy = blob(_entropy), output = arena<_Blob>();
-        if (call(input, ffi.nullptr, entropy, ffi.nullptr, ffi.nullptr, _uiForbidden, output) == 0) return null;
-        try {
-          return List<int>.of(output.ref.data.asTypedList(output.ref.size));
-        } finally {
-          // The clear copy in the system's buffer is wiped before it is freed.
-          if (!protect) output.ref.data.asTypedList(output.ref.size).fillRange(0, output.ref.size, 0);
-          localFree(output.ref.data.cast());
-        }
-      });
-    } catch (_) {
-      return null;
-    }
+    // Throws when DPAPI itself cannot be reached; null when it refuses the box.
+    return using((arena) {
+      final crypt = ffi.DynamicLibrary.open('crypt32.dll');
+      final localFree = ffi.DynamicLibrary.open('kernel32.dll').lookupFunction<
+          ffi.Pointer<ffi.Void> Function(ffi.Pointer<ffi.Void>), ffi.Pointer<ffi.Void> Function(ffi.Pointer<ffi.Void>)>(
+          'LocalFree');
+      final call = crypt.lookupFunction<_DpapiNative, _Dpapi>(protect ? 'CryptProtectData' : 'CryptUnprotectData');
+      ffi.Pointer<_Blob> blob(List<int> value) {
+        final data = arena<ffi.Uint8>(value.length);
+        data.asTypedList(value.length).setAll(0, value);
+        final pointer = arena<_Blob>();
+        pointer.ref
+          ..size = value.length
+          ..data = data;
+        return pointer;
+      }
+      final input = blob(bytes), entropy = blob(_entropy), output = arena<_Blob>();
+      if (call(input, ffi.nullptr, entropy, ffi.nullptr, ffi.nullptr, _uiForbidden, output) == 0) return null;
+      try {
+        return List<int>.of(output.ref.data.asTypedList(output.ref.size));
+      } finally {
+        // The clear copy in the system's buffer is wiped before it is freed.
+        if (!protect) output.ref.data.asTypedList(output.ref.size).fillRange(0, output.ref.size, 0);
+        localFree(output.ref.data.cast());
+      }
+    });
   }
 }

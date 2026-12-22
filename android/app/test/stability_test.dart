@@ -291,6 +291,10 @@ void main() {
       await pair.attach();
       await pair.waitFor('trusted approval', () => pair.left.verified && pair.right.verified);
       expect(pair.left.peerTrusted && pair.right.peerTrusted, isTrue);
+      // Nobody is asked to compare a code when there is nothing to compare.
+      pair.left.codeNotices = pair.right.codeNotices = 0;
+      await Future<void>.delayed(const Duration(milliseconds: 1300));
+      expect(pair.left.codeNotices + pair.right.codeNotices, 0);
       await pair.close();
 
       // One side forgot the other: that side asks for the code again.
@@ -300,6 +304,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(pair.right.verified, isFalse);
       expect(pair.right.peerTrusted, isFalse);
+      await pair.waitFor('code notice', () => pair.right.codeNotices > 0);
       await pair.right.approveSession!();
       await pair.waitFor('code compared', () => pair.left.verified && pair.right.verified);
     });

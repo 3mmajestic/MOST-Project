@@ -188,7 +188,14 @@ class MainActivity : FlutterActivity() {
                                     val out = if (call.method == "vaultSeal") vaultSeal(data) else vaultOpen(data)
                                     runOnUiThread { result.success(out) }
                                 } catch (error: Exception) {
-                                    runOnUiThread { result.error("VAULT_FAILED", error.javaClass.simpleName, null) }
+                                    // A box that this phone can never open is null; any other
+                                    // failure may pass, so the app must not replace the key.
+                                    val name = error.javaClass.simpleName
+                                    val lost = call.method == "vaultOpen" && (error is VaultLostException ||
+                                        name == "AEADBadTagException" || name == "KeyPermanentlyInvalidatedException")
+                                    runOnUiThread {
+                                        if (lost) result.success(null) else result.error("VAULT_FAILED", name, null)
+                                    }
                                 }
                             }
                         }
@@ -719,11 +726,14 @@ class MainActivity : FlutterActivity() {
 
     @android.annotation.TargetApi(Build.VERSION_CODES.M)
     private fun vaultOpen(box: ByteArray): ByteArray {
-        if (box.size < 12 + 16 + 1) throw IllegalArgumentException("box")
-        val key = vaultKey(false) ?: throw IllegalStateException("no key")
+        if (box.size < 12 + 16 + 1) throw VaultLostException()
+        val key = vaultKey(false) ?: throw VaultLostException()
         val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, box, 0, 12))
         cipher.updateAAD(VAULT_AAD)
         return cipher.doFinal(box, 12, box.size - 12)
     }
 }
+
+// The sealed identity key cannot be opened on this phone any more.
+private class VaultLostException : Exception()

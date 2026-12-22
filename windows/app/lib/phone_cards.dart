@@ -24,8 +24,8 @@ extension PhoneCards on MostHomeState {
     QrImageView(data:data,size:184,backgroundColor:Colors.white,
       semanticsLabel:tr('Adres lokalny MOST','Local MOST address')),
     const SizedBox(height:8),
-    Text(tr('Na telefonie wybierz „Połącz przez QR lub IP” i zeskanuj kod: połączysz się bez porównywania kodu, a urządzenia się zapamiętają. Kod QR jest jednorazowy i ważny 10 minut.',
-        'On the phone, choose “Connect via QR or IP” and scan: you connect without comparing the code, and the devices remember each other. The QR code works once and for 10 minutes.'),
+    Text(tr('Na telefonie wybierz „Połącz przez QR lub IP” i zeskanuj kod: połączysz się bez porównywania kodu, a urządzenia się zapamiętają. Kod QR jest jednorazowy. Pokazuj go tylko swojemu telefonowi: kto go zeskanuje, połączy się bez pytania.',
+        'On the phone, choose “Connect via QR or IP” and scan: you connect without comparing the code, and the devices remember each other. The QR code works once. Show it only to your own phone: whoever scans it connects without asking.'),
         textAlign:TextAlign.center,style:TextStyle(color:muted)),
   ]);
 

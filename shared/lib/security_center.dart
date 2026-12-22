@@ -593,7 +593,10 @@ SecurityItem keyProtectionItem(bool english, IdentityStore identities, TrustStor
           ' The trusted-devices list did not match its HMAC and was cleared.')
       : t(' Lista zaufanych urządzeń jest chroniona HMAC-SHA256.', ' The trusted-devices list is protected by HMAC-SHA256.');
   return SecurityItem(Icons.key_outlined, t('Klucz tożsamości', 'Identity key'),
-    (vault == null
+    (identities.temporary
+        ? t('Sejf systemu jest chwilowo niedostępny: do ponownego uruchomienia działa klucz tymczasowy.',
+            'The system vault is unavailable for now: a temporary key is used until MOST is restarted.')
+        : vault == null
         ? t('Klucz jest w prywatnych ustawieniach aplikacji (sejf systemowy niedostępny).',
             'The key is in the app\'s private preferences (the system vault is unavailable).')
         : t('Zapieczętowany przez $vault: kopia danych aplikacji na innym koncie lub urządzeniu go nie otworzy.',

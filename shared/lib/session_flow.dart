@@ -57,7 +57,7 @@ extension SessionFlow on MostHomeState {
     void failFor(Object error) {
       if (active()) logSecurityFailure(error, peerAddress);
       // Someone who keeps failing the handshake is refused for a while.
-      if (!initiator && !verified && error is FormatException && guardedFailures.contains(error.message) &&
+      if (active() && !initiator && !verified && error is FormatException && guardedFailures.contains(error.message) &&
           connectionGuard.failed(peerAddress, DateTime.now())) {
         securityLog.add(SecurityLevel.blocked,
             'Zablokowano połączenia z $peerAddress na 10 minut po 5 nieudanych próbach',
@@ -91,8 +91,19 @@ extension SessionFlow on MostHomeState {
     }
     _sessionError = failFor;
     handshakeClock.start();
+    // Set when the code is on screen. Trusted devices and QR pairing approve
+    // themselves right after it, so the user is told only if that did not
+    // happen: then there is a code to compare.
+    int? codeShownAt;
     handshakeTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (!checkDeadline(client)) return;
+      final shownAt = codeShownAt;
+      if (shownAt != null && !verified && handshakeClock.elapsedMilliseconds - shownAt >= 750) {
+        codeShownAt = null;
+        // Each app tells the user in its own way (Windows: a shell notice;
+        // Android: a background notification for an incoming connection).
+        sessionReachedCode(initiator);
+      }
       final remaining = max(0, 90 - handshakeClock.elapsed.inSeconds);
       if (remaining != secondsLeft) update(() => secondsLeft = remaining);
     });
@@ -161,9 +172,7 @@ extension SessionFlow on MostHomeState {
         verificationCode = code;
         connectionStatus = 'Porównaj kod na obu urządzeniach';
       });
-      // Each app tells the user in its own way (Windows: a shell notice; Android: a
-      // background notification for an incoming connection).
-      sessionReachedCode(initiator);
+      codeShownAt = handshakeClock.elapsedMilliseconds;
       if (known != null || viaQr) {
         // The other device proved the identity this device trusts, or the
         // key of the QR code this device scanned.
@@ -270,12 +279,16 @@ extension SessionFlow on MostHomeState {
   // token once this one expires.
   String? pairingCodeFor(String address) {
     final key = identities.readyKey;
-    // Shown again with a new token once this one expires.
-    _qrRefresh ??= Timer(PairingTokens.lifetime, () {
+    if (key == null) return pairingQrText(address);
+    final now = DateTime.now();
+    final token = pairingTokens.current(now);
+    // A timer from an earlier token only redraws sooner; the next one is
+    // then set for the token on screen.
+    _qrRefresh ??= Timer(pairingTokens.refreshIn(now) + const Duration(seconds: 1), () {
       _qrRefresh = null;
       update(() {});
     });
-    return pairingQrText(address, key: key, token: key == null ? null : pairingTokens.current(DateTime.now()));
+    return pairingQrText(address, key: key, token: token);
   }
 
   // After both sides confirmed the code: remember the device if asked to.

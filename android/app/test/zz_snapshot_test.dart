@@ -95,6 +95,12 @@ void main() {
     })),
     '11_changelog': (1300, (s) async => s.update(() { s.tab = 2; s.page = 'changelog'; })),
     '14_security': (1600, (s) async => s.update(() { s.tab = 2; s.page = 'security'; })),
+    '18_security_devices': (3300, (s) async => s.update(() {
+      s.tab = 2;
+      s.page = 'security';
+      s.trust.remember(PeerIdentity('a', '1A2B 3C4D 5E6F 7081 92A3'), 'DESKTOP-SALON');
+      s.trust.remember(PeerIdentity('b', 'B1C2 D3E4 F506 1728 394A'), 'Laptop z bardzo długą nazwą w sieci');
+    })),
     '13_risk': (915, (s) async => s.update(() { s.tab = 1; s.riskPending = true; })),
     '10_news_log': (1400, (s) async => s.update(() { s.tab = 1; s.showNews = true; s.newsLogOpen = true; })),
   };
@@ -115,6 +121,10 @@ void main() {
       final state = tester.state<MostHomeState>(find.byType(MostHome));
       await setup(state);
       await tester.pumpAndSettle();
+      if (entry.key == '18_security_devices') {
+        await tester.tap(find.byKey(const ValueKey('identity-renew')));
+        await tester.pumpAndSettle();
+      }
       await expectLater(find.byType(MostHome), matchesGoldenFile('snapshots/${entry.key}.png'));
     }, skip: !enabled);
   }

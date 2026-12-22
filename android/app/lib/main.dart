@@ -1133,7 +1133,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   // The handshake and the encrypted session (shared/session_flow.dart).
   Future<void> runHandshake(Socket client, bool initiator) => runSessionHandshake(client, initiator);
   // The code to compare is on screen.
+  int codeNotices = 0; // counted for the stability tests
   void sessionReachedCode(bool initiator) {
+    codeNotices++;
     if (!initiator) notifyBackground('connect');
   }
   Future<void> connectPeer([String? direct]) async {
@@ -1495,7 +1497,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       trust.persist = (rows) => unawaited(prefs.setStringList('trustedDevices', rows).catchError((Object _) => false));
       // The list's HMAC (trust.dart); an older list is accepted once, on the
       // start that moves the key into the vault.
-      if (widget.live) trust.protect(identities.trustKey, acceptLegacy: () => identities.fromPlain);
+      if (widget.live) {
+        trust.protect(identities.trustKey, acceptLegacy: () => identities.fromPlain,
+          keyLost: () => identities.sealedLost, keyTemporary: () => identities.temporary);
+      }
       // Loaded early: the QR code carries the identity key.
       if (widget.live) unawaited(identities.identity.then((_) => update(() {})));
       // Leftovers of a crash or a forced close in MOST's private folder.

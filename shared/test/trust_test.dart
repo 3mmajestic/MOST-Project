@@ -216,6 +216,80 @@ void main() {
     expect(guard.failed('192.168.1.60', start.add(const Duration(minutes: 16))), isFalse);
     guard.succeeded('192.168.1.60');
     expect(guard.failed('192.168.1.60', start.add(const Duration(minutes: 17))), isFalse);
+    // A session that both sides approved lifts a block too.
+    for (var i = 0; i < 5; i++) {
+      guard.failed('192.168.1.70', start);
+    }
+    expect(guard.blockedFor('192.168.1.70', start), isNotNull);
+    guard.succeeded('192.168.1.70');
+    expect(guard.blockedFor('192.168.1.70', start), isNull);
+  });
+
+  test('A vault that fails for a moment never replaces the sealed key', () async {
+    final vault = _FakeVault();
+    String? sealed;
+    final store = IdentityStore()..load(null, vault: vault, saveSealed: (value) => sealed = value);
+    final first = await store.identity;
+    final kept = sealed;
+    List<String> rows = const [];
+    final trust = TrustStore()..persist = (value) => rows = value;
+    trust.protect(store.trustKey);
+    await trust.ready!;
+    trust.remember(PeerIdentity(base64Encode(List<int>.filled(32, 8)), 'AAAA BBBB CCCC DDDD EEEE'), 'Telefon');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final saved = rows;
+
+    Future<(IdentityStore, TrustStore)> start({required int failures}) async {
+      vault.failures = failures;
+      final again = IdentityStore()
+        ..retryDelay = Duration.zero
+        ..load(null, sealed: sealed, vault: vault, saveSealed: (value) => sealed = value,
+            save: (_) => fail('a plain key was saved'));
+      final list = TrustStore()
+        ..persist = ((value) => rows = value)
+        ..load(saved);
+      list.protect(again.trustKey, keyLost: () => again.sealedLost, keyTemporary: () => again.temporary);
+      await list.ready!;
+      return (again, list);
+    }
+
+    // Two failures, then it opens: nothing happened.
+    final (retried, list) = await start(failures: 2);
+    expect((await retried.identity).publicKey, first.publicKey);
+    expect(list.devices.single.name, 'Telefon');
+
+    // It fails all the time: a key for this run only, and nothing is written.
+    final (temporary, frozen) = await start(failures: 100);
+    expect(temporary.temporary, isTrue);
+    expect((await temporary.identity).publicKey, isNot(first.publicKey));
+    expect(frozen.devices, isEmpty);
+    expect(frozen.tampered, isFalse);
+    frozen.remember(PeerIdentity(base64Encode(List<int>.filled(32, 9)), 'F'), 'Obcy');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(sealed, kept);
+    expect(rows, saved);
+
+    // The next start works again, with the old key and list.
+    final (back, restored) = await start(failures: 0);
+    expect((await back.identity).publicKey, first.publicKey);
+    expect(restored.devices.single.name, 'Telefon');
+  });
+
+  test('A key that can never be opened again clears the list, without calling it tampered', () async {
+    final vault = _FakeVault();
+    String? sealed;
+    final store = IdentityStore()..load(null, vault: vault, saveSealed: (value) => sealed = value);
+    await store.identity;
+    final trust = TrustStore()..load([TrustedDevice(key: base64Encode(List<int>.filled(32, 8)), name: 'Telefon',
+        fingerprint: 'F', added: DateTime.now(), seen: DateTime.now()).encode(), '${TrustStore.macRow}AAAA']);
+    final elsewhere = IdentityStore()
+      ..retryDelay = Duration.zero
+      ..load(null, sealed: sealed, vault: _FakeVault());
+    trust.protect(elsewhere.trustKey, keyLost: () => elsewhere.sealedLost, keyTemporary: () => elsewhere.temporary);
+    await trust.ready!;
+    expect(elsewhere.sealedLost, isTrue);
+    expect(trust.devices, isEmpty);
+    expect(trust.tampered, isFalse);
   });
 }
 
@@ -224,6 +298,8 @@ class _FakeVault implements SeedVault {
   static var _count = 0;
   final bool broken;
   final int _id;
+  // The next [failures] tries to open a box throw, as a busy Keystore does.
+  int failures = 0;
   // Bound to this "system": another one cannot open the box.
   List<int> get _mask => List<int>.generate(32, (i) => (i * 37 + _id * 101) % 256);
   @override
@@ -233,6 +309,10 @@ class _FakeVault implements SeedVault {
       broken ? null : base64Encode([_id, for (var i = 0; i < seed.length; i++) seed[i] ^ _mask[i]]);
   @override
   Future<List<int>?> open(String sealed) async {
+    if (failures > 0) {
+      failures--;
+      throw StateError('busy');
+    }
     final box = base64Decode(sealed);
     if (broken || box.length != 33 || box[0] != _id) return null;
     return [for (var i = 0; i < 32; i++) box[i + 1] ^ _mask[i]];
