@@ -260,13 +260,13 @@ class MainActivity : FlutterActivity() {
         val (id, title, text) = when (kind) {
             "connect" -> Triple(NOTICE_CONNECT,
                 if (english) "A computer wants to connect" else "Komputer chce się połączyć",
-                if (english) "Open MOST and compare the code on both screens." else "Otwórz MOST i porównaj kod na obu ekranach.")
+                if (english) "Open Flit and compare the code on both screens." else "Otwórz Flit i porównaj kod na obu ekranach.")
             "offer" -> Triple(NOTICE_OFFER,
                 if (english) "A file is waiting" else "Plik czeka na decyzję",
-                if (english) "Open MOST to accept or decline it." else "Otwórz MOST, aby go przyjąć lub odrzucić.")
+                if (english) "Open Flit to accept or decline it." else "Otwórz Flit, aby go przyjąć lub odrzucić.")
             "text" -> Triple(NOTICE_TEXT,
                 if (english) "A text arrived" else "Otrzymano tekst",
-                if (english) "Open MOST to see it." else "Otwórz MOST, aby go zobaczyć.")
+                if (english) "Open Flit to see it." else "Otwórz Flit, aby go zobaczyć.")
             else -> return
         }
         runCatching {
@@ -275,7 +275,7 @@ class MainActivity : FlutterActivity() {
             val manager = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 manager.createNotificationChannel(android.app.NotificationChannel(
-                    NOTICE_CHANNEL, if (english) "MOST requests" else "Prośby MOST",
+                    NOTICE_CHANNEL, if (english) "Flit requests" else "Prośby Flit",
                     android.app.NotificationManager.IMPORTANCE_HIGH).apply {
                     description = if (english) "Connection requests and files to accept." else "Prośby o połączenie i pliki do akceptacji."
                 })
@@ -478,7 +478,7 @@ class MainActivity : FlutterActivity() {
     private fun cleanName(raw: String): String {
         val safe = raw.map { if (it.code < 32 || it in "<>:\"/\\|?*") '_' else it }
             .joinToString("").trim().trimEnd('.').take(160)
-        return safe.ifEmpty { "MOST" }
+        return safe.ifEmpty { "Flit" }
     }
 
     private fun cacheItem(name: String, write: (File) -> Unit): Map<String, Any> {

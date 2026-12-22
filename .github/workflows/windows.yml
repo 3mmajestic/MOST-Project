@@ -204,8 +204,8 @@ jobs:
             exit 0
           fi
           gh release create "$TAG" "$NAME" "$NAME.sha256" "$NAME.sig" "$NAME.release" "$NAME.release.sig" -R "$repo" --prerelease --target main \
-            --title "MOST Windows ${VERSION} (build ${BUILD})" \
-            --notes "Wersja testowa MOST Windows ${VERSION} (build ${BUILD}), commit ${GITHUB_SHA::7}. Podpisana kluczem MOST. Bez niezależnego audytu bezpieczeństwa. Instalacja przez aktualizator w aplikacji albo ręcznie: rozpakuj ZIP i uruchom most.exe."
+            --title "Flit Windows ${VERSION} (build ${BUILD})" \
+            --notes "Wersja testowa Flit (dawniej MOST) Windows ${VERSION} (build ${BUILD}), commit ${GITHUB_SHA::7}. Podpisana kluczem Flit. Bez niezależnego audytu bezpieczeństwa. Instalacja przez aktualizator w aplikacji albo ręcznie: rozpakuj ZIP i uruchom most.exe."
           # Keep the five newest Windows development releases, by build number.
           gh release list -R "$repo" --limit 100 --json tagName \
             --jq '[.[] | select(.tagName | test("^windows-.+-b[0-9]+$"))] | sort_by(.tagName | capture("-b(?<b>[0-9]+)$").b | tonumber) | reverse | .[5:] | .[].tagName' |

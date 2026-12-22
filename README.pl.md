@@ -1,10 +1,12 @@
-# MOST
+# Flit
 
 **Różne urządzenia. Jedno połączenie.**
 
-MOST przesyła pliki i tekst bezpośrednio między Windows a Androidem w sieci lokalnej: szyfrowane od końca do końca, bez kont, chmury i telemetrii.
+Flit przesyła pliki i tekst bezpośrednio między Windows a Androidem w sieci lokalnej: szyfrowane od końca do końca, bez kont, chmury i telemetrii.
 
-> **Wersja rozwojowa.** MOST jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Nie wysyłaj poufnych danych ani jedynej kopii pliku.
+Do wersji 0.1.28 (Windows) i 0.3.30 (Android), czyli ostatnich opublikowanych, Flit nazywał się MOST. To ta sama aplikacja; identyfikatory pakietów, teksty protokołu i nazwy pobieranych plików zachowują starą nazwę, żeby działały aktualizacje i starsze wersje.
+
+> **Wersja rozwojowa.** Flit jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Nie wysyłaj poufnych danych ani jedynej kopii pliku.
 
 [Strona](https://3mmajestic.github.io/MOST-Website/) · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Bezpieczeństwo](https://3mmajestic.github.io/MOST-Website/security/) · [English](README.md)
 
@@ -29,4 +31,4 @@ Push do `main` uruchamia analizę Fluttera i wszystkie testy, a potem buduje apl
 
 Bez nich aplikacje są analizowane, testowane i budowane, ale nie publikowane.
 
-MOST jest udostępniony na [licencji MIT](LICENSE).
+Flit jest udostępniony na [licencji MIT](LICENSE).

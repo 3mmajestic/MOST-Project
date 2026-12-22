@@ -33,12 +33,12 @@ function Start-MostTestProcess {
   while ($clock.Elapsed.TotalSeconds -lt 30) {
     $child.Refresh()
     if ($child.HasExited) { throw "Early exit ($($child.ExitCode))" }
-    if ($child.MainWindowHandle -ne [IntPtr]::Zero -and $child.MainWindowTitle -eq 'MOST') {
+    if ($child.MainWindowHandle -ne [IntPtr]::Zero -and $child.MainWindowTitle -eq 'Flit') {
       return $child
     }
     Start-Sleep -Milliseconds 200
   }
-  throw 'No visible MOST window within 30 seconds.'
+  throw 'No visible Flit window within 30 seconds.'
 }
 
 function Close-MostTestProcess([Diagnostics.Process] $Child, [int] $ExpectedCode) {

@@ -77,7 +77,7 @@ jobs:
 
           path = Path("generated/android/app/src/main/AndroidManifest.xml")
           manifest = path.read_text(encoding="utf-8")
-          manifest = re.sub(r'android:label="[^"]+"', 'android:label="MOST"', manifest, count=1)
+          manifest = re.sub(r'android:label="[^"]+"', 'android:label="Flit"', manifest, count=1)
           # Flutter's generated manifest already sets android:icon; avoid a duplicate attribute.
           permissions = [
               '    <uses-permission android:name="android.permission.INTERNET" />',
@@ -274,8 +274,8 @@ jobs:
           cp generated/build/app/outputs/flutter-apk/app-release.apk "$apk"
           sha256sum "$apk" > "$apk.sha256"
           gh release create "$tag" "$apk" "$apk.sha256" -R "$repo" --prerelease --target main \
-            --title "MOST Android ${version} (build ${build})" \
-            --notes "Wersja testowa MOST Android ${version} (build ${build}), commit ${GITHUB_SHA::7}. Bez niezależnego audytu bezpieczeństwa. Instalacja przez aktualizator w aplikacji albo ręcznie z pliku APK."
+            --title "Flit Android ${version} (build ${build})" \
+            --notes "Wersja testowa Flit (dawniej MOST) Android ${version} (build ${build}), commit ${GITHUB_SHA::7}. Bez niezależnego audytu bezpieczeństwa. Instalacja przez aktualizator w aplikacji albo ręcznie z pliku APK."
           # Keep the five newest Android development releases. Sort by the build
           # number in the tag: createdAt is the date of the tagged commit, the
           # same for every release that targets the website's main branch.

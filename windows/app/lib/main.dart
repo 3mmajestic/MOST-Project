@@ -45,6 +45,7 @@ part 'trust.dart';
 part 'text_share.dart';
 part 'secure_session.dart';
 part 'session_flow.dart';
+part 'brand.dart';
 part 'send_again.dart';
 part 'transfer_flow.dart';
 part 'vault.dart';
@@ -69,12 +70,12 @@ String startupErrorText(int? windowsError, String locale) {
   // ERROR_LOCK_VIOLATION identifies an exclusive byte-range lock conflict.
   if (windowsError == 33) {
     return polish
-        ? 'MOST jest już uruchomiony. Sprawdź otwarte okno lub ikonę w zasobniku.'
-        : 'MOST is already running. Check the existing window or system tray.';
+        ? 'Flit jest już uruchomiony. Sprawdź otwarte okno lub ikonę w zasobniku.'
+        : 'Flit is already running. Check the existing window or system tray.';
   }
   return polish
-      ? 'Nie udało się uruchomić MOST. Sprawdź dostęp do folderu danych aplikacji i spróbuj ponownie.'
-      : 'MOST could not start. Check access to the application data folder and try again.';
+      ? 'Nie udało się uruchomić Flit. Sprawdź dostęp do folderu danych aplikacji i spróbuj ponownie.'
+      : 'Flit could not start. Check access to the application data folder and try again.';
 }
 
 void _showStartupError(String message) {
@@ -85,7 +86,7 @@ void _showStartupError(String message) {
     show(
       ffi.nullptr,
       message.toNativeUtf16(allocator: arena),
-      'MOST'.toNativeUtf16(allocator: arena),
+      'Flit'.toNativeUtf16(allocator: arena),
       okWithErrorIcon,
     );
   });
@@ -111,7 +112,7 @@ Future<void> main() async {
         _showStartupError(startupErrorText(code, Platform.localeName));
       } catch (_) {
         // A missing Windows API must never start a second application.
-        debugPrint('MOST startup failed.');
+        debugPrint('Flit startup failed.');
       }
       exit(1);
     }
@@ -876,7 +877,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   }
   List<int> discoveryPacket(String kind) {
     final label = savedName.trim();
-    return utf8.encode(jsonEncode({'protocol':'most-discovery-1','id':identity,'kind':kind,'device':'windows','name':validDeviceLabel(label) ? label : 'MOST'}));
+    return utf8.encode(jsonEncode({'protocol':'most-discovery-1','id':identity,'kind':kind,'device':'windows','name':validDeviceLabel(label) ? label : 'Flit'}));
   }
   void sendDiscovery(RawDatagramSocket s, InternetAddress address, int port, String kind) {
     try {

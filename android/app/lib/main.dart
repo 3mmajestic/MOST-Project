@@ -44,6 +44,7 @@ part 'trust.dart';
 part 'text_share.dart';
 part 'secure_session.dart';
 part 'session_flow.dart';
+part 'brand.dart';
 part 'send_again.dart';
 part 'transfer_flow.dart';
 part 'vault.dart';
@@ -66,7 +67,7 @@ Future<void> main() async {
       await instanceLock!.lock(FileLock.exclusive, 0, 1);
     } catch (_) {
       await instanceLock?.close();
-      runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('MOST jest już uruchomiony lub blokada instancji jest niedostępna. Zamknij to okno.')))));
+      runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Flit jest już uruchomiony lub blokada instancji jest niedostępna. Zamknij to okno.')))));
       return;
     }
   }
@@ -160,7 +161,7 @@ class MostApp extends StatelessWidget {
   final bool live;
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'MOST', debugShowCheckedModeBanner: false,
+    title: 'Flit', debugShowCheckedModeBanner: false,
     theme: ThemeData.dark(useMaterial3: true), home: MostHome(live: live));
 }
 
@@ -398,7 +399,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       setState(() => connectionStatus = 'TCP gotowe · port 45874');
     } catch (e) {
       if (mounted && generation == connectionGeneration) {
-        setState(() => connectionStatus = portInUse(e) ? 'Port połączeń jest zajęty przez poprzednie uruchomienie MOST. Zamknij MOST przyciskiem Wstecz i otwórz ponownie.' : 'Błąd portu TCP: $e');
+        setState(() => connectionStatus = portInUse(e) ? 'Port połączeń jest zajęty przez poprzednie uruchomienie Flit. Zamknij Flit przyciskiem Wstecz i otwórz ponownie.' : 'Błąd portu TCP: $e');
       }
     }
   }
@@ -442,7 +443,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     } catch (_) {
       _serviceState = null;
       if (mounted && active) {
-        error('Nie udało się uruchomić usługi transferu w tle. Pozostaw MOST na ekranie podczas przesyłania.');
+        error('Nie udało się uruchomić usługi transferu w tle. Pozostaw Flit na ekranie podczas przesyłania.');
       }
     }
   }
@@ -736,7 +737,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     final label = savedName.trim();
     return utf8.encode(jsonEncode({'protocol':'most-discovery-1','id':identity,'kind':kind,
       ...(shareModel ? profile : const PhoneProfile('')).packet(),
-      'name':validDeviceLabel(label) ? label : 'MOST'}));
+      'name':validDeviceLabel(label) ? label : 'Flit'}));
   }
   void sendDiscovery(RawDatagramSocket s, InternetAddress address, int port, String kind) {
     if (onIphone) {
@@ -823,7 +824,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       if (mounted) {
         stopDiscovery();
         setState(() {
-          discoveryStatus = portInUse(e) ? 'Port wykrywania jest zajęty przez poprzednie uruchomienie MOST. Zamknij MOST przyciskiem Wstecz i otwórz ponownie.' : 'Nie udało się uruchomić UDP ($stage)';
+          discoveryStatus = portInUse(e) ? 'Port wykrywania jest zajęty przez poprzednie uruchomienie Flit. Zamknij Flit przyciskiem Wstecz i otwórz ponownie.' : 'Nie udało się uruchomić UDP ($stage)';
           networkLog('UDP $stage: $e');
         });
       }

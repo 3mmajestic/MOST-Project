@@ -1,10 +1,10 @@
-# MOST
+# Flit
 
 **Różne urządzenia. Jedno połączenie.** · [English](README.md)
 
-MOST dla Windows: bezpośrednie, szyfrowane przesyłanie plików z Androidem i innymi komputerami w sieci lokalnej, bez kont, chmury i reklam.
+Flit dla Windows: bezpośrednie, szyfrowane przesyłanie plików z Androidem i innymi komputerami w sieci lokalnej, bez kont, chmury i reklam.
 
-> **Wersja rozwojowa.** MOST jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Każda nowa wersja zaczyna od ostrzeżenia o ryzyku. Nie przesyłaj poufnych danych ani jedynych kopii plików.
+> **Wersja rozwojowa.** Flit jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Każda nowa wersja zaczyna od ostrzeżenia o ryzyku. Nie przesyłaj poufnych danych ani jedynych kopii plików.
 
 **Aktualna wersja: 0.1.29-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Plan rozwoju](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Historia wersji](CHANGELOG.md)
 
@@ -18,7 +18,7 @@ MOST dla Windows: bezpośrednie, szyfrowane przesyłanie plików z Androidem i i
 - Transfer strumieniowy w szyfrowanych blokach 64 KiB i kolejki plików; suma SHA-256 całego pliku liczy się natywnie w tle i jest sprawdzana przed zapisem.
 - Wznawianie: przerwany transfer rusza od miejsca przerwania, także po awarii. Części są trzymane 1 lub 24 godziny (domyślnie) albo wcale.
 - Szybki zrzut: okno nad przyciemnioną aplikacją; upuść pliki na urządzenie albo, przy połączeniu, w dowolne miejsce.
-- Kontrola wolnego miejsca przed odbiorem, jasne komunikaty i powiadomienia w stylu MOST.
+- Kontrola wolnego miejsca przed odbiorem, jasne komunikaty i powiadomienia w stylu Flit.
 - Typ pliku pokazany ikoną, rodzajem i rozszerzeniem w kolejce, prośbach, sesji i historii.
 - Zasobnik systemowy, powiadomienia Windows bez nazw plików i kodów, skróty klawiszowe.
 - Ustawienia → Bezpieczeństwo: aktywne zabezpieczenia, test kryptografii i dziennik bezpieczeństwa tylko w pamięci.
@@ -62,7 +62,7 @@ flutter run -d windows
 
 Testy obejmują transfery przez TCP na 127.0.0.1 (od 0 B do kilkudziesięciu MiB, kolejki, odrzucenia, jednoczesne oferty, zgubione potwierdzenia), testy stabilności (długie, wielokrotne, anulowane i wznowione transfery) oraz sprawdzenie, że pliki protokołu wspólne z Androidem są identyczne co do bajtu.
 
-Zezwól MOST na dostęp w Zaporze Windows tylko w sieciach prywatnych; nie wyłączaj zapory.
+Zezwól Flit na dostęp w Zaporze Windows tylko w sieciach prywatnych; nie wyłączaj zapory.
 
 ## Bezpieczeństwo i ograniczenia
 

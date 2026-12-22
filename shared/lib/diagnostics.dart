@@ -144,7 +144,7 @@ List<(String, String)> diagnosticRows(TransferRecord r, String Function(String p
 
 String diagnosticReport(List<TransferRecord> records, String platform,
     String Function(String pl, String en) tr) {
-  final out = StringBuffer('MOST · $platform $appVersion · ${tr('diagnostyka transferu', 'transfer diagnostics')}\n');
+  final out = StringBuffer('Flit · $platform $appVersion · ${tr('diagnostyka transferu', 'transfer diagnostics')}\n');
   if (records.isEmpty) out.writeln(tr('Brak zapisanych transferów.', 'No recorded transfers.'));
   for (var i = 0; i < records.length; i++) {
     out.writeln('\n#${i + 1}');

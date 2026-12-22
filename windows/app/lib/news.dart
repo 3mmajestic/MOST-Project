@@ -15,6 +15,8 @@ class ChangeEntry {
 
 const changelog = <ChangeEntry>[
   ChangeEntry('0.1.29-dev', '19.12.2026', [
+    ('MOST nazywa się teraz Flit i ma nowe logo: skrzydło. To ta sama aplikacja: ustawienia, zaufane urządzenia i historia zostają, a połączenie z urządzeniem, które ma jeszcze MOST 0.1.27 / 0.3.29 lub nowszy, działa jak dotąd.',
+      'MOST is now called Flit and has a new logo: a wing. It is the same app: settings, trusted devices and history stay, and connecting to a device that still has MOST 0.1.27 / 0.3.29 or newer works as before.'),
     ('Nowy klucz tożsamości w Ustawienia → Bezpieczeństwo, np. przed sprzedażą albo oddaniem urządzenia: zmienia odcisk, zapomina zaufane urządzenia, a inne urządzenia poproszą o porównanie kodu. Wymaga drugiego potwierdzenia.',
       'A new identity key in Settings → Security, for example before selling or giving away a device: it changes the fingerprint and forgets trusted devices, and other devices ask to compare the code. It needs a second confirmation.'),
     ('Zaufane urządzenie nieużywane przez 90 dni jest zapominane i przy następnym połączeniu znów porównasz kod.',
@@ -225,10 +227,10 @@ extension _News on MostHomeState {
   Widget newsPanel() => Padding(key: const ValueKey('news'), padding: const EdgeInsets.symmetric(vertical: 12),
     child: _Interface(this).card(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
-        _BrandMark(44),
+        BrandMark(44),
         const SizedBox(width: 14),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(tr('Co nowego w MOST', "What's new in MOST"),
+          Text(tr('Co nowego we Flit', "What's new in Flit"),
             style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -.5)),
           Text('${tr("Wersja", "Version")} $appVersion · build $appBuild', style: TextStyle(color: muted)),
         ])),

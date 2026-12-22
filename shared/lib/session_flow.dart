@@ -78,7 +78,7 @@ extension SessionFlow on MostHomeState {
           'Invalid identity' => 'Nie udało się potwierdzić tożsamości urządzenia. Połączenie odrzucone.',
           'QR mismatch' => 'Klucz urządzenia nie zgadza się z kodem QR. Połączenie przerwane.',
           'QR expired' => 'Kod QR wygasł albo został już użyty. Pokaż go ponownie i zeskanuj jeszcze raz.',
-          'Old peer' => 'Druga strona ma starszą wersję MOST. Zaktualizuj aplikację na obu urządzeniach.',
+          'Old peer' => 'Druga strona ma starszą wersję (dawniej MOST). Zaktualizuj aplikację na obu urządzeniach.',
           'Handshake timeout' => 'Druga strona nie odpowiedziała. Połącz ponownie.',
           'Invalid offer' || 'Invalid resume' => 'Niepoprawna nazwa, rozmiar lub suma kontrolna pliku',
           'Invalid or incomplete file' || 'Invalid chunk' => 'Niekompletne lub niepoprawne dane pliku',

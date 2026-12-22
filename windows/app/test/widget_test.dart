@@ -53,7 +53,7 @@ void main() {
     SharedPreferences.setMockInitialValues({'onboarded': false, 'language': 'pl'});
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(MostApp(preferences: prefs));
-    expect(find.text('Witaj w MOST.'), findsOneWidget);
+    expect(find.text('Witaj we Flit.'), findsOneWidget);
     final skip = find.text('Bez wykrywania');
     await tester.ensureVisible(skip);
     await tester.tap(skip);

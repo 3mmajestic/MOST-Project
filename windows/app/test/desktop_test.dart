@@ -142,7 +142,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('about-news')));
     await tester.tap(find.byKey(const ValueKey('about-news')));
     await tester.pumpAndSettle();
-    expect(find.text('Co nowego w MOST'), findsOneWidget);
+    expect(find.text('Co nowego we Flit'), findsOneWidget);
     expect(find.textContaining(appVersion), findsWidgets);
     // From About: no "don't show again", and closing remembers nothing.
     expect(find.byKey(const ValueKey('news-never')), findsNothing);
@@ -150,7 +150,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('news-close')));
     await tester.tap(find.byKey(const ValueKey('news-close')));
     await tester.pumpAndSettle();
-    expect(find.text('Co nowego w MOST'), findsNothing);
+    expect(find.text('Co nowego we Flit'), findsNothing);
     expect(prefs.getString('newsSeen'), isNull);
     // After an update the app opens it by itself, with the checkbox.
     final state = tester.state<MostHomeState>(find.byType(MostApp));
@@ -162,7 +162,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('news-close')));
     await tester.tap(find.byKey(const ValueKey('news-close')));
     await tester.pumpAndSettle();
-    expect(find.text('Co nowego w MOST'), findsNothing);
+    expect(find.text('Co nowego we Flit'), findsNothing);
     expect(prefs.getString('newsSeen'), appVersion);
   });
 

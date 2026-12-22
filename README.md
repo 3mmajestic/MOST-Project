@@ -1,10 +1,12 @@
-# MOST
+# Flit
 
 **Different devices. One connection.**
 
-MOST shares files and text directly between Windows and Android over the local network: encrypted end to end, without accounts, cloud storage or telemetry.
+Flit shares files and text directly between Windows and Android over the local network: encrypted end to end, without accounts, cloud storage or telemetry.
 
-> **Development build.** MOST is still being tested and has not had an independent security audit. Do not send confidential data or the only copy of a file.
+Flit was called MOST until versions 0.1.28 (Windows) and 0.3.30 (Android), the latest published ones. It is the same app; package ids, protocol texts and download file names keep the old name so that updates and older versions keep working.
+
+> **Development build.** Flit is still being tested and has not had an independent security audit. Do not send confidential data or the only copy of a file.
 
 [Website](https://3mmajestic.github.io/MOST-Website/) · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Security](https://3mmajestic.github.io/MOST-Website/security/) · [Polski](README.pl.md)
 
@@ -29,4 +31,4 @@ A push to `main` runs Flutter analysis and all tests, then builds the app. A sig
 
 Without them the apps are still analysed, tested and built, but not published.
 
-MOST is released under the [MIT licence](LICENSE).
+Flit is released under the [MIT licence](LICENSE).

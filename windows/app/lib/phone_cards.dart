@@ -22,7 +22,7 @@ extension PhoneCards on MostHomeState {
 
   Widget qrPreview(String data) => Column(children:[
     QrImageView(data:data,size:184,backgroundColor:Colors.white,
-      semanticsLabel:tr('Adres lokalny MOST','Local MOST address')),
+      semanticsLabel:tr('Adres lokalny Flit','Local Flit address')),
     const SizedBox(height:8),
     Text(tr('Na telefonie wybierz „Połącz przez QR lub IP” i zeskanuj kod: połączysz się bez porównywania kodu, a urządzenia się zapamiętają. Kod QR jest jednorazowy. Pokazuj go tylko swojemu telefonowi: kto go zeskanuje, połączy się bez pytania.',
         'On the phone, choose “Connect via QR or IP” and scan: you connect without comparing the code, and the devices remember each other. The QR code works once. Show it only to your own phone: whoever scans it connects without asking.'),

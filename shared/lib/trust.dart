@@ -178,8 +178,8 @@ class IdentityStore {
         final once = List<int>.generate(32, (_) => random.nextInt(256));
         _seedBytes = once;
         securityLog.add(SecurityLevel.warning,
-            'Sejf systemu jest chwilowo niedostępny. Do ponownego uruchomienia MOST używa tymczasowego klucza i nie rozpoznaje zaufanych urządzeń.',
-            'The system vault is unavailable for now. Until it is restarted, MOST uses a temporary key and does not recognise trusted devices.');
+            'Sejf systemu jest chwilowo niedostępny. Do ponownego uruchomienia Flit używa tymczasowego klucza i nie rozpoznaje zaufanych urządzeń.',
+            'The system vault is unavailable for now. Until it is restarted, Flit uses a temporary key and does not recognise trusted devices.');
         return DeviceIdentity.fromSeed(once);
       } else {
         seed = null;
@@ -338,8 +338,8 @@ class TrustStore extends ChangeNotifier {
         tampered = true;
         devices.clear();
         securityLog.add(SecurityLevel.warning,
-            'Lista zaufanych urządzeń została zmieniona poza MOST. Wyczyszczono ją: połącz się ponownie, porównując kod.',
-            'The trusted-devices list was changed outside MOST. It was cleared: connect again and compare the code.');
+            'Lista zaufanych urządzeń została zmieniona poza Flit. Wyczyszczono ją: połącz się ponownie, porównując kod.',
+            'The trusted-devices list was changed outside Flit. It was cleared: connect again and compare the code.');
       }
       _macKey = key;
       final stale = prune(DateTime.now());

@@ -1,10 +1,10 @@
-# MOST
+# Flit
 
 **Different devices. One connection.** · [Polski](README.pl.md)
 
-MOST for Windows: direct, encrypted file sharing with Android and other computers over a local network, without accounts, cloud storage or ads.
+Flit for Windows: direct, encrypted file sharing with Android and other computers over a local network, without accounts, cloud storage or ads.
 
-> **Development build.** MOST is still being tested and has not had an independent security audit. Every new version starts with a risk warning. Do not send confidential data or the only copy of a file.
+> **Development build.** Flit is still being tested and has not had an independent security audit. Every new version starts with a risk warning. Do not send confidential data or the only copy of a file.
 
 **Current version: 0.1.29-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Roadmap](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Version history](CHANGELOG.md)
 
@@ -64,7 +64,7 @@ flutter run -d windows
 
 The tests include loopback transfers over TCP on 127.0.0.1 (0 B to tens of MiB, queues, declining, simultaneous offers, lost acknowledgements), stability tests (long, repeated, cancelled and resumed transfers) and a check that the protocol files shared with Android are byte-identical.
 
-Allow MOST through Windows Firewall for private networks only; do not disable the firewall.
+Allow Flit through Windows Firewall for private networks only; do not disable the firewall.
 
 ## Security and limitations
 

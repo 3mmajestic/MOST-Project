@@ -43,7 +43,7 @@ inline bool Ensure(HWND hwnd) {
   icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
   icon.uCallbackMessage = kTray;
   icon.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON));
-  wcscpy_s(icon.szTip, L"MOST");
+  wcscpy_s(icon.szTip, L"Flit");
   if (installed && Shell_NotifyIconW(NIM_MODIFY, &icon)) return true;
   installed = icon.hIcon != nullptr && Shell_NotifyIconW(NIM_ADD, &icon) != FALSE;
   return installed;
@@ -71,7 +71,7 @@ inline bool Notify(HWND hwnd, const std::string& kind) {
   auto icon = Data(hwnd);
   icon.uFlags = NIF_INFO | NIF_REALTIME;
   icon.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
-  wcscpy_s(icon.szInfoTitle, L"MOST");
+  wcscpy_s(icon.szInfoTitle, L"Flit");
   const wchar_t* body = nullptr;
   if (kind == "verify") {
     body = polish ? L"Por\u00f3wnaj kod na obu urz\u0105dzeniach." : L"Compare the code on both devices.";
@@ -82,11 +82,11 @@ inline bool Notify(HWND hwnd, const std::string& kind) {
   } else if (kind == "sent") {
     body = polish ? L"Odbiorca potwierdzi\u0142 zapis." : L"The recipient confirmed the save.";
   } else if (kind == "stopped") {
-    body = polish ? L"Przesy\u0142anie zatrzymane. Sprawd\u017a MOST." : L"Transfer stopped. Check MOST.";
+    body = polish ? L"Przesy\u0142anie zatrzymane. Sprawd\u017a Flit." : L"Transfer stopped. Check Flit.";
   } else if (kind == "text") {
-    body = polish ? L"Otrzymano tekst. Otw\u00f3rz MOST, aby go zobaczy\u0107." : L"A text arrived. Open MOST to see it.";
+    body = polish ? L"Otrzymano tekst. Otw\u00f3rz Flit, aby go zobaczy\u0107." : L"A text arrived. Open Flit to see it.";
   } else if (kind == "test") {
-    body = polish ? L"Powiadomienia MOST s\u0105 w\u0142\u0105czone." : L"MOST notifications are enabled.";
+    body = polish ? L"Powiadomienia Flit s\u0105 w\u0142\u0105czone." : L"Flit notifications are enabled.";
   }
   if (!body) return false;
   wcscpy_s(icon.szInfo, body);
@@ -117,9 +117,9 @@ inline void Menu(HWND hwnd) {
     Reveal(hwnd);
     return;
   }
-  AppendMenuW(menu, MF_STRING, 1, polish ? L"Otw\u00f3rz MOST" : L"Open MOST");
+  AppendMenuW(menu, MF_STRING, 1, polish ? L"Otw\u00f3rz Flit" : L"Open Flit");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, 2, polish ? L"Zako\u0144cz MOST" : L"Quit MOST");
+  AppendMenuW(menu, MF_STRING, 2, polish ? L"Zako\u0144cz Flit" : L"Quit Flit");
   POINT cursor{};
   GetCursorPos(&cursor);
   SetForegroundWindow(hwnd);

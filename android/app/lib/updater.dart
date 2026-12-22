@@ -222,8 +222,8 @@ extension _Updates on MostHomeState {
       UpdatePhase.installing => tr('Otwieranie instalatora Androida…', 'Opening the Android installer…'),
       UpdatePhase.confirm => tr('Potwierdź instalację w oknie systemowym.', 'Confirm the installation in the system dialog.'),
       UpdatePhase.failed => switch (u.problem) {
-        'permission' => tr('Zezwól MOST na instalowanie aplikacji w ustawieniach, które się otworzyły, i spróbuj ponownie.',
-          'Allow MOST to install apps in the settings that opened, then try again.'),
+        'permission' => tr('Zezwól Flit na instalowanie aplikacji w ustawieniach, które się otworzyły, i spróbuj ponownie.',
+          'Allow Flit to install apps in the settings that opened, then try again.'),
         'checksum' => tr('Pobrany plik jest uszkodzony (niezgodna suma SHA-256). Nic nie zainstalowano.',
           'The download is damaged (SHA-256 mismatch). Nothing was installed.'),
         'install' => tr('Instalacja nie powiodła się.', 'Installation failed.'),
@@ -262,8 +262,8 @@ extension _Updates on MostHomeState {
         child: Text(tr('Sprawdź aktualizacje', 'Check for updates'))),
       toggle(tr('Sprawdzaj przy uruchomieniu', 'Check on startup'), updateCheck,
         (v) => change('updateCheck', v, () => updateCheck = v),
-        hint: tr('Łączy się tylko z api.github.com. MOST nie wysyła przy tym danych o urządzeniu ani plikach.',
-          'Contacts only api.github.com. MOST sends no device or file data.')),
+        hint: tr('Łączy się tylko z api.github.com. Flit nie wysyła przy tym danych o urządzeniu ani plikach.',
+          'Contacts only api.github.com. Flit sends no device or file data.')),
     ]);
   }));
 }

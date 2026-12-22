@@ -25,7 +25,14 @@ if (-not $entry.Contains('SetDllDirectoryW')) {
   # Never load a DLL from the current folder (for example Downloads).
   $entry = $entry.Replace($attach, '  ::SetDllDirectoryW(L"");' + [Environment]::NewLine + $attach)
 }
-$entry.Replace('L"most"', 'L"MOST"') | Set-Content $main -Encoding utf8
+$entry.Replace('L"most"', 'L"Flit"') | Set-Content $main -Encoding utf8
+# Task Manager and notices show FileDescription. ProductName stays: the
+# settings folder is named after it.
+$rc = Join-Path $runner 'Runner.rc'
+$info = Get-Content $rc -Raw
+$described = $info -replace '(VALUE "FileDescription", )"most"', '$1"Flit"'
+if ($described -eq $info) { throw 'The Flutter Windows resource template changed. Review the Flit description.' }
+Set-Content $rc -Value $described -Encoding utf8
 Copy-Item app/windows/most_shell.h $runner -Force
 Copy-Item app/assets/most.ico "$runner/resources/app_icon.ico" -Force
 Copy-Item app/lib/*.dart generated/lib/ -Force

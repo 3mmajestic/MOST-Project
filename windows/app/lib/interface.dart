@@ -7,7 +7,7 @@ extension _Interface on MostHomeState {
       brightness: light ? Brightness.light : Brightness.dark,
     ).copyWith(primary: accent, surface: panel, outline: edge);
     return MaterialApp(
-      title: 'MOST',
+      title: 'Flit',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: messenger,
       themeAnimationDuration: speed,
@@ -117,11 +117,10 @@ extension _Interface on MostHomeState {
   Widget textWindow() => sharedTextWindow(english: !polish, light: light, accent: accent);
 
   Widget logo(bool small) {
-    final style = TextStyle(fontSize: small ? 17 : 30, letterSpacing: -1, fontWeight: FontWeight.w900);
     return FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        _BrandMark(small ? 23 : 41), SizedBox(width: small ? 7 : 12),
-        Text('MOST', style: style), Text('.', style: style.copyWith(color: accent)),
+        BrandMark(small ? 24 : 41), SizedBox(width: small ? 7 : 12),
+        BrandWord(small ? 15 : 27),
       ]));
   }
   Widget titleBar(bool showName) => SizedBox(height: 48, child: Row(children: [
@@ -226,7 +225,7 @@ extension _Interface on MostHomeState {
       Icon(Icons.shield_outlined, size: 18, color: muted), const SizedBox(width: 8),
       Expanded(child: Text(tr('Transfer lokalny · bez chmury', 'Local transfer · no cloud'),
         style: TextStyle(fontSize: 13, color: muted))),
-      Text('MOST · $appVersion', style: TextStyle(fontSize: 12, color: muted)),
+      Text('Flit · $appVersion', style: TextStyle(fontSize: 12, color: muted)),
     ]),
   );
 
@@ -245,10 +244,10 @@ extension _Interface on MostHomeState {
         tween: Tween<double>(begin: .65, end: 1), duration: animate ? const Duration(milliseconds: 720) : Duration.zero,
         curve: Curves.easeOutBack,
         builder: (_, v, child) => Transform.rotate(angle: (1 - v) * -.5, child: Transform.scale(scale: v, child: child)),
-        child: const _BrandMark(80),
+        child: const BrandMark(80),
       ),
       const SizedBox(height: 20),
-      Text(tr('Witaj w MOST.', 'Welcome to MOST.'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold)),
+      Text(tr('Witaj we Flit.', 'Welcome to Flit.'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold)),
       const SizedBox(height: 6),
       Text(tr('Różne urządzenia. Jedno połączenie.', 'Different devices. One connection.'), textAlign: TextAlign.center),
       const SizedBox(height: 25),
@@ -274,7 +273,7 @@ extension _Interface on MostHomeState {
     final subtitle = switch (tab) {
       0 => tr('Sprawdź, kto chce Ci wysłać plik.', 'Check who wants to send you a file.'),
       2 => tr('Na tym urządzeniu · maksymalnie 50 wpisów', 'On this device · up to 50 entries'),
-      3 => tr('Dostosuj MOST do swoich potrzeb.', 'Make MOST your own.'),
+      3 => tr('Dostosuj Flit do swoich potrzeb.', 'Make Flit your own.'),
       _ => tr('Wybierz pliki i urządzenie w tej samej sieci.', 'Choose files and a device on your network.'),
     };
     final title = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -388,7 +387,7 @@ extension _Interface on MostHomeState {
         icon: const Icon(Icons.arrow_back), label: Text(tr('Ustawienia', 'Settings')))),
       const SizedBox(height: 6),
       Text(tr('Bezpieczeństwo', 'Security'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -.8)),
-      Text(tr('Jak MOST chroni Twoje pliki i co działo się w tej sesji.', 'How MOST protects your files and what happened this session.'),
+      Text(tr('Jak Flit chroni Twoje pliki i co działo się w tej sesji.', 'How Flit protects your files and what happened this session.'),
         style: TextStyle(color: muted)),
       const SizedBox(height: 16),
       SecurityCenter(
@@ -413,7 +412,7 @@ extension _Interface on MostHomeState {
           if (code != null) (tr('Kod', 'Code'), [for (var i = 0; i < code.length; i += 4) code.substring(i, i + 4)].join(' ')),
           if (peerIdentity != null) (tr('Tożsamość', 'Identity'),
             '${peerTrusted ? tr('Zaufane urządzenie', 'Trusted device') : tr('Nowe urządzenie', 'New device')} · ${peerIdentity!.fingerprint}'),
-          (tr('Protokół', 'Protocol'), 'MOST v3 · X25519 + HKDF-SHA256'),
+          (tr('Protokół', 'Protocol'), 'Flit v3 · X25519 + HKDF-SHA256'),
           if (verified) (tr('Szyfrowanie', 'Encryption'), 'AES-256-GCM · $transportLabel'),
         ],
         trust: trust,
@@ -499,8 +498,8 @@ extension _Interface on MostHomeState {
           },
           icon: const Icon(Icons.copy, size: 17), label: Text(tr('Kopiuj', 'Copy'))),
       ]),
-      Text(tr('Ostatnie zdarzenia UDP i TCP z tej sesji MOST. Zawiera adresy IP z sieci lokalnej.',
-          'Recent UDP and TCP events of this MOST session. Contains local network IP addresses.'),
+      Text(tr('Ostatnie zdarzenia UDP i TCP z tej sesji Flit. Zawiera adresy IP z sieci lokalnej.',
+          'Recent UDP and TCP events of this Flit session. Contains local network IP addresses.'),
         style: TextStyle(color: muted, fontSize: 12.5)),
       const SizedBox(height: 8),
       if (networkLogs.isEmpty) Text(tr('Brak zdarzeń.', 'No events yet.'), style: TextStyle(color: muted))
@@ -525,8 +524,8 @@ extension _Interface on MostHomeState {
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(tr('Diagnostyka transferu', 'Transfer diagnostics'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
       const SizedBox(height: 4),
-      Text(tr('Dane tylko w pamięci, do zamknięcia MOST. Raport bez nazw plików, ścieżek, adresów IP, kodów i kluczy.',
-        'Memory only, until MOST closes. The report has no file names, paths, IP addresses, codes or keys.'),
+      Text(tr('Dane tylko w pamięci, do zamknięcia Flit. Raport bez nazw plików, ścieżek, adresów IP, kodów i kluczy.',
+        'Memory only, until Flit closes. The report has no file names, paths, IP addresses, codes or keys.'),
         style: TextStyle(color: muted)),
       const SizedBox(height: 12),
       if (rows.isEmpty)
@@ -579,9 +578,9 @@ extension _Interface on MostHomeState {
   Widget resumeCard() => card(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     Text(tr('Przerwane transfery', 'Interrupted transfers'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
     const SizedBox(height: 6),
-    Text(tr('Gdy połączenie zerwie się w trakcie odbioru, MOST zachowa odebraną część w ukrytym folderze. '
+    Text(tr('Gdy połączenie zerwie się w trakcie odbioru, Flit zachowa odebraną część w ukrytym folderze. '
         'Wyślij ten sam plik ponownie, a transfer ruszy od miejsca przerwania. Cały plik jest nadal sprawdzany przez SHA-256.',
-        'If the connection drops while receiving, MOST keeps the received part in a hidden folder. '
+        'If the connection drops while receiving, Flit keeps the received part in a hidden folder. '
         'Send the same file again and the transfer continues where it stopped. The whole file is still checked with SHA-256.'),
       style: TextStyle(color: muted)),
     settingChoice(tr('Zachowuj odebraną część', 'Keep the received part'), '${partials.hours}', {
@@ -623,13 +622,13 @@ extension _Interface on MostHomeState {
         onChanged: (v) => preference('autoDiscover', v, () => autoDiscover = v)),
       SwitchListTile(contentPadding: EdgeInsets.zero, value: toTray,
         title: Text(tr('Zamykaj do zasobnika', 'Close to system tray')),
-        subtitle: Text(tr('Przycisk × ukrywa okno. MOST nadal działa. Aby zakończyć, kliknij ikonę prawym przyciskiem.',
-            'The × button hides the window. MOST keeps running. Right-click the tray icon to quit.')),
+        subtitle: Text(tr('Przycisk × ukrywa okno. Flit nadal działa. Aby zakończyć, kliknij ikonę prawym przyciskiem.',
+            'The × button hides the window. Flit keeps running. Right-click the tray icon to quit.')),
         onChanged: (v) => changeShell(tray: v)),
       SwitchListTile(contentPadding: EdgeInsets.zero, value: notices,
         title: Text(tr('Powiadomienia Windows', 'Windows notifications')),
         subtitle: Text(tr('Gdy okno jest w tle. Bez nazw plików i adresów IP. Włącza ikonę w zasobniku.',
-            'While MOST is in the background. No file names or IPs. Enables the tray icon.')),
+            'While Flit is in the background. No file names or IPs. Enables the tray icon.')),
         onChanged: (v) => changeShell(notifications: v)),
       if (notices) Align(alignment: Alignment.centerLeft, child: TextButton.icon(
         icon: const Icon(Icons.notifications_outlined),
@@ -686,7 +685,7 @@ extension _Interface on MostHomeState {
     _Updates(this).updatesCard(),
     const SizedBox(height: 16),
     card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('MOST · $appVersion', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+      const Text('Flit · $appVersion', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
       const Text('GUI 2.0 · 3mmajestic · build $appBuild'),
       const SizedBox(height: 8),
       OutlinedButton.icon(key: const ValueKey('about-news'), onPressed: () => update(() { showNews = true; newsNever = false; newsFromAbout = true; }),

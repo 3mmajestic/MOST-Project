@@ -2,6 +2,7 @@
 
 ## 0.1.29-dev · v44 · 19.12.2026
 
+- Nowa nazwa: Flit (dawniej MOST) i nowe logo (`brand.dart`, wspólny). Zmieniło się tylko to, co widać. Bez zmian: `pl.majestic.most`, `most://`, teksty protokołu, foldery `MOST-xxxx` i ustawień, `most.exe`, nazwy plików wydań i adres aktualizacji.
 - Jedno repozytorium MOST-App: `windows/`, `android/` i `shared/` (26 plików kodu i 16 testów w jednej kopii). Workflow kopiuje `shared/` obok plików aplikacji przed analizą, testami i kompilacją.
 - `session_flow.dart` (wspólny): cały przebieg sesji jako rozszerzenie `SessionFlow` na `MostHomeState`: wymiana kluczy, tożsamość, zaufane urządzenia, QR, zatwierdzenie, pętla ramek, wysyłanie tekstu. Różnica platform tylko w `sessionReachedCode`.
 - Nowy klucz tożsamości (`IdentityStore.renew`, `TrustStore.restart`): nowe ziarno zapieczętowane jak poprzednie, nowy klucz HMAC listy, lista zaufanych pusta; bez sejfu stara zapieczętowana kopia jest usuwana. W Centrum bezpieczeństwa z drugim potwierdzeniem.

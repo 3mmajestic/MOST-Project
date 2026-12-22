@@ -555,10 +555,10 @@ extension _Updates on MostHomeState {
     final result = await UpdateController.lastResult();
     if (!mounted) return;
     if (result == 'ok') {
-      error(tr('Zaktualizowano MOST do wersji $appVersion.', 'MOST was updated to $appVersion.'));
+      error(tr('Zaktualizowano Flit do wersji $appVersion.', 'Flit was updated to $appVersion.'));
     } else if (result == 'cancelled') {
-      error(tr('Aktualizacja została anulowana. MOST działa w dotychczasowej wersji.',
-        'The update was cancelled. MOST runs the previous version.'));
+      error(tr('Aktualizacja została anulowana. Flit działa w dotychczasowej wersji.',
+        'The update was cancelled. Flit runs the previous version.'));
     } else if (result == 'failed') {
       error(tr('Aktualizacja się nie powiodła. Uruchomiono poprzednią wersję.',
         'The update failed. The previous version was started.'));
@@ -583,10 +583,10 @@ extension _Updates on MostHomeState {
       ? tr('Pobrana paczka zmieniła się od sprawdzenia podpisu. Nic nie zainstalowano; pobierz aktualizację ponownie.',
           'The downloaded package changed after its signature check. Nothing was installed; download the update again.')
       : problem == 'readonly'
-      ? tr('Folder MOST jest tylko do odczytu, np. w Program Files. Przenieś MOST do folderu użytkownika i spróbuj ponownie.',
-          'The MOST folder is read-only, for example in Program Files. Move MOST to a user folder and try again.')
-      : tr('Nie udało się uruchomić aktualizacji ($problem). MOST pozostaje otwarty.',
-          'Could not start the update ($problem). MOST stays open.'));
+      ? tr('Folder Flit jest tylko do odczytu, np. w Program Files. Przenieś Flit do folderu użytkownika i spróbuj ponownie.',
+          'The Flit folder is read-only, for example in Program Files. Move Flit to a user folder and try again.')
+      : tr('Nie udało się uruchomić aktualizacji ($problem). Flit pozostaje otwarty.',
+          'Could not start the update ($problem). Flit stays open.'));
   }
 
   String updateText(UpdateController u) {
@@ -596,16 +596,16 @@ extension _Updates on MostHomeState {
       return tr('Aktualizacje będą dostępne w kolejnej wersji.', 'Updates will be available in a later version.');
     }
     return switch (u.phase) {
-      UpdatePhase.idle => tr('Wersje testowe z GitHuba (MOST-Website), podpisane kluczem MOST.',
-        'Test builds from GitHub (MOST-Website), signed with the MOST key.'),
+      UpdatePhase.idle => tr('Wersje testowe z GitHuba (MOST-Website), podpisane kluczem Flit.',
+        'Test builds from GitHub (MOST-Website), signed with the Flit key.'),
       UpdatePhase.checking => tr('Sprawdzanie…', 'Checking…'),
       UpdatePhase.current => tr('Masz najnowszą wersję.', 'You have the latest version.'),
       UpdatePhase.available => u.problem == 'cancelled'
         ? tr('Przerwano pobieranie. Dostępna $label', 'Download stopped. $label is available')
         : tr('Dostępna $label', '$label is available'),
       UpdatePhase.downloading => '${tr('Pobieranie', 'Downloading')} ${sizeLabel(u.received)} / ${sizeLabel(next?.size ?? 0)}',
-      UpdatePhase.ready => tr('Pobrano i sprawdzono podpis $label. MOST zamknie się na chwilę i uruchomi ponownie.',
-          'Downloaded $label and verified its signature. MOST will close briefly and restart.'),
+      UpdatePhase.ready => tr('Pobrano i sprawdzono podpis $label. Flit zamknie się na chwilę i uruchomi ponownie.',
+          'Downloaded $label and verified its signature. Flit will close briefly and restart.'),
       UpdatePhase.failed => switch (u.problem) {
         'checksum' => tr('Pobrany plik jest uszkodzony (niezgodna suma SHA-256). Nic nie zainstalowano.',
           'The download is damaged (SHA-256 mismatch). Nothing was installed.'),
@@ -653,8 +653,8 @@ extension _Updates on MostHomeState {
       const SizedBox(height: 4),
       SwitchListTile(contentPadding: EdgeInsets.zero, value: updateCheck,
         title: Text(tr('Sprawdzaj przy uruchomieniu', 'Check on startup')),
-        subtitle: Text(tr('Łączy się tylko z api.github.com. MOST nie wysyła przy tym danych o urządzeniu ani plikach.',
-          'Contacts only api.github.com. MOST sends no device or file data.')),
+        subtitle: Text(tr('Łączy się tylko z api.github.com. Flit nie wysyła przy tym danych o urządzeniu ani plikach.',
+          'Contacts only api.github.com. Flit sends no device or file data.')),
         onChanged: (v) => preference('updateCheck', v, () => updateCheck = v)),
     ]);
   }));

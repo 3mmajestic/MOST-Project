@@ -35,7 +35,7 @@ extension _Mobile on MostHomeState {
           tween: Tween(begin: .6, end: 1.0), duration: MediaQuery.disableAnimationsOf(context) ?
               Duration.zero : const Duration(milliseconds: 540), curve: Curves.easeOutBack,
           builder: (_, v, child) => Transform.scale(scale: v, child: Transform.rotate(angle:(v-1)*.5, child: child)),
-          child: const _BrandMark(90))));
+          child: const BrandMark(90))));
       }
       final destinations = [
         (Icons.file_download_outlined, tr('Odbierz','Receive')),
@@ -92,10 +92,8 @@ extension _Mobile on MostHomeState {
             automaticallyImplyLeading:false,
             leading: page.isEmpty ? null : BackButton(onPressed:back),
             title: Row(children:[
-              const _BrandMark(31), const SizedBox(width:9),
-              Flexible(child:FittedBox(fit:BoxFit.scaleDown,child:Text.rich(TextSpan(text:'MOST',
-                children:[TextSpan(text:'.',style:TextStyle(color:accent))]),
-                style:const TextStyle(fontWeight:FontWeight.w900,fontSize:23,letterSpacing:-.8)))),
+              const BrandMark(31), const SizedBox(width:9),
+              const BrandWord(20),
             ]),
             actions: [
               if (welcome) TextButton(onPressed: () => change('language',english?'pl':'en',()=>language=english?'pl':'en'),
@@ -154,9 +152,9 @@ extension _Mobile on MostHomeState {
 
   List<Widget> onboarding() => [
     const SizedBox(height:30),
-    const Center(child:_BrandMark(76)),
+    const Center(child:BrandMark(76)),
     const SizedBox(height:25),
-    heading(tr('Witaj w MOST.','Welcome to MOST.'),tr('Różne urządzenia. Jedno połączenie.','Different devices. One connection.')),
+    heading(tr('Witaj we Flit.','Welcome to Flit.'),tr('Różne urządzenia. Jedno połączenie.','Different devices. One connection.')),
     card(Text(tr('Połącz oba urządzenia z zaufaną siecią Wi-Fi. Wykrywanie udostępnia nazwę i adres IP w sieci lokalnej. Porównaj cały kod przed potwierdzeniem.','Use a trusted Wi-Fi network. Discovery shares your name and IP on the local network. Compare the entire code before confirming.'))),
     const SizedBox(height:20),
     for(final enabled in [true,false]) TextButton(onPressed: () {
@@ -234,7 +232,7 @@ extension _Mobile on MostHomeState {
       ]),
       const SizedBox(height:6),
       if(peers.isEmpty) card(Text(socket==null ? tr('Włącz wykrywanie na obu urządzeniach.','Enable discovery on both devices.') :
-        tr('Szukam urządzeń z aplikacją MOST…','Looking for devices running MOST…'),style:TextStyle(color:muted))),
+        tr('Szukam urządzeń z aplikacją Flit…','Looking for devices running Flit…'),style:TextStyle(color:muted))),
       for(final peer in peers.entries) Padding(padding:const EdgeInsets.only(bottom:10),child:Material(
         color:panel,shape:RoundedRectangleBorder(side:BorderSide(color:line),borderRadius:BorderRadius.circular(16)),
         child:InkWell(borderRadius:BorderRadius.circular(16),onTap:connecting?null:(){
@@ -276,7 +274,7 @@ extension _Mobile on MostHomeState {
       child: DecoratedBox(
         decoration: BoxDecoration(color: const Color(0xcc111215), borderRadius: BorderRadius.circular(14)),
         child: Padding(padding: const EdgeInsets.all(12), child: Text(
-          tr('Skieruj aparat na jeden kod QR MOST.', 'Point the camera at one MOST QR code.'),
+          tr('Skieruj aparat na jeden kod QR Flit.', 'Point the camera at one Flit QR code.'),
           textAlign: TextAlign.center, style: const TextStyle(color: Colors.white))),
       ),
     )),
@@ -284,16 +282,16 @@ extension _Mobile on MostHomeState {
 
   List<Widget> pairing() => [
     heading(tr('Połącz urządzenia','Connect devices'), socket == null
-        ? tr('Po zeskanowaniu kodu MOST włączy wykrywanie i połączy się bez porównywania kodu, a urządzenia się zapamiętają.',
-            'Scanning a MOST code starts discovery and connects without comparing the code; the devices remember each other.')
-        : tr('Po zeskanowaniu kodu MOST połączy się bez porównywania kodu, a urządzenia się zapamiętają.',
-            'Scanning a MOST code connects without comparing the code; the devices remember each other.')),
+        ? tr('Po zeskanowaniu kodu Flit włączy wykrywanie i połączy się bez porównywania kodu, a urządzenia się zapamiętają.',
+            'Scanning a Flit code starts discovery and connects without comparing the code; the devices remember each other.')
+        : tr('Po zeskanowaniu kodu Flit połączy się bez porównywania kodu, a urządzenia się zapamiętają.',
+            'Scanning a Flit code connects without comparing the code; the devices remember each other.')),
     if (starting || connecting) ...[
       const LinearProgressIndicator(),
       const SizedBox(height: 12),
       Text('${tr("Łączenie z","Connecting to")} ${ip.text.trim()}…', textAlign: TextAlign.center),
     ] else ...[
-      OutlinedButton.icon(onPressed:pairingBusy ? null : ()=>navigate('scan'),icon:const Icon(Icons.qr_code_scanner),label:Text(tr('Skanuj QR MOST','Scan MOST QR'))),
+      OutlinedButton.icon(onPressed:pairingBusy ? null : ()=>navigate('scan'),icon:const Icon(Icons.qr_code_scanner),label:Text(tr('Skanuj QR Flit','Scan Flit QR'))),
       const SizedBox(height:14),
       TextField(controller:ip,keyboardType:const TextInputType.numberWithOptions(decimal:true),
         decoration:const InputDecoration(labelText:'IPv4',hintText:'192.168.1.24',border:OutlineInputBorder())),
@@ -342,15 +340,15 @@ extension _Mobile on MostHomeState {
     try { address = connection?.remoteAddress.address; } catch (_) { address = null; }
     return [
       heading(tr('Bezpieczeństwo','Security'),
-        tr('Jak MOST chroni Twoje pliki i co działo się w tej sesji.','How MOST protects your files and what happened this session.')),
+        tr('Jak Flit chroni Twoje pliki i co działo się w tej sesji.','How Flit protects your files and what happened this session.')),
       SecurityCenter(
         english: english, light: light, accent: accent,
         protections: [
           ...sharedProtections(english),
           keyProtectionItem(english, identities, trust),
           if (onIphone) SecurityItem(Icons.folder_outlined, tr('Odebrane pliki zostają na iPhonie', 'Received files stay on this iPhone'),
-            tr('Trafiają do folderu MOST w aplikacji Pliki. Ten folder jest wyłączony z kopii iCloud.',
-              'They go to the MOST folder in the Files app. That folder is left out of iCloud backups.'))
+            tr('Trafiają do folderu Flit w aplikacji Pliki. Ten folder jest wyłączony z kopii iCloud.',
+              'They go to the Flit folder in the Files app. That folder is left out of iCloud backups.'))
           else ...[
           SecurityItem(Icons.backup_outlined, tr('Bez kopii w chmurze', 'No cloud backups'),
             tr('Ustawienia, historia i diagnostyka nie trafiają do automatycznej kopii zapasowej Androida.',
@@ -359,8 +357,8 @@ extension _Mobile on MostHomeState {
             tr('SHA-256 pobranego pliku, a Android instaluje go tylko z tym samym kluczem podpisu co obecna aplikacja.',
               'SHA-256 of the download, and Android installs it only with the same signing key as the current app.')),
           SecurityItem(Icons.folder_off_outlined, tr('Prywatne części plików', 'Private partial files'),
-            tr('Niedokończone pliki leżą w prywatnej pamięci MOST, niedostępnej dla innych aplikacji.',
-              'Unfinished files stay in MOST\'s private storage, out of reach of other apps.')),
+            tr('Niedokończone pliki leżą w prywatnej pamięci Flit, niedostępnej dla innych aplikacji.',
+              'Unfinished files stay in Flit\'s private storage, out of reach of other apps.')),
           ],
         ],
         trust: trust,
@@ -374,7 +372,7 @@ extension _Mobile on MostHomeState {
           if (code != null) (tr('Kod', 'Code'), [for (var i = 0; i < code.length; i += 4) code.substring(i, i + 4)].join(' ')),
           if (peerIdentity != null) (tr('Tożsamość', 'Identity'),
             '${peerTrusted ? tr('Zaufane urządzenie', 'Trusted device') : tr('Nowe urządzenie', 'New device')} · ${peerIdentity!.fingerprint}'),
-          (tr('Protokół', 'Protocol'), 'MOST v3 · X25519 + HKDF-SHA256'),
+          (tr('Protokół', 'Protocol'), 'Flit v3 · X25519 + HKDF-SHA256'),
           if (verified) (tr('Szyfrowanie', 'Encryption'), 'AES-256-GCM · $transportLabel'),
         ],
       ),
@@ -382,7 +380,7 @@ extension _Mobile on MostHomeState {
   }
 
   List<Widget> settings() => [
-    heading(tr('Ustawienia','Settings'),tr('Dostosuj MOST do swoich potrzeb.','Make MOST your own.')),
+    heading(tr('Ustawienia','Settings'),tr('Dostosuj Flit do swoich potrzeb.','Make Flit your own.')),
     card(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       TextField(controller:name,maxLength:64,enabled:!savingName,onSubmitted:(_)=>save(),
         decoration:InputDecoration(labelText:tr('Nazwa urządzenia','Device name'),border:const OutlineInputBorder())),
@@ -402,16 +400,16 @@ extension _Mobile on MostHomeState {
           change('backgroundListen',v,()=>backgroundListen=v);
           unawaited(setTransferService(false));
         },
-        hint: tr('Gdy wykrywanie jest włączone, MOST zostaje dostępny po wyjściu z aplikacji i przy zablokowanym ekranie, '
+        hint: tr('Gdy wykrywanie jest włączone, Flit zostaje dostępny po wyjściu z aplikacji i przy zablokowanym ekranie, '
           'z powiadomieniem o połączeniu i o pliku do akceptacji. W głębokim uśpieniu telefon może zniknąć z listy komputera.',
-          'While discovery is on, MOST stays reachable after you leave the app and with the screen locked, '
+          'While discovery is on, Flit stays reachable after you leave the app and with the screen locked, '
           'and notifies you about connections and files to accept. In deep sleep the phone may drop off the computer\'s list.')),
     ])),
     const SizedBox(height:14),
     card(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text(tr('Folder pobierania','Download folder'),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
       const SizedBox(height:4),
-      Text(onIphone ? tr('Aplikacja Pliki → Na moim iPhonie → MOST','Files app → On My iPhone → MOST')
+      Text(onIphone ? tr('Aplikacja Pliki → Na moim iPhonie → Flit','Files app → On My iPhone → Flit')
         : folderLabel.isEmpty?tr('Pytaj przy odbiorze','Ask on receipt'):folderLabel,style:TextStyle(color:muted)),
       const SizedBox(height:6),
       if (!onIphone) TextButton(onPressed:picking?null:()=>folderAction('chooseFolder'),child:Text(tr('Wybierz folder','Choose folder'))),
@@ -431,9 +429,9 @@ extension _Mobile on MostHomeState {
   Widget resumeCard() => card(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Text(tr('Przerwane transfery','Interrupted transfers'),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
     const SizedBox(height:4),
-    Text(tr('Gdy połączenie zerwie się w trakcie odbioru, MOST zachowa odebraną część w swoim prywatnym folderze. '
+    Text(tr('Gdy połączenie zerwie się w trakcie odbioru, Flit zachowa odebraną część w swoim prywatnym folderze. '
         'Wyślij ten sam plik ponownie, a transfer ruszy od miejsca przerwania. Cały plik jest nadal sprawdzany przez SHA-256.',
-        'If the connection drops while receiving, MOST keeps the received part in its private folder. '
+        'If the connection drops while receiving, Flit keeps the received part in its private folder. '
         'Send the same file again and the transfer continues where it stopped. The whole file is still checked with SHA-256.'),
       style:TextStyle(color:muted,fontSize:13,height:1.35)),
     choice(tr('Zachowuj odebraną część','Keep the received part'),partials.hours,
@@ -525,8 +523,8 @@ extension _Mobile on MostHomeState {
           OutlinedButton(onPressed: () { pulse(); update(transferDiag.clear); }, child: Text(tr('Wyczyść','Clear'))),
         ]),
       ],
-      hint(tr('Dane są tylko w pamięci tego urządzenia i znikają po zamknięciu MOST. Raport nie zawiera nazw plików, ścieżek, adresów IP, kodów ani kluczy.',
-        'Data stays in this device\'s memory and disappears when MOST closes. The report has no file names, paths, IP addresses, codes or keys.'), top: 14),
+      hint(tr('Dane są tylko w pamięci tego urządzenia i znikają po zamknięciu Flit. Raport nie zawiera nazw plików, ścieżek, adresów IP, kodów ani kluczy.',
+        'Data stays in this device\'s memory and disappears when Flit closes. The report has no file names, paths, IP addresses, codes or keys.'), top: 14),
     ];
   }
 
@@ -560,8 +558,8 @@ extension _Mobile on MostHomeState {
 
   List<Widget> about() => [
     const SizedBox(height:22),
-    const Center(child:_BrandMark(74)),const SizedBox(height:16),
-    const Text('MOST · $appVersion', textAlign: TextAlign.center,
+    const Center(child:BrandMark(74)),const SizedBox(height:16),
+    const Text('Flit · $appVersion', textAlign: TextAlign.center,
       style: TextStyle(fontSize:24,fontWeight:FontWeight.w800)),
     const SizedBox(height:4),
     Text('3mmajestic · $mobileSystem', textAlign: TextAlign.center, style: TextStyle(color: muted)),

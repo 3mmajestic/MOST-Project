@@ -1,10 +1,10 @@
-# MOST Android
+# Flit Android
 
 **Różne urządzenia. Jedno połączenie.**
 
-MOST Android to wersja MOST na Androida: bezpośrednie, szyfrowane przesyłanie plików z Windows w sieci lokalnej, bez kont i chmury.
+Flit Android to wersja Flit na Androida: bezpośrednie, szyfrowane przesyłanie plików z Windows w sieci lokalnej, bez kont i chmury.
 
-> **Wersja rozwojowa.** MOST jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Każda nowa wersja zaczyna od ostrzeżenia o ryzyku. Nie przesyłaj poufnych danych ani jedynych kopii plików.
+> **Wersja rozwojowa.** Flit jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Każda nowa wersja zaczyna od ostrzeżenia o ryzyku. Nie przesyłaj poufnych danych ani jedynych kopii plików.
 
 **Aktualna wersja: 0.3.31-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Historia wersji przed 0.3.19](CHANGELOG.md) · [English](README.md)
 
@@ -16,7 +16,7 @@ MOST Android to wersja MOST na Androida: bezpośrednie, szyfrowane przesyłanie 
 - Wzajemna weryfikacja: uzgadnianie kluczy X25519 (wersja 3, z zobowiązaniem klucza i podpisaną tożsamością urządzenia), HKDF-SHA256, AES-256-GCM i 16-znakowy kod porównywany na obu ekranach.
 - Transfer strumieniowy w szyfrowanych blokach 64 KiB, kolejki plików i foldery jako ZIP; przed zapisem sprawdzana jest suma SHA-256 całego pliku.
 - Wznawianie: przerwany transfer rusza od miejsca przerwania, także po zamknięciu lub awarii aplikacji. Części są trzymane 1 lub 24 godziny (domyślnie) albo wcale.
-- Kontrola wolnego miejsca przed odbiorem, jasne komunikaty i powiadomienia w stylu MOST.
+- Kontrola wolnego miejsca przed odbiorem, jasne komunikaty i powiadomienia w stylu Flit.
 - Typ pliku pokazany ikoną, rodzajem i rozszerzeniem w kolejce, prośbach i historii.
 - Połączenie w tle (usługa pierwszoplanowa) i ogólne powiadomienia na ekranie blokady.
 - Ustawienia → Bezpieczeństwo: aktywne zabezpieczenia, test kryptografii i dziennik bezpieczeństwa tylko w pamięci.
@@ -27,9 +27,9 @@ Historia zmian każdej wersji jest w aplikacji: **Ustawienia → O aplikacji →
 
 ## Budowanie i testowanie
 
-GitHub Actions uruchamia analizę i testy Flutter, buduje APK w trybie release podpisany stałym kluczem MOST z sekretów repozytorium i publikuje go jako wersję testową w [MOST-Website](https://github.com/3mmajestic/MOST-Website/releases). Bez tych sekretów APK jest podpisany kluczem debug i służy tylko do testów lokalnych.
+GitHub Actions uruchamia analizę i testy Flutter, buduje APK w trybie release podpisany stałym kluczem Flit z sekretów repozytorium i publikuje go jako wersję testową w [MOST-Website](https://github.com/3mmajestic/MOST-Website/releases). Bez tych sekretów APK jest podpisany kluczem debug i służy tylko do testów lokalnych.
 
-Uruchom workflow w **Actions → MOST Android · CI and release build → Run workflow** i pobierz artefakt `MOST-Android-build`.
+Uruchom workflow w **Actions → Flit Android · CI and release build → Run workflow** i pobierz artefakt `MOST-Android-build`.
 
 Pracuj w folderze `android` repozytorium MOST-Project (kod wspólny z Windows jest w `../shared`). Lokalnie potrzebujesz Flutter 3.32.8, Android SDK i Java 17.
 

@@ -1,11 +1,11 @@
-# MOST for iPhone (prototype)
+# Flit for iPhone (prototype)
 
 The iPhone app is the mobile app shared with Android: the screens in `../android/app/lib`, the protocol and security code in `../shared/lib`, and a small native side here.
 
 | File | What it does |
 | --- | --- |
 | `app/AppDelegate.swift` | Keychain vault for the identity key, SHA-256 with CryptoKit, free space, direct UDP packets, screen kept on during a session |
-| `../android/app/lib/ios_support.dart` | Discovery without broadcasts, the MOST folder in Files, photos |
+| `../android/app/lib/ios_support.dart` | Discovery without broadcasts, the Flit folder in Files, photos |
 | `app/pubspec.yaml` | The Android packages, with mobile_scanner 7 (Apple Vision) |
 | `app/integration_test/ios_test.dart` | Tests that run in the iPhone simulator on CI |
 
@@ -13,6 +13,6 @@ The iPhone app is the mobile app shared with Android: the screens in `../android
 
 ## Limits of iOS
 
-- Broadcasts need a permission from Apple, so MOST asks each address of the network directly. The other device needs Windows 0.1.29 / Android 0.3.31 or newer to answer. QR pairing works with older versions too.
-- iOS stops apps soon after they leave the screen. Keep MOST open during a transfer.
+- Broadcasts need a permission from Apple, so Flit asks each address of the network directly. The other device needs Windows 0.1.29 / Android 0.3.31 or newer to answer. QR pairing works with older versions too.
+- iOS stops apps soon after they leave the screen. Keep Flit open during a transfer.
 - Installing outside the App Store needs an Apple ID to sign the app: with a free one it works for 7 days at a time.

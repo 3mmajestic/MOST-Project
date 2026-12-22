@@ -1,10 +1,10 @@
-# MOST Android
+# Flit Android
 
 **Different devices. One connection.**
 
-MOST Android is the Android edition of MOST: direct, encrypted file sharing with Windows over a local network, without accounts or cloud storage.
+Flit Android is the Android edition of Flit: direct, encrypted file sharing with Windows over a local network, without accounts or cloud storage.
 
-> **Development build.** MOST is still being tested and has not had an independent security audit. Every new version starts with a risk warning. Do not send confidential data or the only copy of a file.
+> **Development build.** Flit is still being tested and has not had an independent security audit. Every new version starts with a risk warning. Do not send confidential data or the only copy of a file.
 
 **Current version: 0.3.31-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Version history before 0.3.19](CHANGELOG.md) · [Polski](README.pl.md)
 
@@ -29,9 +29,9 @@ The version history of each build is in the app under **Settings → About → C
 
 ## Build and test
 
-GitHub Actions runs Flutter analysis and tests, then builds a release-mode APK signed with the stable MOST key from the repository secrets and publishes it as a pre-release in [MOST-Website](https://github.com/3mmajestic/MOST-Website/releases). Without those secrets the APK is signed with a debug key and is only for local testing.
+GitHub Actions runs Flutter analysis and tests, then builds a release-mode APK signed with the stable Flit key from the repository secrets and publishes it as a pre-release in [MOST-Website](https://github.com/3mmajestic/MOST-Website/releases). Without those secrets the APK is signed with a debug key and is only for local testing.
 
-Run the workflow from **Actions → MOST Android · CI and release build → Run workflow** and download the `MOST-Android-build` artifact.
+Run the workflow from **Actions → Flit Android · CI and release build → Run workflow** and download the `MOST-Android-build` artifact.
 
 Work in the `android` folder of MOST-Project (the code shared with Windows is in `../shared`). Local prerequisites: Flutter 3.32.8, Android SDK and Java 17.
 

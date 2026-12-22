@@ -63,7 +63,7 @@ void main() {
     d.transferred(22600);
     d.finish();
     final report = diagnosticReport(d.records, 'Android', pl);
-    expect(report, contains('MOST · Android $appVersion'));
+    expect(report, contains('Flit · Android $appVersion'));
     expect(report, contains('Odebrano'));
     expect(report, contains('Binarny · bloki 64 KiB'));
     expect(report, contains('Przesyłanie (bez pauz): 22.6 s'));

@@ -453,8 +453,8 @@ class _SecurityCenterState extends State<SecurityCenter> {
         // Self-test
         panel([
           title(t('Test bezpieczeństwa', 'Security self-test'),
-            t('Uruchamia na tym urządzeniu tę samą kryptografię, której MOST używa przy połączeniu. Nic nie wysyła do sieci.',
-              'Runs on this device the same cryptography MOST uses for a connection. Sends nothing over the network.')),
+            t('Uruchamia na tym urządzeniu tę samą kryptografię, której Flit używa przy połączeniu. Nic nie wysyła do sieci.',
+              'Runs on this device the same cryptography Flit uses for a connection. Sends nothing over the network.')),
           for (final r in results ?? const <SelfTestResult>[]) Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Row(children: [
@@ -488,11 +488,11 @@ class _SecurityCenterState extends State<SecurityCenter> {
         // Log
         panel([
           title(t('Dziennik bezpieczeństwa', 'Security log'),
-            t('Zdarzenia z tej sesji. Tylko w pamięci, bez nazw plików; znika po zamknięciu MOST.',
-              'Events of this session. Memory only, without file names; gone when MOST closes.')),
+            t('Zdarzenia z tej sesji. Tylko w pamięci, bez nazw plików; znika po zamknięciu Flit.',
+              'Events of this session. Memory only, without file names; gone when Flit closes.')),
           if (securityLog.events.isEmpty)
-            Text(t('Brak zdarzeń. Pojawią się tu połączenia, weryfikacje, sprawdzone pliki i wszystko, co MOST zablokuje.',
-                'No events yet. Connections, verifications, checked files and anything MOST blocks will appear here.'),
+            Text(t('Brak zdarzeń. Pojawią się tu połączenia, weryfikacje, sprawdzone pliki i wszystko, co Flit zablokuje.',
+                'No events yet. Connections, verifications, checked files and anything Flit blocks will appear here.'),
               style: TextStyle(color: muted))
           else ...[
             for (final e in securityLog.events.take(40)) Padding(
@@ -529,10 +529,10 @@ class _SecurityCenterState extends State<SecurityCenter> {
               'Always compare all 16 characters of the code on both screens. If anything differs, reject the connection.'),
             ('Przyjmuj tylko pliki, których się spodziewasz, od osób, którym ufasz.',
               'Accept only files you expect, from people you trust.'),
-            ('Używaj MOST w zaufanej sieci domowej lub firmowej; w publicznym Wi-Fi wyłącz wykrywanie.',
-              'Use MOST on a trusted home or work network; turn discovery off on public Wi-Fi.'),
-            ('Aktualizuj MOST na obu urządzeniach: nowe wersje poprawiają bezpieczeństwo.',
-              'Keep MOST updated on both devices: new versions improve security.'),
+            ('Używaj Flit w zaufanej sieci domowej lub firmowej; w publicznym Wi-Fi wyłącz wykrywanie.',
+              'Use Flit on a trusted home or work network; turn discovery off on public Wi-Fi.'),
+            ('Aktualizuj Flit na obu urządzeniach: nowe wersje poprawiają bezpieczeństwo.',
+              'Keep Flit updated on both devices: new versions improve security.'),
           ]) Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -595,7 +595,7 @@ SecurityItem keyProtectionItem(bool english, IdentityStore identities, TrustStor
   return SecurityItem(Icons.key_outlined, t('Klucz tożsamości', 'Identity key'),
     (identities.temporary
         ? t('Sejf systemu jest chwilowo niedostępny: do ponownego uruchomienia działa klucz tymczasowy.',
-            'The system vault is unavailable for now: a temporary key is used until MOST is restarted.')
+            'The system vault is unavailable for now: a temporary key is used until Flit is restarted.')
         : vault == null
         ? t('Klucz jest w prywatnych ustawieniach aplikacji (sejf systemowy niedostępny).',
             'The key is in the app\'s private preferences (the system vault is unavailable).')

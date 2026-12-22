@@ -133,7 +133,7 @@ extension _Transfers on MostHomeState {
     if (peers.isEmpty)
       _Interface(this).card(Text(socket == null
           ? tr('Włącz wykrywanie na obu urządzeniach w tej samej sieci.', 'Enable discovery on both devices on the same network.')
-          : tr('Szukam urządzeń z uruchomionym MOST-em…', 'Looking for devices running MOST…'),
+          : tr('Szukam urządzeń z uruchomionym Flitem…', 'Looking for devices running Flit…'),
           textAlign: TextAlign.center, style: TextStyle(color: muted)))
     else
       LayoutBuilder(builder: (_, limits) {
@@ -242,7 +242,7 @@ extension _Transfers on MostHomeState {
         Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Column(children: [
           SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: accent)),
           const SizedBox(height: 12),
-          Text(tr('Szukam urządzeń z uruchomionym MOST-em…', 'Looking for devices running MOST…'),
+          Text(tr('Szukam urządzeń z uruchomionym Flitem…', 'Looking for devices running Flit…'),
             textAlign: TextAlign.center, style: TextStyle(color: muted)),
         ]))
       else Container(
@@ -508,7 +508,7 @@ extension _Transfers on MostHomeState {
         ],
         if (done && !canContinue) Padding(
           padding: const EdgeInsets.only(top: 10),
-          child: Text(tr('Druga wersja MOST obsługuje jeden plik na sesję. Połącz się ponownie, aby kontynuować.',
+          child: Text(tr('Druga wersja Flit obsługuje jeden plik na sesję. Połącz się ponownie, aby kontynuować.',
               'The other version supports one file per session. Reconnect to continue.'), style: TextStyle(color: accent))),
         if (ready && files.length > 1)
           Text(tr('Odrzucenie pliku zatrzyma kolejkę.', 'Declining a file stops the queue.'), style: TextStyle(color: muted)),

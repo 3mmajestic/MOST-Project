@@ -77,10 +77,10 @@ class MostTransferService : Service() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Transfer plików MOST",
+            "Transfer plików Flit",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Widoczne, gdy MOST czeka na połączenia, jest połączony lub przesyła plik."
+            description = "Widoczne, gdy Flit czeka na połączenia, jest połączony lub przesyła plik."
             setShowBadge(false)
         }
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -105,7 +105,7 @@ class MostTransferService : Service() {
         if (busy && progress) builder.setProgress(100, percent, false)
         return builder
             .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("MOST")
+            .setContentTitle("Flit")
             .setContentText(when {
                 busy && english -> "Local network file transfer"
                 busy -> "Przesyłanie pliku w sieci lokalnej"

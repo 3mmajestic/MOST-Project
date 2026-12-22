@@ -6,7 +6,7 @@ Future<bool> _prepareWindow() async {
     await windowManager.ensureInitialized();
     await windowManager.waitUntilReadyToShow(const WindowOptions(
       minimumSize: Size(440, 420),
-      title: 'MOST',
+      title: 'Flit',
     ));
     await windowManager.setTitleBarStyle(TitleBarStyle.hidden, windowButtonVisibility: false);
     return true;
@@ -160,8 +160,8 @@ extension _DesktopActions on MostHomeState {
     update(() { toTray = false; notices = false; });
     unawaited(persist('toTray', false));
     unawaited(persist('notices', false));
-    final message = tr('Zasobnik Windows jest niedostępny. MOST pozostanie w oknie.',
-        'Windows tray unavailable. MOST will stay in a window.');
+    final message = tr('Zasobnik Windows jest niedostępny. Flit pozostanie w oknie.',
+        'Windows tray unavailable. Flit will stay in a window.');
     if (messenger.currentState == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) error(message); });
     } else {

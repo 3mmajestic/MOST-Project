@@ -1,40 +1,5 @@
 part of 'main.dart';
 
-class _BrandMark extends StatelessWidget {
-  const _BrandMark(this.size);
-  final double size;
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-    size: Size.square(size), painter: const _LogoPainter(),
-  );
-}
-
-class _LogoPainter extends CustomPainter {
-  const _LogoPainter();
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 64);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(0, 0, 64, 64), const Radius.circular(15)),
-      Paint()..color = const Color(0xffff793d),
-    );
-    final arrows = Path()
-      ..moveTo(13, 23)..lineTo(50, 23)..lineTo(40, 13)
-      ..moveTo(50, 23)..lineTo(40, 33)
-      ..moveTo(51, 41)..lineTo(14, 41)..lineTo(24, 31)
-      ..moveTo(14, 41)..lineTo(24, 51);
-    canvas.drawPath(arrows, Paint()
-      ..color = const Color(0xff16110e)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 5
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round);
-  }
-  @override
-  bool shouldRepaint(_LogoPainter oldDelegate) => false;
-}
-
 class _Flow extends StatefulWidget {
   const _Flow({required this.enabled, required this.animate, required this.child});
   final bool enabled, animate;
