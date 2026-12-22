@@ -22,17 +22,18 @@ Future<void> _fonts() async {
     final loader = FontLoader(family);
     final files = dir.listSync().whereType<File>().where((f) => pick(f.uri.pathSegments.last)).toList();
     debugPrint('snapshot fonts: $family ${files.map((f) => f.uri.pathSegments.last).join(' ')}');
-    if (files.isEmpty) throw StateError('No font for $family in ${dir.path}');
+    if (files.isEmpty) throw StateError('No font for $family in ${dir.path}: ${dir.listSync().map((f) => f.uri.pathSegments.last).join(' ')}');
     for (final f in files) {
       loader.addFont(Future.value(ByteData.sublistView(Uint8List.fromList(await f.readAsBytes()))));
     }
     await loader.load();
   }
-  bool roboto(String n) => n.startsWith('Roboto-') && n.endsWith('.ttf');
+  // The names' case differs between Flutter's archives.
+  bool roboto(String n) => n.toLowerCase().startsWith('roboto-') && n.toLowerCase().endsWith('.ttf');
   await load('Roboto', roboto);
   await load('Segoe UI', roboto);
-  await load('monospace', (n) => n == 'Roboto-Medium.ttf');
-  await load('MaterialIcons', (n) => n.startsWith('MaterialIcons-Regular'));
+  await load('monospace', (n) => n.toLowerCase() == 'roboto-medium.ttf');
+  await load('MaterialIcons', (n) => n.toLowerCase().startsWith('materialicons-regular'));
 }
 
 void withPeers(MostHomeState s) {

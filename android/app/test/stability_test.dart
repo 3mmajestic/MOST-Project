@@ -45,7 +45,7 @@ Future<void> _expectPattern(File file, int size, int seed) async {
 
 // Anything MOST leaves behind while receiving: partial files, and the
 // per-transfer folders (MOST-xxxx) that never received a finished file.
-Future<List<String>> _leftovers(Directory target) async {
+Future<List<String>> _leftovers(Directory target) => _whileCleaning(() async {
   final found = <String>[];
   await for (final entry in target.list(recursive: true)) {
     if (entry.path.endsWith('.most-part')) found.add(entry.path);
@@ -55,12 +55,25 @@ Future<List<String>> _leftovers(Directory target) async {
     }
   }
   return found;
-}
+});
 
-Future<List<File>> _received(Directory target) async => [
+Future<List<File>> _received(Directory target) => _whileCleaning(() async => [
   await for (final entry in target.list(recursive: true))
     if (entry is File && !entry.path.endsWith('.most-part')) entry,
-];
+]);
+
+// The app deletes parts in the background, so a folder can disappear while
+// it is being listed here: then the list is read again.
+Future<T> _whileCleaning<T>(Future<T> Function() list) async {
+  for (var attempt = 0; ; attempt++) {
+    try {
+      return await list();
+    } on FileSystemException {
+      if (attempt == 20) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+  }
+}
 
 class _Pair {
   _Pair(this.left, this.right);

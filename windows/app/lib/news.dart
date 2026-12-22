@@ -21,6 +21,8 @@ const changelog = <ChangeEntry>[
       'A trusted device unused for 90 days is forgotten, and the next connection compares the code again.'),
     ('Limit nieudanych prób: po 5 nieudanych próbach połączenia w ciągu 10 minut (zły klucz, fałszywe potwierdzenie, niezgodny kod QR) adres jest blokowany na 10 minut i trafia do dziennika bezpieczeństwa.',
       'Failed attempt limit: after 5 failed connection attempts within 10 minutes (a wrong key, a forged confirmation, a QR code that does not match) the address is blocked for 10 minutes and logged.'),
+    ('Poprawki: chwilowy błąd sejfu systemu nie zastępuje już klucza tożsamości nowym, kod QR na ekranie zawsze jest aktualny, a zaufane urządzenie łączy się bez powiadomienia o porównaniu kodu.',
+      'Fixes: a passing failure of the system vault no longer replaces the identity key, the QR code on screen is always current, and a trusted device connects without a notice to compare the code.'),
     ('Cały przebieg połączenia (klucze, tożsamość, QR, potwierdzenie, ramki) jest teraz jednym wspólnym kodem z Androidem; kod Windows i Androida jest w jednym repozytorium.',
       'The whole connection flow (keys, identity, QR, approval, frames) is now one piece of code shared with Android; the Windows and Android code is in one repository.'),
   ]),
@@ -177,11 +179,10 @@ const changelog = <ChangeEntry>[
 ];
 
 const _now = <NewsLine>[
-  ('Wznawianie przerwanych transferów', 'Resuming interrupted transfers'),
-  ('Niezawodność: wolne miejsce, zmiana sieci, anulowanie', 'Reliability: free space, network changes, cancelling'),
+  ('Bezpieczeństwo: zaufane urządzenia, parowanie przez QR, klucz w sejfie systemu', 'Security: trusted devices, QR pairing, the key in the system vault'),
+  ('Testy na prawdziwych urządzeniach i poprawki', 'Tests on real devices and fixes'),
 ];
 const _next = <NewsLine>[
-  ('Testy na prawdziwych urządzeniach i poprawki', 'Tests on real devices and fixes'),
   ('Instalator dla Windows', 'An installer for Windows'),
 ];
 
