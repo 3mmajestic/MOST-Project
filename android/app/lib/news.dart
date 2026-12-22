@@ -27,6 +27,12 @@ const changelog = <ChangeEntry>[
       'Fixes: a passing failure of the system vault no longer replaces the identity key, the QR code on screen is always current, and a trusted device connects without a notice to compare the code.'),
     ('Cały przebieg połączenia (klucze, tożsamość, QR, potwierdzenie, ramki) jest teraz jednym wspólnym kodem z Windows; kod Windows i Androida jest w jednym repozytorium.',
       'The whole connection flow (keys, identity, QR, approval, frames) is now one piece of code shared with Windows; the Windows and Android code is in one repository.'),
+    ('„Wyślij ponownie” w historii: plik wysłany od uruchomienia aplikacji wraca do kolejki jednym kliknięciem. Historia nadal nie zapisuje ścieżek ani kopii plików.',
+      '“Send again” in the history: a file sent since the app was started goes back to the queue with one click. The history still stores no paths and no copies of files.'),
+    ('Wysyłanie i odbieranie plików to teraz ten sam kod co na Windows. Plik zapisany tuż przed zerwaniem połączenia trafia do historii.',
+      'Sending and receiving files is now the same code as on Windows. A file saved just before the connection dropped appears in the history.'),
+    ('Nowe testy z wrogim urządzeniem: błędne nazwy, rozmiary, dane i ramki zawsze kończą połączenie i nie zostawiają żadnego pliku.',
+      'New tests with a hostile device: wrong names, sizes, data and frames always end the connection and leave no file behind.'),
   ]),
   ChangeEntry('0.3.30-dev', '18.12.2026', [
     ('Parowanie przez QR bez kodu: zeskanuj telefonem kod QR z komputera (albo odwrotnie) i gotowe. Kod niesie klucz urządzenia i jednorazowy token ważny 10 minut; jeśli po drugiej stronie odezwie się inny klucz, połączenie jest przerywane. Urządzenia od razu się zapamiętują.',

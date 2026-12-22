@@ -589,7 +589,7 @@ extension TransferFlow on MostHomeState {
   Future<void> _confirmed(Map<String, dynamic> message, Socket client) async {
     final item = batch[batchSent];
     transferDiag.finish();
-    recordTransfer(item.name, transferTotal, false);
+    recordSent(item, transferTotal);
     update(() {
       transferTimer?.cancel();
       transferClock.stop();

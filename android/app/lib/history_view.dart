@@ -9,12 +9,16 @@ class _HistoryView extends StatefulWidget {
     required this.entries,
     required this.onEnabled,
     required this.onRemove,
+    required this.canSend,
+    required this.onSend,
   });
 
   final bool enabled, english;
   final List<TransferEntry> entries;
   final ValueChanged<bool> onEnabled;
   final ValueChanged<TransferEntry?> onRemove;
+  final bool Function(TransferEntry) canSend;
+  final ValueChanged<TransferEntry> onSend;
 
   @override
   State<_HistoryView> createState() => _HistoryViewState();
@@ -212,6 +216,11 @@ class _HistoryViewState extends State<_HistoryView> {
             Text('$status · ${fileTypeLabel(entry.filename, widget.english)} · ${sizeLabel(entry.bytes)}\n$time',
               style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13)),
           ])),
+          if (widget.canSend(entry)) IconButton(
+            tooltip: tr('Wyślij ponownie', 'Send again'),
+            icon: Icon(Icons.replay_rounded, size: 21, color: colors.primary),
+            onPressed: () => widget.onSend(entry),
+          ),
           IconButton(
             tooltip: tr('Usuń wpis', 'Remove entry'),
             icon: const Icon(Icons.delete_outline, size: 21),

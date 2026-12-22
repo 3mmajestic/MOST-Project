@@ -59,6 +59,18 @@ void main() {
     await tester.tapAt(const Offset(12, 300));
     await tester.pumpAndSettle();
     expect(state.quick, isFalse);
+    // The veil covers the sidebar up to the top, with the logo in it, but
+    // never the title bar.
+    await tester.tap(find.text('Szybki zrzut'));
+    await tester.pumpAndSettle();
+    final theme = state.appearance;
+    await tester.tap(find.byTooltip('Zmień motyw'));
+    await tester.pumpAndSettle();
+    expect(state.appearance, isNot(theme));
+    expect(state.quick, isTrue);
+    await tester.tapAt(const Offset(40, 20));
+    await tester.pumpAndSettle();
+    expect(state.quick, isFalse);
   });
 
   testWidgets('Advanced settings hold diagnostics and the compatibility mode', (tester) async {

@@ -45,6 +45,7 @@ part 'trust.dart';
 part 'text_share.dart';
 part 'secure_session.dart';
 part 'session_flow.dart';
+part 'send_again.dart';
 part 'transfer_flow.dart';
 part 'vault.dart';
 part 'folders.dart';
@@ -232,6 +233,8 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   String savedName = Platform.localHostname;
   String? outgoingName, hoverPeer;
   final recent = <TransferEntry>[];
+  // Where files sent since the start are, for "Send again" (send_again.dart).
+  final sentFiles = <TransferEntry, PlatformFile>{};
   final searchHistory = TextEditingController();
   final searchFocus = FocusNode();
   bool? historyDirection;
@@ -389,6 +392,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   void clearHistory() {
     update(() {
       recent.clear();
+      sentFiles.clear();
       searchHistory.clear();
       historyDirection = null;
     });
@@ -700,6 +704,10 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   void showTransfer({bool incoming = false}) {
     top();
     if (incoming && !quick) tab = 0;
+  }
+  void showQueue() {
+    top();
+    tab = 1;
   }
   // The transfer panel shows the reason; only a full disk also needs a toast.
   void stopOutgoing(String reason) {

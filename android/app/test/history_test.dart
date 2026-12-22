@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
@@ -78,6 +81,33 @@ void main() {
     final restored = tester.state<MostHomeState>(find.byType(MostHome));
     expect(restored.recent.single.encode(), item.encode());
     expect(restored.history, isTrue);
+  });
+
+  testWidgets('Send again only for a file sent since the start, and only while it exists', (tester) async {
+    final state = await openHistory(tester, [entry('stary.pdf', false)]);
+    expect(find.byTooltip('Wyślij ponownie'), findsNothing);
+    late Directory folder;
+    late File file;
+    await tester.runAsync(() async {
+      folder = await Directory.systemTemp.createTemp('most-again-');
+      file = await File('${folder.path}/nowy.pdf').writeAsBytes([1, 2, 3]);
+    });
+    addTearDown(() => folder.deleteSync(recursive: true));
+    state.update(() => state.recordSent(PlatformFile(name: 'nowy.pdf', path: file.path, size: 3), 3));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Wyślij ponownie'), findsOneWidget);
+    expect((await SharedPreferences.getInstance()).getStringList('recent')!.join(), isNot(contains('most-again-')));
+    final sent = state.recent.first;
+    await tester.runAsync(() => state.sendAgain(sent));
+    await tester.pumpAndSettle();
+    expect(state.files.single.path, file.path);
+    expect((state.tab, state.page), (1, ''));
+    state.update(state.files.clear);
+    file.deleteSync();
+    await tester.runAsync(() => state.sendAgain(sent));
+    await tester.pumpAndSettle();
+    expect(state.files, isEmpty);
+    expect(state.canSendAgain(sent), isFalse);
   });
 
   testWidgets('Clear includes filtered entries and requires confirmation again after arrival', (tester) async {

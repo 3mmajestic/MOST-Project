@@ -131,6 +131,32 @@ void main() {
     expect(p.a.files,isEmpty);
   });
 
+  _queueTest('Send again queues the file from its place, without storing where it is', (p) async {
+    final item = await p.file('raport.pdf', [1, 2, 3]);
+    p.a.addFiles([item]);
+    await p.a.offerFile();
+    await p.until(() => p.b.transferPhase == 'incoming');
+    await p.b.answerOffer(true);
+    await p.done();
+    final entry = p.a.recent.single;
+    expect(p.a.files, isEmpty);
+    expect(p.a.canSendAgain(entry), isTrue);
+    expect(p.b.canSendAgain(p.b.recent.single), isFalse);
+    expect(entry.encode(), isNot(contains('source-')));
+    // Changed since: it is queued as it is now.
+    await File(item.path!).writeAsBytes([1, 2, 3, 4]);
+    p.a.tab = 2;
+    await p.a.sendAgain(entry);
+    expect(p.a.files.single.size, 4);
+    expect(p.a.tab, 1);
+    p.a.update(p.a.files.clear);
+    // Gone: the button goes too, and nothing is queued.
+    await File(item.path!).delete();
+    await p.a.sendAgain(entry);
+    expect(p.a.files, isEmpty);
+    expect(p.a.canSendAgain(entry), isFalse);
+  });
+
   _queueTest('One decision accepts a matching queue in the chosen folder only', (p) async {
     final folder = p.b.downloadDir;
     final other = await p.root.createTemp('other-');

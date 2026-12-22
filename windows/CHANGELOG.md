@@ -11,6 +11,10 @@
 - Kod QR na ekranie zmienia się po 8 minutach, token działa 10; po użyciu tokenu odświeżanie liczy się od nowego. Powiadomienie „porównaj kod” tylko wtedy, gdy naprawdę jest co porównać (0,75 s po pokazaniu kodu).
 - Tekst: kolejka do 20 nieprzeczytanych tekstów (`textQueue`), szkic edytora w pamięci (`textDraft`), jedno powiadomienie na 3 s; okna tekstu wspólne dla obu platform (`sharedTextWindow`).
 - Testy wznawiania przecinają połączenie przez przekaźnik po dokładnej liczbie bajtów zamiast odpytywać licznik (plik 16 MiB mógł dojść w całości przed zerwaniem).
+- `transfer_flow.dart` (wspólny): cały przebieg transferu jako rozszerzenie `TransferFlow` na `MostHomeState`; różnice platform (zapis, powiadomienia, usługa Androida) w bloku „Platform side of transfers” każdego `main.dart`. Niepotwierdzony plik jest liczony (SHA-256) od nowa; plik zapisany mimo zerwanego połączenia trafia do historii.
+- `send_again.dart` (wspólny): „Wyślij ponownie” w historii. Położenie wysłanego pliku tylko w pamięci (`sentFiles`), do zamknięcia aplikacji.
+- `Veil.titleBar`: przyciemnienie obejmuje cały pasek boczny, a pasek tytułu zostaje dostępny.
+- Testy z wrogim urządzeniem (`attacker.dart`, `hostile_test.dart`, `hostile_app_test.dart`): prawdziwy protokół, 23 błędne wiadomości i 13 rodzajów błędnych danych po zgodzie; zawsze rozłączenie i zero plików.
 
 ## 0.1.28-dev · v43 · 18.12.2026
 

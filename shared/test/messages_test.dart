@@ -12,7 +12,7 @@ final _contexts = [
   RegExp(r"status: '([^'$]+)'"),
   RegExp(r"(?:transfer|connection|discovery)Status = '([^'$]+)'"),
   RegExp(r"[^\w.]error\('([^'$]+)'\)"),
-  RegExp(r"_stopOutgoing\('([^'$]+)'\)"),
+  RegExp(r"stopOutgoing\('([^'$]+)'\)"),
   RegExp(r"fail\('([^'$]+)'\)"),
   // Values of the switches that turn errors into statuses.
   RegExp(r"=> '([^'$]*[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ][^'$]*)'"),

@@ -554,6 +554,8 @@ extension _Mobile on MostHomeState {
       }
       trimHistory();
     }),
+    canSend: canSendAgain,
+    onSend: (entry) => unawaited(sendAgain(entry)),
   );
 
   List<Widget> about() => [

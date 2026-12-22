@@ -44,6 +44,7 @@ part 'trust.dart';
 part 'text_share.dart';
 part 'secure_session.dart';
 part 'session_flow.dart';
+part 'send_again.dart';
 part 'transfer_flow.dart';
 part 'vault.dart';
 part 'android_save.dart';
@@ -264,6 +265,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   final ip = TextEditingController();
   int retention = 30, capacity = 100;
   final recent = <TransferEntry>[];
+  // Where files sent since the start are, for "Send again" (send_again.dart).
+  final sentFiles = <TransferEntry, PlatformFile>{};
   Timer? purgeTimer;
   final androidPeers = <String,PhoneProfile>{};
   String hardwareModel = '';
@@ -549,6 +552,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     }
   }
   void showTransfer({bool incoming = false}) {}
+  void showQueue() {
+    tab = 1;
+    page = '';
+  }
   // Release the snapshot and tell the user why the queue stopped, even when
   // the list is scrolled.
   void stopOutgoing(String reason) {

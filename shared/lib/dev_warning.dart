@@ -8,10 +8,12 @@ const riskRedLight = Color(0xffc4313a);
 
 class RiskNotice extends StatefulWidget {
   const RiskNotice({super.key, required this.english, required this.light, required this.version,
-    required this.onAccept, required this.onQuit});
+    required this.onAccept, required this.onQuit, this.titleBar = Offset.zero});
   final bool english, light;
   final String version;
   final VoidCallback onAccept, onQuit;
+  // See Veil.
+  final Offset titleBar;
 
   @override
   State<RiskNotice> createState() => _RiskNoticeState();
@@ -39,10 +41,10 @@ class _RiskNoticeState extends State<RiskNotice> {
       ]),
     );
     return Stack(key: const ValueKey('risk'), fit: StackFit.expand, children: [
-      Positioned.fill(child: Veil(light: light, strong: true)),
+      Positioned.fill(child: Veil(light: light, strong: true, titleBar: widget.titleBar)),
       // Large system font sizes still fit on a phone screen.
       MediaQuery.withClampedTextScaling(maxScaleFactor: 1.1, child: SafeArea(child: Center(child: Padding(
-        padding: EdgeInsets.all(narrow ? 14 : 20),
+        padding: EdgeInsets.all(narrow ? 14 : 20) + EdgeInsets.only(top: widget.titleBar.dy),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
           child: Material(

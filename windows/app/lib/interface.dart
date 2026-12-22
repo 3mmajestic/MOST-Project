@@ -37,6 +37,9 @@ extension _Interface on MostHomeState {
         // Quick drop opens over the dimmed window; verification still takes
         // the whole window.
         final dropping = quick && !welcome && !blocked && !riskPending;
+        // Windows over MOST leave the title bar clear, so MOST can still be
+        // moved and closed; the sidebar is covered up to the top.
+        final bar = Offset(wide ? _sidebarWidth : 0, 48);
         return Stack(children: [ExcludeFocus(excluding: modal || riskPending, child: Row(children: [
           if (wide) navigation(),
           Expanded(child: Column(children: [
@@ -60,19 +63,19 @@ extension _Interface on MostHomeState {
             if (box.maxHeight > 500) footer(),
           ])),
         ])),
-          // Below the title bar, so the window can still be moved and closed.
-          if (modal && !riskPending) Positioned.fill(top: 48, child: OverlayWindow(
+          if (modal && !riskPending) Positioned.fill(child: OverlayWindow(
             key: ValueKey(blocked ? 'prompt' : texting ? (incomingText != null ? 'text-in' : 'text-out') : 'news'),
             light: light,
+            titleBar: bar,
             maxWidth: texting ? 560 : 620,
             onDismiss: blocked ? null : texting
                 ? dismissText
                 : _News(this).closeNews,
             child: blocked ? _Transfers(this).sessionPrompt() : texting ? textWindow() : _News(this).newsPanel(),
           )),
-          // First of all: the development-build warning, below the title bar.
-          if (riskPending) Positioned.fill(top: 48, child: RiskNotice(
-            english: !polish, light: light, version: appVersion,
+          // First of all: the development-build warning.
+          if (riskPending) Positioned.fill(child: RiskNotice(
+            english: !polish, light: light, version: appVersion, titleBar: bar,
             onAccept: () {
               update(() => riskPending = false);
               unawaited(persist('riskAccepted', appVersion));
@@ -84,8 +87,7 @@ extension _Interface on MostHomeState {
               exit(0);
             },
           )),
-          // Below the title bar, so the window can still be moved and closed.
-          if (dropping) Positioned.fill(top: 48, child: TweenAnimationBuilder<double>(
+          if (dropping) Positioned.fill(child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: 1),
             duration: speed,
             curve: Curves.easeOutCubic,
@@ -94,10 +96,11 @@ extension _Interface on MostHomeState {
               Positioned.fill(child: Veil(
                 key: const ValueKey('quick-barrier'),
                 light: light,
+                titleBar: bar,
                 onDismiss: _DesktopActions(this).toggleQuick,
               )),
               Center(child: Padding(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.fromLTRB(20, 68, 20, 20),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: 540, maxHeight: max(320, box.maxHeight - 88)),
                   child: _Transfers(this).quickPanel(),
@@ -186,8 +189,9 @@ extension _Interface on MostHomeState {
     for (final item in menu) Expanded(child: navItem(item, small: true)),
   ]);
 
+  static const _sidebarWidth = 226.0;
   Widget navigation() => Container(
-    width: 226,
+    width: _sidebarWidth,
     decoration: BoxDecoration(color: side, border: Border(right: BorderSide(color: edge))),
     child: LayoutBuilder(builder: (context, limits) => SingleChildScrollView(
       child: ConstrainedBox(constraints: BoxConstraints(minHeight: limits.maxHeight),
@@ -351,6 +355,11 @@ extension _Interface on MostHomeState {
           ]),
           title: Text(item.filename, maxLines: 2, overflow: TextOverflow.ellipsis),
           subtitle: Text('${item.received ? tr("Odebrano", "Received") : tr("Wysłano", "Sent")} · ${fileTypeLabel(item.filename, !polish)} · ${sizeLabel(item.bytes)} · ${item.at.toString().substring(0, 16)}'),
+          trailing: canSendAgain(item) ? TextButton.icon(
+            onPressed: () => unawaited(sendAgain(item)),
+            icon: const Icon(Icons.replay_rounded, size: 18),
+            label: Text(tr('Wyślij ponownie', 'Send again')),
+          ) : null,
         ),
         OutlinedButton(onPressed: clearHistory, child: Text(tr('Wyczyść całą historię', 'Clear all history'))),
       ],
