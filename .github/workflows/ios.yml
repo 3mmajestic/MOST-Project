@@ -1,13 +1,11 @@
 name: MOST iOS prototype
+# On hold: started by hand only (Actions > MOST iOS prototype > Run workflow).
 on:
   workflow_dispatch:
     inputs:
       runner:
         description: macOS runner (another one when macos-15 is busy)
         default: macos-15
-  push:
-    branches: [main]
-    paths: ['ios/**', 'android/app/lib/**', 'shared/lib/**', '.github/workflows/ios.yml']
 permissions:
   contents: read
 concurrency:
