@@ -159,9 +159,14 @@ class PartialStore {
     final expired = rows.where((row) => !busy.contains(row) &&
         (all || !enabled || row.saved.isBefore(limit))).toList();
     final missing = <PartialRecord>[];
-    for (final row in rows) {
+    // Copies of the list: a transfer can start or end during the checks.
+    for (final row in rows.toList()) {
       if (!busy.contains(row) && !expired.contains(row) && !await row.file.exists()) missing.add(row);
     }
+    // What a transfer took over meanwhile is not old any more.
+    bool idle(PartialRecord row) => !busy.contains(row) && rows.contains(row);
+    expired.retainWhere(idle);
+    missing.retainWhere(idle);
     if (expired.isEmpty && missing.isEmpty) return;
     rows.removeWhere((row) => expired.contains(row) || missing.contains(row));
     _save();
@@ -172,7 +177,7 @@ class PartialStore {
 
   Future<int> bytes() async {
     var total = 0;
-    for (final row in rows.where((row) => !busy.contains(row))) {
+    for (final row in rows.where((row) => !busy.contains(row)).toList()) {
       try {
         total += await row.file.length();
       } on FileSystemException {
@@ -215,7 +220,6 @@ Set<String> localAddresses(Iterable<NetworkInterface> interfaces) => {
 
 bool sameAddresses(Set<String> a, Set<String> b) => a.length == b.length && a.containsAll(b);
 
-// False when the session used an address this device no longer has.
 // Addresses of a local network: private, link-local, loopback and the
 // carrier-grade NAT range (also used by VPNs such as Tailscale). MOST only
 // talks to these; a connection from a public address is refused.
@@ -247,6 +251,7 @@ class ReplyLimiter {
   }
 }
 
+// False when the session used an address this device no longer has.
 bool connectionStillLocal(Socket link, Set<String> current) {
   try {
     final local = link.address;

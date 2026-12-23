@@ -54,21 +54,8 @@ part 'messages.dart';
 
 const androidChannel = MethodChannel('pl.majestic.most/android');
 
-RandomAccessFile? instanceLock;
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  if (Platform.isWindows) {
-    try {
-      final folder = Directory('${Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path}/MOST');
-      await folder.create(recursive: true);
-      instanceLock = await File('${folder.path}/instance.lock').open(mode: FileMode.append);
-      await instanceLock!.lock(FileLock.exclusive, 0, 1);
-    } catch (_) {
-      await instanceLock?.close();
-      runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Flit jest już uruchomiony lub blokada instancji jest niedostępna. Zamknij to okno.')))));
-      return;
-    }
-  }
   runApp(const MostApp(live: true));
 }
 
@@ -753,23 +740,6 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
           }
         } catch (_) { /* Keep the limited broadcast fallback. */ }
       }
-      if (Platform.isWindows) {
-        final result = await Process.run('powershell.exe', ['-NoProfile','-NonInteractive','-Command', 'Get-NetIPAddress -AddressFamily IPv4 | Where-Object { \$_.AddressState -eq "Preferred" } | Select-Object IPAddress,PrefixLength | ConvertTo-Json -Compress']);
-        if (result.exitCode == 0) {
-          final decoded = jsonDecode(result.stdout.toString());
-          final rows = decoded is List ? decoded : [decoded];
-          for (final row in rows) {
-            if (row is! Map) continue;
-            final ip = InternetAddress.tryParse(row['IPAddress'].toString());
-            final prefix = row['PrefixLength'];
-            if (ip == null || ip.type != InternetAddressType.IPv4 || ip.isLoopback || prefix is! int || prefix < 1 || prefix > 30) continue;
-            final bytes = ip.rawAddress;
-            final value = bytes.fold<int>(0, (a,b) => (a << 8) | b);
-            final broadcast = value | ((1 << (32-prefix))-1);
-            targets.add(List.generate(4,(i)=>(broadcast >> (24-i*8)) & 255).join('.'));
-          }
-        }
-      }
       if (mounted && socket != null) setState(() { broadcastTargets = targets; networkLog('Broadcast: ${targets.join(", ")}'); });
     } catch (_) {
       if (mounted && socket != null) setState(() => networkLog('Nie udało się odczytać masek podsieci; używam ogólnego broadcastu.'));
@@ -1151,11 +1121,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     for (final file in incoming) {
       FileHashes.warm(file.path, file.size);
     }
-    setState(() {
-      for (final f in incoming) {
-        if (!files.any((old) => old.path == f.path && old.name == f.name)) files.add(f);
-      }
-    });
+    setState(() => addToList(files, incoming, moving: batch));
   }
   // [more]: during a transfer, for the next one.
   Future<void> pick({bool more = false}) async {

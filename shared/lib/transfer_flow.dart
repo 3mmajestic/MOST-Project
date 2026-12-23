@@ -11,6 +11,25 @@ part of 'main.dart';
 // confirming, done.
 typedef SendMessage = Future<void> Function(Map<String, dynamic>);
 
+// Adds chosen files to the list. The same file is not repeated, but one that
+// changed on disk meanwhile replaces its old entry, which could only fail
+// with "File size changed". [moving] is what is being sent now: those
+// entries stay as they are and the new version is added after them.
+void addToList(List<PlatformFile> files, Iterable<PlatformFile> chosen, {Iterable<PlatformFile> moving = const []}) {
+  for (final file in chosen) {
+    final same = [for (final old in files)
+      if (identical(old, file) || (file.path != null && old.path == file.path && old.name == file.name)) old];
+    if (same.any((old) => identical(old, file) || old.size == file.size)) continue;
+    final stale = files.indexWhere((old) => same.any((item) => identical(item, old)) &&
+        !moving.any((item) => identical(item, old)));
+    if (stale < 0) {
+      files.add(file);
+    } else {
+      files[stale] = file;
+    }
+  }
+}
+
 extension TransferFlow on MostHomeState {
   int get batchCount => batch.length;
 
@@ -363,10 +382,23 @@ extension TransferFlow on MostHomeState {
   // Checks free space and continues a kept partial file of the same offer.
   // Returns null after rejecting or when the session ended meanwhile.
   Future<(IncomingFile, int)?> _prepareIncoming(Socket client, SendMessage send, String folder) async {
-    bool active() => mounted && identical(connection, client) && transferPhase == 'choosing';
     final size = transferTotal;
     final kept = peerResume && size > IncomingFile.memoryThreshold
         ? partials.find(incomingHash!, size, incomingName!, folder) : null;
+    if (kept == null) return _openIncoming(client, send, folder, null);
+    // In use from now on: the hourly cleaning must not delete the part while
+    // it is checked.
+    partials.busy.add(kept);
+    try {
+      return await _openIncoming(client, send, folder, kept);
+    } finally {
+      partials.busy.remove(kept);
+    }
+  }
+
+  Future<(IncomingFile, int)?> _openIncoming(Socket client, SendMessage send, String folder, PartialRecord? kept) async {
+    bool active() => mounted && identical(connection, client) && transferPhase == 'choosing';
+    final size = transferTotal;
     var keptBytes = 0;
     if (kept != null) {
       try {

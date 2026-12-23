@@ -86,8 +86,6 @@ const _messages = {
   'Wyszukiwanie aktywne': 'Discovering',
   'Błąd UDP': 'UDP error',
   'Nie udało się wybrać plików.': 'Could not select files.',
-  'Pominięto foldery lub niedostępne pliki.': 'Skipped folders or unavailable files.',
-  'Pominięto niedostępne pliki.': 'Skipped unavailable files.',
   'Nie udało się odczytać masek podsieci; używam ogólnego broadcastu.': 'Subnet masks unavailable. Using global broadcast.',
   // Android only.
   'Anulowano zapis pliku.': 'File save cancelled.',

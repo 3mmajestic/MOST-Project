@@ -91,6 +91,30 @@ void main() {
     expect(active.existsSync(), isTrue, reason: 'untrack forgets, it does not delete');
   });
 
+  test('Cleaning while transfers start and end never touches a part in use', () async {
+    final store = PartialStore(hours: 1);
+    final long = DateTime.now().toUtc().subtract(const Duration(hours: 5));
+    final old = [for (var i = 0; i < 6; i++) record(await staged('MOST-p$i', 20), saved: long, name: '$i.mp4')];
+    final fresh = [for (var i = 6; i < 12; i++) record(await staged('MOST-p$i', 20), name: '$i.mp4')];
+    [...old, ...fresh].forEach(store.keep);
+    final cleaning = store.purge();
+    final counting = store.bytes();
+    // Meanwhile one old part is taken over, one is dropped and one starts.
+    store.busy.add(old.first);
+    store.untrack(fresh.first);
+    store.track(record(await staged('MOST-next', 20), name: 'nowy.mp4'));
+    await cleaning;
+    await counting;
+    expect(old.first.file.existsSync(), isTrue);
+    expect(store.rows, contains(old.first));
+    for (final row in old.skip(1)) {
+      expect(row.file.existsSync(), isFalse, reason: row.name);
+    }
+    for (final row in fresh) {
+      expect(row.file.existsSync(), isTrue, reason: row.name);
+    }
+  });
+
   test('A part matches only the same file, size, name and folder', () async {
     final file = await staged('MOST-m', 10);
     final store = PartialStore()..keep(record(file));
