@@ -19,7 +19,23 @@ class PeerLook {
 }
 
 // What waits on the start screen for a device: a text, files, or both.
-typedef Waiting = ({String? text, List<PlatformFile> files});
+typedef Waiting = ({String? text, int round, List<PlatformFile> files});
+
+// The text that waits. The round is over when the text is taken back or
+// replaced; a text that joins it on the next line (putText) stays in it.
+// Equal words are not enough to tell: taken back and written anew, they may
+// be meant for another device.
+class HeldText {
+  String? _text;
+  int _round = 0;
+  String? get text => _text;
+  int get round => _round;
+  set text(String? next) {
+    final now = _text;
+    if (now != null && next != now && !(next?.startsWith('$now\n') ?? false)) _round++;
+    _text = next;
+  }
+}
 
 extension Screens on MostHomeState {
   // ----------------------------------------------------------- Moving around
@@ -143,12 +159,14 @@ extension Screens on MostHomeState {
   // confirmed, was not meant for that device and waits for a tap of its own.
   Waiting? get waitingNow {
     final text = waitingText, rows = waitingFiles;
-    return text == null && rows.isEmpty ? null : (text: text, files: rows);
+    return text == null && rows.isEmpty ? null : (text: text, round: heldText.round, files: rows);
   }
+  String? get waitingText => heldText.text;
+  set waitingText(String? text) => heldText.text = text;
 
   Future<void> sendWaiting(Waiting waiting) async {
     final link = connection;
-    await _sendWaitingText(waiting.text);
+    await _sendWaitingText(waiting);
     if (!mounted || !identical(connection, link)) return;
     final rows = _stillWaiting(waiting.files);
     if (rows.isNotEmpty) await offerFile(only: rows);
@@ -162,8 +180,9 @@ extension Screens on MostHomeState {
 
   // Not when the text was taken back since the tap. A text that joined it
   // (putText) stays.
-  Future<void> _sendWaitingText(String? text) async {
-    bool waits() => waitingText == text || (waitingText?.startsWith('$text\n') ?? false);
+  Future<void> _sendWaitingText(Waiting waiting) async {
+    final text = waiting.text;
+    bool waits() => waitingText != null && heldText.round == waiting.round;
     if (text == null || !waits() || !await sendText(text) || !mounted || !waits()) return;
     final rest = waitingText!.substring(text.length);
     update(() => waitingText = rest.isEmpty ? null : rest.substring(1));
@@ -173,7 +192,7 @@ extension Screens on MostHomeState {
   // files follow the ones on their way. While this side receives, they wait.
   Future<void> _sendMeanwhile(Waiting waiting) async {
     final link = connection;
-    await _sendWaitingText(waiting.text);
+    await _sendWaitingText(waiting);
     if (sendingNow) await follow(_stillWaiting(waiting.files), link);
   }
 

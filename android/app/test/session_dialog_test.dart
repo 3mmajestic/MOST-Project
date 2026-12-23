@@ -504,7 +504,41 @@ void main() {
     gate.complete();
     await sending;
     expect(state.waitingText, 'dwa');
+
+    // Taken back while it is on its way: a new text that begins the same
+    // stays whole.
+    final later = Completer<void>();
+    state.update(() {
+      state.waitingText = null;
+      state.waitingText = 'jeden';
+      state.sendFrame = (message) => later.future;
+    });
+    final again = state.sendWaiting(state.waitingNow!);
+    state.update(() => state.waitingText = null);
+    state.putText('jeden\ndwa');
+    later.complete();
+    await again;
+    expect(state.waitingText, 'jeden\ndwa');
     state.closeConnectionTransport();
+    await tester.pumpAndSettle();
+
+    // Taken back before the confirmation and a new one written, which begins
+    // the same or is the same: neither goes, and both stay whole.
+    for (final fresh in ['jeden\ndwa', 'jeden']) {
+      texts.clear();
+      state.update(() { state.files.clear(); state.waitingText = null; state.waitingText = 'jeden'; });
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('peer-a')));
+      await tester.pumpAndSettle();
+      state.update(() => state.waitingText = null);
+      state.putText(fresh);
+      confirm();
+      await tester.pumpAndSettle();
+      expect(texts, isEmpty);
+      expect(state.waitingText, fresh);
+      state.closeConnectionTransport();
+      await tester.pumpAndSettle();
+    }
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

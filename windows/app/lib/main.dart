@@ -695,8 +695,8 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   Waiting? sendOnConnect;
   // Files added during a transfer follow it.
   final following = <PlatformFile>[];
-  // A text written before a device was chosen.
-  String? waitingText;
+  // A text written before a device was chosen (waitingText in screens.dart).
+  final heldText = HeldText();
   // The other device of this session, for the history.
   String sessionName = '';
   bool get pickerBusy => picking || packing;
