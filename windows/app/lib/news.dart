@@ -14,6 +14,16 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.1.34-dev', '23.12.2026', [
+    ('Wysyłanie całego dysku, na przykład D:, pakuje teraz na pewno ten dysk. Wcześniej mógł spakować się inny folder z tego dysku.',
+      'Sending a whole drive, such as D:, now always packs that drive. Before, another folder of that drive could be packed.'),
+    ('Plik upuszczony na urządzenie nie zabiera już ze sobą czekającego tekstu. Flit poprosi, aby najpierw wysłać lub usunąć ten tekst.',
+      'A file dropped on a device no longer takes a waiting text along. Flit asks you to send or remove that text first.'),
+    ('Zerwane połączenie: gdy drugie urządzenie zniknie z sieci, Flit sam to zauważy, zwykle po około półtorej minuty. Urządzenie uśpione na dłużej też może stracić połączenie.',
+      'Lost connections: when the other device disappears from the network, Flit notices by itself, usually after about a minute and a half. A device that sleeps for longer may also lose its connection.'),
+    ('Gdy drugie urządzenie nie przyjmie połączenia, Flit podpowie, że może być już połączone z innym.',
+      'When the other device does not accept a connection, Flit points out that it may already be connected to another one.'),
+  ]),
   ChangeEntry('0.1.33-dev', '23.12.2026', [
     ('Szybsze odbieranie dużych plików: Flit dużo sprawniej sprawdza, czy plik dotarł w całości. Samo sprawdzanie jest tak samo dokładne jak wcześniej. Ile zyskasz, zależy od sieci i urządzeń.',
       'Faster receiving of large files: Flit checks much more efficiently that a file arrived complete. The check itself is as strict as before. How much you gain depends on the network and the devices.'),

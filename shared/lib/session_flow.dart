@@ -33,6 +33,7 @@ extension SessionFlow on MostHomeState {
 
   Future<void> runSessionHandshake(Socket client, bool initiator) async {
     bool active() => mounted && identical(connection, client);
+    watchLink(client);
     final reader = StreamIterator<TransferFrame>(transferFrames(client));
     final session = approval;
     final peerAddress = () {
@@ -40,6 +41,8 @@ extension SessionFlow on MostHomeState {
     }();
     securityLog.add(SecurityLevel.info, initiator ? 'Łączenie z $peerAddress' : 'Połączenie przychodzące z $peerAddress',
         initiator ? 'Connecting to $peerAddress' : 'Incoming connection from $peerAddress');
+    // Whether the other side said anything at all in this session.
+    var answered = false;
     void fail([String? reason]) {
       if (!active()) return;
       final fallback = switch (transferPhase) {
@@ -49,6 +52,9 @@ extension SessionFlow on MostHomeState {
         'sending' || 'receiving' when peerResume && transferBytes >= resumeMinimumBytes &&
             (transferPhase == 'sending' || partials.enabled) =>
           'Połączenie zostało przerwane. Wyślij plik ponownie, aby dokończyć od miejsca przerwania.',
+        // Flit closes a connection at once when it already has one.
+        _ when initiator && !answered =>
+          'Drugie urządzenie nie przyjęło połączenia. Może być połączone z innym. Rozłącz je tam albo spróbuj za chwilę.',
         _ => 'Połączenie zostało przerwane',
       };
       // After our own cancel, the other side closing is expected.
@@ -116,6 +122,7 @@ extension SessionFlow on MostHomeState {
       // Version 2 key exchange with a commitment (handshake.dart).
       Future<String?> nextHandshakeLine() async {
         if (!await reader.moveNext()) return null;
+        answered = true;
         final frame = reader.current;
         if (frame.binary || frame.data.length > 512) throw const FormatException('Handshake frame too large');
         return frame.text;

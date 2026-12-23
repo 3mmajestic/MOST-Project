@@ -77,6 +77,31 @@ void main() {
     expect(prefs.getStringList('recent'), hasLength(2));
   });
 
+  testWidgets('A device drop never takes text waiting for another device', (tester) async {
+    final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('most-drop-')))!;
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final file = File('${folder.path}${Platform.pathSeparator}a.txt')..writeAsStringSync('a');
+    await tester.pumpWidget(const _Desk());
+    final state = tester.state<_DeskState>(find.byType(_Desk));
+    state.update(() {
+      state.socket = _Udp();
+      state.rememberPeer('a', 'Laptop', '192.168.1.24', {});
+    });
+    for (final duringDrop in [false, true]) {
+      state.update(() => state.waitingText = duringDrop ? null : 'For another device');
+      await tester.runAsync(() async {
+        final drop = state.dropped(_drop([file.path]), peer: 'a');
+        if (duringDrop) state.update(() => state.waitingText = 'For another device');
+        await drop;
+      });
+      expect(state.connection, isNull);
+      expect(state.sendOnConnect, isNull);
+      expect(state.files, isEmpty);
+      expect(state.waitingText, 'For another device');
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Dropped files wait on the start tile, or go straight to a device', (tester) async {
     late Directory folder;
     late String first, second;

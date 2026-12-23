@@ -58,6 +58,7 @@ const _messages = {
   'Nie otrzymano potwierdzenia zapisu': 'Save confirmation not received',
   'Druga strona zakończyła sesję': 'The other device ended the session',
   'Połączenie zostało przerwane': 'Connection interrupted',
+  'Drugie urządzenie nie przyjęło połączenia. Może być połączone z innym. Rozłącz je tam albo spróbuj za chwilę.': 'The other device did not take the connection. It may be connected to another one. Disconnect it there or try again in a moment.',
   'Porównaj kod na obu urządzeniach': 'Compare the code on both screens',
   'Druga strona zaakceptowała kod': 'The other device approved',
   'Błąd zapisu. Sprawdź uprawnienia i wolne miejsce w folderze.': 'Save failed. Check permissions and free space.',
