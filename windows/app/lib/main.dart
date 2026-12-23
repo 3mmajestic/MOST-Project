@@ -138,9 +138,9 @@ Future<void> main() async {
 // Largest exactly representable integer across JSON implementations.
 const maxFileBytes = 0x1fffffffffffff;
 const chunkBytes = 16 * 1024;
-const appVersion = '0.1.30-dev';
+const appVersion = '0.1.31-dev';
 // Build number of this version. CI builds and publishes with it.
-const appBuild = 45;
+const appBuild = 46;
 
 bool validTransferName(String name) =>
     name.isNotEmpty &&

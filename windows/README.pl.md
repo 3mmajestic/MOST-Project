@@ -6,7 +6,7 @@ Flit dla Windows: bezpośrednie, szyfrowane przesyłanie plików z Androidem i i
 
 > **Wersja rozwojowa.** Flit jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Każda nowa wersja zaczyna od ostrzeżenia o ryzyku. Nie przesyłaj poufnych danych ani jedynych kopii plików.
 
-**Aktualna wersja: 0.1.30-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Plan rozwoju](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Historia wersji](CHANGELOG.md)
+**Aktualna wersja: 0.1.31-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Plan rozwoju](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Historia wersji](CHANGELOG.md)
 
 ## Co już działa
 
@@ -26,7 +26,8 @@ Flit dla Windows: bezpośrednie, szyfrowane przesyłanie plików z Androidem i i
 - Zasobnik systemowy i powiadomienia Windows bez nazw plików i kodów.
 - Ustawienia → Bezpieczeństwo: aktywne zabezpieczenia, test kryptografii i dziennik bezpieczeństwa tylko w pamięci.
 - Opcjonalna historia lokalna (nazwy plików i urządzeń, rozmiary, daty; nigdy treść plików) i diagnostyka transferu.
-- Aktualizacje z wersji testowych podpisanych RSA (Ustawienia → Aktualizacje).
+- Postęp przesyłania na przycisku paska zadań.
+- Aktualizacje z wersji testowych podpisanych RSA (Ustawienia → Aktualizacje); nieudana albo przerwana jest cofana.
 
 ## Wysyłanie wielu plików
 

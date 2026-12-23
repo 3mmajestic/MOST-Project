@@ -6,7 +6,7 @@ Flit for Windows: direct, encrypted file sharing with Android and other computer
 
 > **Development build.** Flit is still being tested and has not had an independent security audit. Every new version starts with a risk warning. Do not send confidential data or the only copy of a file.
 
-**Current version: 0.1.30-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Roadmap](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Version history](CHANGELOG.md)
+**Current version: 0.1.31-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Roadmap](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Version history](CHANGELOG.md)
 
 ## What works today
 
@@ -26,7 +26,8 @@ Flit for Windows: direct, encrypted file sharing with Android and other computer
 - Tray mode and Windows notifications without file names or codes.
 - Settings → Security: active protections, a cryptography self-test and a memory-only security log.
 - Optional local history (file and device names, sizes, dates; never file contents) and transfer diagnostics.
-- Self-updates from RSA-signed test builds (Settings → Updates).
+- Transfer progress on the taskbar button.
+- Self-updates from RSA-signed test builds (Settings → Updates); a failed or interrupted update is undone.
 
 ## Sending multiple files
 

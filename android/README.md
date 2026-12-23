@@ -6,7 +6,7 @@ Flit Android is the Android edition of Flit: direct, encrypted file sharing with
 
 > **Development build.** Flit is still being tested and has not had an independent security audit. Every new version starts with a risk warning. Do not send confidential data or the only copy of a file.
 
-**Current version: 0.3.32-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Version history before 0.3.19](CHANGELOG.md) · [Polski](README.pl.md)
+**Current version: 0.3.33-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Version history before 0.3.19](CHANGELOG.md) · [Polski](README.pl.md)
 
 ## What works today
 
@@ -15,7 +15,7 @@ Flit Android is the Android edition of Flit: direct, encrypted file sharing with
 - Trusted devices: after the first code comparison a remembered device connects without the code, proving itself with an Ed25519 signature over each session.
 - QR pairing: the QR code carries the device key and a one-time token, so scanning it replaces the code comparison; a different key stops the connection.
 - The identity key is sealed by Android Keystore; the trusted-devices list is protected by HMAC-SHA256.
-- Text sharing: links, notes and the clipboard, encrypted like files.
+- Text sharing: links, notes and the clipboard, encrypted like files. Files, links and text also come in through Share in other apps.
 - Mutual verification: X25519 key exchange (version 3, with a key commitment and signed device identity), HKDF-SHA256, AES-256-GCM and a 16-character code compared on both screens.
 - Streaming transfers in encrypted 64 KiB blocks, file queues and folders as ZIP archives, with SHA-256 of the whole file checked before saving.
 - Resuming: an interrupted transfer continues where it stopped, also after the app was closed or crashed. Parts are kept for 1 or 24 hours (default) or not at all.

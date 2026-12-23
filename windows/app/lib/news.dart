@@ -14,6 +14,18 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.1.31-dev', '23.12.2026', [
+    ('Odebrane pliki lądują prosto w wybranym folderze, bez podfolderów MOST-xxxx. Zajęta nazwa dostaje numer, np. „raport (2).pdf”, więc nic nie jest nadpisywane. Pliki, które mogą uruchomić kod, dalej trafiają do własnego podfolderu.',
+      'Received files land straight in the chosen folder, without MOST-xxxx subfolders. A name that is taken gets a number, like “report (2).pdf”, so nothing is overwritten. Files that can run code still get a subfolder of their own.'),
+    ('Postęp przesyłania widać na ikonie Flit na pasku zadań, także przy zminimalizowanym oknie.',
+      'The progress of a transfer shows on the Flit icon on the taskbar, also when the window is minimised.'),
+    ('Nieudana albo przerwana aktualizacja jest cofana w całości, a poprzednia wersja zostaje na miejscu. Działa to od następnej aktualizacji.',
+      'A failed or interrupted update is undone completely and the previous version stays in place. This works from the next update on.'),
+    ('Tekst za długi na jedną wiadomość wyślesz jednym przyciskiem jako plik .txt.',
+      'A text too long for one message can be sent as a .txt file with one button.'),
+    ('Poprawki: plik zmieniony na dysku i wybrany ponownie zastępuje stary wpis na liście, a wznawianie jest pewniejsze.',
+      'Fixes: a file changed on the disk and chosen again replaces the old entry on the list, and resuming is more reliable.'),
+  ]),
   ChangeEntry('0.1.30-dev', '23.12.2026', [
     ('W trakcie transferu nic nie jest już zablokowane: na ekranie startowym wybierzesz kolejne pliki, folder albo tekst. Kliknij urządzenie, a pliki polecą zaraz po obecnych.',
       'Nothing is locked during a transfer any more: choose more files, a folder or a text on the start screen. Click the device and the files follow the current ones.'),
