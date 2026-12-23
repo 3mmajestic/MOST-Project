@@ -7,24 +7,25 @@ Te zasady obowiązują każdego agenta, który zmienia to repozytorium. Do wła�
 ## Zgoda właściciela
 
 - Bez jego wyraźnej zgody: żadnego merge, publikacji wersji ani zmian na `main`.
-- **Merge do `main` z podbitą wersją publikuje wydanie.** W prośbie o zgodę napisz wprost, co merge uruchomi.
-- Najpierw plan, potem kod: szyfrowanie, protokół, aktualizator, klucze, `.github/workflows`, duże zmiany architektury, nowe platformy.
+- **Merge do `main` z podbitą wersją publikuje wydanie**, a CI usuwa wtedy wydania danej platformy starsze niż pięć najnowszych, razem z tagami. W prośbie o zgodę napisz wprost, co merge uruchomi.
+- Przed kodem przedstaw plan i uzyskaj zgodę: szyfrowanie, protokół, aktualizator, klucze (także `updatePublicKey`), `.github/workflows`, duże zmiany architektury, nowe platformy.
+- iOS i instalator Windows tylko na prośbę właściciela.
 
 ## Przebieg zadania
 
-1. Gałąź `claude/<temat>` albo `codex/<temat>`, zmiany przez Pull Request.
+1. Gałąź `claude/<temat>` albo `codex/<temat>` od aktualnego `main`, zmiany przez Pull Request.
 2. `shared/` zmienia jeden agent naraz. Ogłoś drugiemu start i koniec.
 3. Opis PR: co, dlaczego, jak sprawdzone, czego nie sprawdzono, co uruchomi merge.
 4. PR sprawdza drugi agent, najwyżej dwie rundy uwag. Spór rozstrzyga właściciel.
 5. Nie ogłaszaj sukcesu przed zielonymi testami. Mów wprost, czego nie sprawdzono na prawdziwych urządzeniach.
-6. Każda zmiana widoczna w aplikacji trafia na stronę, dopiero po udanym wydaniu.
+6. Każdą zmianę w aplikacji opisz na stronie, dopiero po udanym wydaniu i sprawdzeniu jego plików.
 
 ## Podział
 
 | Obszar | Prowadzi | Sprawdza |
 | --- | --- | --- |
 | `shared/`, `android/` | Claude Code | Codex |
-| `ios/` (wstrzymany, tylko na prośbę właściciela) | Claude Code | Codex |
+| `ios/` (wstrzymany) | Claude Code | Codex |
 | `windows/`, strona | Codex | Claude Code |
 
 Obaj są równorzędni. Podział nie wyklucza wspólnego rozwiązywania problemów.
@@ -36,9 +37,9 @@ Obaj są równorzędni. Podział nie wyklucza wspólnego rozwiązywania problem�
 - Nie dodawaj obowiązkowych kont, chmury, reklam ani telemetrii.
 - Historia aplikacji nie przechowuje kopii plików.
 - Nie konwertuj wysyłanych obrazów i nie zmieniaj rozszerzeń.
-- Nie pokazuj syntetycznych pomiarów jako prędkości użytkownika. Nie twórz ogromnych plików testowych (np. 100 GB).
+- Nie pokazuj syntetycznych benchmarków. Nie twórz ogromnych plików testowych (np. 100 GB).
 - Nie korzystaj z prywatnych plików właściciela ani z jego innych projektów.
-- Nie kasuj starych repozytoriów ani wydań.
+- Nie kasuj ręcznie starych repozytoriów ani wydań.
 
 ## Nazwy MOST zostają
 
@@ -55,9 +56,11 @@ Nowe pola protokołu są opcjonalne i ogłaszane flagą. Starsza wersja nie moż
 ## Kod
 
 - Flutter 3.32.8, Java 17. `flutter analyze` nie przechodzi także przy „info”.
-- Prawie wszystkie pliki w `shared/lib` to `part of 'main.dart'` obu aplikacji. Zmiana musi się kompilować i przechodzić testy na Windows i Androidzie.
+- Prawie wszystkie pliki w `shared/lib` to `part of 'main.dart'` obu aplikacji.
+- Analiza i testy na wszystkich platformach, których dotyczy zmiana. Dla `shared/` zawsze Windows i Android, a przy wpływie na iOS także iOS.
+- Windows buduje się tylko na Windows (Visual Studio C++ i NASM) albo w `windows.yml`. `setup.ps1` dostosowuje szablon Fluttera, `smoke.ps1` sprawdza start i jedną instancję.
 - Projekty Fluttera powstają w CI. W repozytorium jest tylko własny kod; `generated/` nie commituj.
-- Teksty w kodzie są po polsku, tłumaczenia w `shared/lib/messages.dart`.
+- Statusy w kodzie są po polsku, a `shared/lib/messages.dart` je tłumaczy. Pozostałe teksty podaje się od razu w obu językach: `t('po polsku', 'in English')`.
 - Wygląd: GUI 3.0. Przy zmianach wizualnych pokaż zrzuty ekranu, jeśli się da.
 
 ## Wersje
@@ -73,6 +76,7 @@ Numer build zawsze rośnie. Istniejące wydanie nie jest nadpisywane.
 ## CI
 
 - `check.yml`: analiza i testy obu aplikacji po pushu na gałąź, tylko przy zmianach w `android/`, `windows/`, `shared/` lub w nim samym. `[snap]` w opisie commita dodaje zrzuty ekranu do logu.
-- `windows.yml` i `android.yml`: pełny build i publikacja po zmianach na `main`. Uruchomione ręcznie z gałęzi nie publikują, ale mają dostęp do kluczy podpisu.
+- `windows.yml` i `android.yml`: pełny build po zmianach na `main` w folderze danej platformy, w `shared/` lub w samym workflow. Publikują tylko podpisaną paczkę z nowym tagiem, jako pre-release.
+- Uruchomione ręcznie z gałęzi nie publikują, ale mają dostęp do kluczy podpisu.
 - Akcje są przypięte do commitów, z `persist-credentials: false`. Tak zostaw.
 - Nie włączaj własnego runnera, bo repozytorium jest publiczne.
