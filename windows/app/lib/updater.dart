@@ -529,7 +529,7 @@ class UpdatePlan {
     }
     final from = int.tryParse(value('from') ?? ''), to = int.tryParse(value('to') ?? '');
     final target = value('target');
-    return from == null || to == null || target == null ? null : UpdatePlan(from, to, target);
+    return from == null || to == null || target == null || target.isEmpty ? null : UpdatePlan(from, to, target);
   }
 
   // Another copy of MOST, in another folder, is not this one's business.
@@ -648,6 +648,7 @@ class UpdateController extends ChangeNotifier {
       final dir = folder;
       if (await scriptRunning(dir)) throw const FileSystemException('An update is still running');
       final blocked = await prepareDownload(dir, File(Platform.resolvedExecutable).parent.path);
+      pendingTarget = blocked == 'pending' ? (await readPlan(dir))?.target : null;
       if (blocked != null) {
         _set(UpdatePhase.failed, problem: blocked);
         return;
@@ -816,13 +817,23 @@ class UpdateController extends ChangeNotifier {
   }
 
   static Future<UpdatePlan?> readPlan(Directory dir) async {
+    final file = File(_inside(dir, 'plan.txt'));
+    if (!await file.exists()) return null;
+    final bytes = await file.readAsBytes(); // Let an I/O failure stop cleanup.
     try {
-      final file = File(_inside(dir, 'plan.txt'));
-      return await file.exists() ? UpdatePlan.parse(await file.readAsString()) : null;
-    } catch (_) {
+      return UpdatePlan.parse(utf8.decode(bytes));
+    } on FormatException {
       return null;
     }
   }
+
+  // Keep the entire workspace when recovery is no longer possible.
+  static Future<void> _archive(Directory dir) async {
+    final archive = await dir.parent.createTemp('update-backup-');
+    await dir.rename(_inside(archive, 'update'));
+  }
+
+  String? pendingTarget;
 
   // Every portable copy uses the same workspace. Never infer that a target
   // is gone just because the drive is offline or the folder is inaccessible.
@@ -831,10 +842,13 @@ class UpdateController extends ChangeNotifier {
     final planFile = File(_inside(dir, 'plan.txt'));
     if (await planFile.exists()) {
       final plan = await readPlan(dir);
-      if (plan == null || plan.target.isEmpty) return 'pending';
+      if (plan == null) {
+        await _archive(dir);
+        return null;
+      }
       final log = File(_inside(dir, 'update.log'));
       final status = await log.exists() ? (await log.readAsString()).trim().split(RegExp(r'\s+')).first : '';
-      if (status != 'restored') {
+      if (status != 'restored' && status != 'replaced') {
         if (plan.isFor(target)) return 'incomplete';
         if (!await _removed(Directory(plan.target))) return 'pending';
       }
@@ -910,10 +924,17 @@ class UpdateController extends ChangeNotifier {
       if (await scriptRunning(work)) return null;
       final log = File(_inside(work, 'update.log'));
       final plan = await readPlan(work);
-      if (plan == null && await File(_inside(work, 'plan.txt')).exists()) return 'incomplete';
+      if (plan == null && await File(_inside(work, 'plan.txt')).exists()) {
+        await _archive(work);
+        return 'failed';
+      }
       if (plan != null && !plan.isFor(target ?? File(Platform.resolvedExecutable).parent.path)) return null;
       if (!await log.exists()) {
-        if (plan != null) return 'incomplete';
+        if (plan != null) {
+          if (build == plan.from || build == plan.to) return 'incomplete';
+          await _archive(work);
+          return 'failed';
+        }
         final marker = File(_inside(work, 'started'));
         if (!await marker.exists()) return null;
         // The script of MOST 0.1.30 and older has no 'running' and no plan. It
@@ -932,7 +953,10 @@ class UpdateController extends ChangeNotifier {
         'restored' || 'incomplete' || 'cancelled' => words.first,
         _ => 'failed',
       };
-      if (plan != null && result == 'failed') return result;
+      if (plan != null && result == 'failed' && words.first != 'replaced') {
+        await _archive(work);
+        return result;
+      }
       if (result == 'incomplete') {
         // The saved files stay, and so does the log for whoever looks into it.
         await log.rename(_inside(work, 'update-failed.log'));
@@ -1038,8 +1062,10 @@ extension _Updates on MostHomeState {
           'Downloaded $label and verified its signature. Flit will close briefly and restart.'),
       UpdatePhase.installing => tr('Uruchamianie instalacji…', 'Starting the installation…'),
       UpdatePhase.failed => switch (u.problem) {
-        'pending' => tr('Poprzednia aktualizacja czeka na zakończenie. Otwórz Flit z folderu, w którym ją rozpoczęto, aby zachować możliwość przywrócenia plików.',
-            'A previous update is pending. Open Flit from the folder where you started that update so it can recover the files.'),
+        'pending' => tr('Otwórz Flit w folderze poprzedniej aktualizacji: ${u.pendingTarget}. '
+            'Jeśli ta kopia nie jest już potrzebna, zabezpiecz swoje pliki, w tym Data, zmień nazwę starego folderu i spróbuj ponownie.',
+            'Open Flit in the previous update folder: ${u.pendingTarget}. '
+            'If you no longer need that copy, back up your files including Data, rename the old folder and try again.'),
         'incomplete' => updateHelp(),
         'checksum' => tr('Pobrany plik jest uszkodzony (niezgodna suma SHA-256). Nic nie zainstalowano.',
           'The download is damaged (SHA-256 mismatch). Nothing was installed.'),

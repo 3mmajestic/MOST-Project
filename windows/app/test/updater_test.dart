@@ -161,7 +161,7 @@ void main() {
     test('downloads preserve pending plans across copies until the target is gone', () async {
       await plan();
       await write('most-copy', 'old');
-      for (final log in ['', 'incomplete\r\nmost.exe', 'replaced']) {
+      for (final log in ['', 'incomplete\r\nmost.exe']) {
         if (log.isNotEmpty) await write('update.log', log);
         expect(await UpdateController.prepareDownload(work, root.path), 'pending');
         expect(await UpdateController.prepareDownload(work, app.path), 'incomplete');
@@ -172,12 +172,35 @@ void main() {
       expect(work.existsSync(), isFalse);
     });
 
-    test('a broken plan survives startup and a download', () async {
-      await write('plan.txt', 'flit-update 1');
-      await write('started', 'started');
-      expect(await result(), 'incomplete');
-      expect(await UpdateController.prepareDownload(work, app.path), 'pending');
-      expect(work.existsSync(), isTrue);
+    for (final startup in [true, false]) {
+      test('archive a broken plan (startup: $startup)', () async {
+        await write('plan.txt', 'flit-update 1');
+        await write('started', 'started');
+        if (startup) expect(await result(), 'failed');
+        expect(await UpdateController.prepareDownload(work, app.path), isNull);
+        expect(await result(), isNull);
+        final archived = (await root.list(recursive: true).toList()).whereType<File>();
+        expect(archived.any((f) => f.readAsStringSync() == 'flit-update 1'), isTrue);
+      });
+    }
+
+    for (final (build, replaced) in [(48, false), (48, true), (45, true)]) {
+      test('manual ZIP $build after replaced=$replaced frees the workspace', () async {
+        await plan();
+        if (replaced) await write('update.log', 'replaced');
+        expect(await result(build: build), 'failed');
+        expect(await result(build: build), isNull);
+        expect(await UpdateController.prepareDownload(work, app.path), isNull);
+      });
+    }
+
+    test('verified replacement never blocks another download', () async {
+      for (final path in [app.path, root.path]) {
+        await work.create();
+        await plan();
+        await write('update.log', 'replaced');
+        expect(await UpdateController.prepareDownload(work, path), isNull);
+      }
     });
 
     test('a write probe never reuses a user file', () async {
@@ -197,7 +220,7 @@ void main() {
       await plan();
       await write('update.log', 'replaced');
       expect(await result(build: 45), 'failed');
-      expect(await UpdateController.prepareDownload(work, app.path), 'incomplete');
+      expect(work.existsSync(), isFalse);
     });
 
     test('says what happened to the files', () async {
