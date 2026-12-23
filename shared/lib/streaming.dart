@@ -186,17 +186,27 @@ class _PartialFile {
     }
     try {
       if (!active() || _cleanup != null) throw const FormatException('Cancelled');
+      // Another program wrote to the reserved file: it is not ours any more.
+      if (!await _untouched(result)) {
+        result = beside ? await _reserve(name, into!) : null;
+        if (result == null) throw const FileSystemException('Name taken');
+      }
       await file!.rename(result.path);
       _committed = true;
     } finally {
-      if (!_committed) {
-        await result.delete();
+      if (!_committed && result != null) {
+        if (await _untouched(result)) await result.delete();
         await _removeEmpty(own);
       }
     }
     // The staging folder is empty now.
     if (beside || own != null) await _removeEmpty(folder);
     return result;
+  }
+
+  // A reserved file is empty until the received one takes its place.
+  Future<bool> _untouched(File reserved) async {
+    try { return await reserved.length() == 0; } on FileSystemException { return false; }
   }
 
   // Never deletes recursively.

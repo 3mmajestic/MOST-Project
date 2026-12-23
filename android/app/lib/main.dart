@@ -323,9 +323,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   bool get androidTransfers => Platform.isAndroid;
   // Only on iPhone (ios_support.dart).
   int iosBeat = 0;
-  bool iosResume = false, iosAsking = false;
-  // The last received file or group, for the share menu.
+  bool iosResume = false, iosRestarting = false, iosAsking = false;
+  // The last received file or group, for the share menu, and its session.
   final receivedPaths = <String>[];
+  Socket? receivedFrom;
   // Changes for each validated offer, including retries with the same name.
   int offerSerial = 0;
   ServerSocket? connectionServer;
@@ -617,7 +618,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
         flat: onIphone,
         onSaved: (file) {
           if (onIphone) {
-            if (first) receivedPaths.clear();
+            // Never together with files from another device.
+            if (first || !identical(receivedFrom, client)) receivedPaths.clear();
+            receivedFrom = client;
             receivedPaths.add(file.path);
           }
           return saved(file.path);
@@ -871,7 +874,13 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
           networkLog('UDP $stage: $e');
         });
       }
-    } finally { if (mounted) setState(() => starting = false); }
+    } finally {
+      if (mounted) {
+        setState(() => starting = false);
+        // The app was away during the start (ios_support.dart).
+        if (iosResume && appVisible) unawaited(iosRestart());
+      }
+    }
   }
   void announce() {
     final s = socket;

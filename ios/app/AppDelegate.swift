@@ -325,9 +325,10 @@ import UniformTypeIdentifiers
       NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: nil) { ready in
         row = Self.keepCopy(ready, name: url.lastPathComponent)
       }
-      // iOS puts some files into Documents/Inbox first; not needed any more.
+      // iOS puts some files into Documents/Inbox first; not needed once there
+      // is a copy. Without one the file stays, and Files shows it.
       let inbox = Self.documents.appendingPathComponent("Inbox", isDirectory: true).resolvingSymlinksInPath().path
-      if url.deletingLastPathComponent().resolvingSymlinksInPath().path == inbox {
+      if !row.isEmpty && url.deletingLastPathComponent().resolvingSymlinksInPath().path == inbox {
         try? FileManager.default.removeItem(at: url)
       }
       let answer = row

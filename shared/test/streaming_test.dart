@@ -196,6 +196,30 @@ void main() {
     }
   });
 
+  test('A file that another program put under the reserved name is kept', () async {
+    final data = Uint8List.fromList([1, 2, 3]);
+    final digest = await digestOf(data);
+    final taken = File('${root.path}${Platform.pathSeparator}a.txt');
+    // First the session goes on, then it ends at that moment.
+    for (final goesOn in [true, false]) {
+      final file = IncomingFile(data.length)..append(0, data);
+      File? result;
+      try {
+        await file.save(destination: root, name: 'a.txt', expectedHash: digest, flat: true, active: () {
+          if (!taken.existsSync()) return true;
+          if (taken.lengthSync() == 0) taken.writeAsBytesSync([9, 9]);
+          return goesOn;
+        }, onSaved: (saved) async => result = saved);
+      } on FormatException { /* Cancelled. */ }
+      expect(await taken.readAsBytes(), [9, 9]);
+      expect(await names(), goesOn ? ['a (2).txt', 'a.txt'] : ['a.txt']);
+      if (goesOn) expect(await result!.readAsBytes(), data);
+      for (final name in await names()) {
+        await File('${root.path}${Platform.pathSeparator}$name').delete();
+      }
+    }
+  });
+
   test('A continued download lands in the chosen folder too', () async {
     const size = resumeMinimumBytes + 2 * chunkBytes;
     final data = Uint8List(size)..fillRange(100, 5000, 3);

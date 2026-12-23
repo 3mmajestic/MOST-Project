@@ -135,15 +135,18 @@ extension IosDiscovery on MostHomeState {
     }
   }
   Future<void> iosRestart() async {
-    if (connection != null) return; // Again after this session.
-    iosResume = false;
-    if (starting) return;
+    // Again after this session, or when the present start is over.
+    if (connection != null || starting || iosRestarting) return;
     if (socket != null) {
+      iosRestarting = true;
       stopDiscovery(quiet: true);
       // Dart closes sockets on another thread: the ports are free a moment later.
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      if (!mounted || socket != null) return;
+      iosRestarting = false;
+      // Turned off meanwhile, or away again: then the next return does it.
+      if (!mounted || !iosResume || !appVisible) return;
     }
+    iosResume = false;
     await startDiscovery();
   }
 

@@ -170,6 +170,36 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(state.starts, 2);
       expect(state.iosResume, isFalse);
+
+      // The return falls into a start that is still going: not forgotten.
+      state.starting = true;
+      state.iosLifecycle(AppLifecycleState.paused);
+      state.iosLifecycle(AppLifecycleState.resumed);
+      expect(state.starts, 2);
+      expect(state.iosResume, isTrue);
+      state.starting = false;
+      await state.iosRestart();
+      expect(state.starts, 3);
+
+      // Turned off in the short wait for the ports: stays off.
+      state.socket = _Udp();
+      state.iosResume = true;
+      unawaited(state.iosRestart());
+      state.setVisible(false);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(state.starts, 3);
+
+      // Away again in that wait: the ports open after the next return.
+      state.socket = _Udp();
+      state.iosResume = true;
+      unawaited(state.iosRestart());
+      state.appVisible = false;
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(state.starts, 3);
+      state.appVisible = true;
+      state.iosLifecycle(AppLifecycleState.resumed);
+      expect(state.starts, 4);
+      expect(state.iosResume, isFalse);
     });
   });
 
