@@ -3,7 +3,7 @@
 ## 0.1.32-dev · v47 · 23.12.2026
 
 - Do urządzenia idzie tylko to, co czekało przy kliknięciu (`Waiting`, `waitingNow`, `HeldText`). Wcześniej tekst albo plik dodany przed potwierdzeniem połączenia szedł razem z resztą. To, co zdjęto z listy przed potwierdzeniem, nie idzie.
-- Aktualizator: pobieranie nie usuwa planu ani kopii zapasowej niedokończonej aktualizacji, także innej instalacji (`prepareDownload`). Plan, którego nie da się odczytać lub dokończyć, trafia z całym folderem do `update-backup-*`.
+- Aktualizator: pobieranie nie usuwa planu ani kopii zapasowej niedokończonej aktualizacji, także innej instalacji (`prepareDownload`). Po niepełnym przywróceniu plan i kopie zostają do kolejnej próby. Nieczytelny plan, albo plan bez wyniku po ręcznej zmianie na inną kompilację, trafia z całym folderem do `update-backup-*`.
 - Pliki tymczasowe aktualizatora mają losowe nazwy tworzone na wyłączność, zapisane w planie (`suffix=`). Plan z 0.1.31 nadal się czyta.
 - `start-update.ps1` w UTF-8 z BOM: polskie litery w ścieżkach działają w Windows PowerShell 5.1.
 - Aktualizację z 0.1.31 wykonuje jeszcze skrypt z 0.1.31.
