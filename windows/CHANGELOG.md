@@ -1,5 +1,13 @@
 # Historia zmian MOST
 
+## 0.1.34-dev · v49 · 23.12.2026
+
+- Pakowanie całego dysku zachowuje końcowy ukośnik (`D:\`). Bez niego PowerShell brał bieżący folder tego dysku.
+- Plik upuszczony na urządzenie nie zabiera czekającego tekstu. Flit prosi, aby najpierw wysłać lub usunąć tekst, i sprawdza to ponownie po odczytaniu plików.
+- Systemowe sprawdzanie łącza TCP (30 s ciszy, potem co 10 s, 6 prób) wykrywa urządzenie, które zniknęło z sieci.
+- Osobny komunikat, gdy drugie urządzenie odrzuci połączenie, zanim odpowie.
+- Szyfrowanie, parowanie i protokół transferu bez zmian.
+
 ## 0.1.33-dev · v48 · 23.12.2026
 
 - Suma SHA-256 plików od 1 MiB przy wysyłaniu i odbieraniu liczy się kodem natywnym (`webcrypto`), w osobnym izolacie (`FileDigest`, `HashBlock`). Gdy kod natywny nie działa, Flit wraca do poprzedniego sposobu.

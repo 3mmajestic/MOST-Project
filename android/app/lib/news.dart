@@ -14,6 +14,16 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.3.36-dev', '23.12.2026', [
+    ('Duże foldery: z telefonu wyślesz folder, który ma do 65 000 plików i folderów. Wcześniej limit wynosił 1000.',
+      'Large folders: the phone can send a folder with up to 65,000 files and folders. The limit used to be 1,000.'),
+    ('Udostępnianie do Flita przyjmuje naraz do 100 plików zamiast 50 i mówi, ile pominęło.',
+      'Sharing to Flit takes up to 100 files at once instead of 50 and says how many it skipped.'),
+    ('Zerwane połączenie: gdy drugie urządzenie zniknie z sieci, Flit sam to zauważy, zwykle po około półtorej minuty. Urządzenie uśpione na dłużej też może stracić połączenie.',
+      'Lost connections: when the other device disappears from the network, Flit notices by itself, usually after about a minute and a half. A device that sleeps for longer may also lose its connection.'),
+    ('Gdy drugie urządzenie nie przyjmie połączenia, Flit podpowie, że może być już połączone z innym.',
+      'When the other device does not accept a connection, Flit points out that it may already be connected to another one.'),
+  ]),
   ChangeEntry('0.3.35-dev', '23.12.2026', [
     ('Szybsze odbieranie dużych plików: Flit dużo sprawniej sprawdza, czy plik dotarł w całości. Samo sprawdzanie jest tak samo dokładne jak wcześniej. Ile zyskasz, zależy od sieci i urządzeń.',
       'Faster receiving of large files: Flit checks much more efficiently that a file arrived complete. The check itself is as strict as before. How much you gain depends on the network and the devices.'),
