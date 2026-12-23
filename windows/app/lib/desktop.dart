@@ -151,15 +151,23 @@ extension DesktopActions on MostHomeState {
       error(tr('Poczekaj, aż skończy się bieżący transfer.', 'Wait until the current transfer ends.'));
       return;
     }
-    // Files that already wait were chosen for something else.
-    if ((peer != null || session) && files.isNotEmpty) {
+    // openDevice also sends pending text. An open session only offers files.
+    bool conflicts() {
+      if (peer != null && waitingText != null) {
+        error(tr('Najpierw wyślij lub usuń oczekujący tekst.',
+            'Send or remove the pending text first.'));
+        return true;
+      }
+      if ((!session && peer == null) || files.isEmpty) return false;
       error(tr('Wyślij lub wyczyść bieżącą listę przed nowym zrzutem.',
           'Send or clear the current selection before dropping more files.'));
-      return;
+      return true;
     }
+    if (conflicts()) return;
     final link = connection, target = peers[peer]?.$2;
     final selection = await _dropped(details);
-    if (selection == null || selection.isEmpty || !mounted) return;
+    // Reading metadata or packing a folder can take time.
+    if (selection == null || selection.isEmpty || !mounted || conflicts()) return;
     addFiles(selection);
     if (session) {
       // A lost session leaves them waiting on the start screen.
