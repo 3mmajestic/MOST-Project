@@ -24,7 +24,37 @@ Future<String> fileDigest(List<int> data, List<int> splits, {bool fast = false})
   return digest.base64();
 }
 
+Future<bool> brokenLibrary() async => false;
+
 void main() {
+  test('Transfers use the native digest, and Dart takes over without it', () async {
+    final data = Uint8List.fromList(List.generate(FileDigest.backgroundBytes + 5, (i) => (i * 11) & 255));
+    final expected = await dartDigest(data);
+    for (final (digest, isNative) in [
+      (FileDigest(size: data.length, fast: true), true),
+      (FileDigest(size: data.length, fast: true, probe: brokenLibrary), false),
+      (FileDigest(size: data.length), false),
+    ]) {
+      expect(await digest.isNative, isNative);
+      await digest.add(data);
+      expect(await digest.base64(), expected);
+    }
+  });
+
+  test('Abandoning a digest with a full queue releases the waiting writer', () async {
+    for (final probe in [nativeDigestWorks, brokenLibrary]) {
+      final digest = FileDigest(size: FileDigest.window * 4, fast: true, probe: probe);
+      await digest.isNative;
+      var released = false;
+      final waiting = digest.add(Uint8List(FileDigest.window * 4)).then((_) => released = true);
+      await Future<void>.value();
+      expect(released, isFalse);
+      digest.abandon();
+      await waiting.timeout(const Duration(seconds: 5));
+      await digest.add(Uint8List(1));
+    }
+  });
+
   test('Known SHA-256 vectors', () async {
     expect(await fileDigest(const [], const [1]),
         '47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=');

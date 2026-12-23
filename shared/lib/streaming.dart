@@ -245,9 +245,10 @@ class _PartialFile {
 // or network cannot grow memory use. Each chunk is copied to the worker,
 // so callers may reuse their buffers.
 class FileDigest {
-  FileDigest({int size = 0, bool fast = false}) {
+  // [probe] runs on the isolate and must be a top-level or static function.
+  FileDigest({int size = 0, bool fast = false, Future<bool> Function() probe = nativeDigestWorks}) {
     if (size >= backgroundBytes) {
-      _worker = _DigestWorker.start(fast)..ignore();
+      _worker = _DigestWorker.start(fast ? probe : null)..ignore();
     } else {
       _sink = Sha256().newHashSink();
     }
@@ -258,6 +259,9 @@ class FileDigest {
   HashSink? _sink;
   Future<_DigestWorker>? _worker;
   bool _closed = false;
+
+  // Whether BoringSSL computes this digest, not Dart.
+  Future<bool> get isNative async => (await _worker)?.isNative ?? false;
 
   // After base64() or abandon() the data is ignored: a write that was in
   // flight during cancellation must finish quietly, as before.
@@ -286,11 +290,11 @@ class FileDigest {
     return base64Encode(await (await _worker!).finish());
   }
 
-  // Ends an unfinished digest and stops its isolate.
+  // Ends an unfinished digest. Its isolate cleans up and stops.
   void abandon() {
     if (_closed) return;
     _closed = true;
-    _worker?.then((worker) => worker.kill(), onError: (Object _) {});
+    _worker?.then((worker) => worker.abandon(), onError: (Object _) {});
   }
 }
 
@@ -315,7 +319,7 @@ class HashBlock extends ListBase<int> {
 }
 
 // False when the native library cannot be used here; Dart takes over.
-Future<bool> _nativeDigestWorks() async {
+Future<bool> nativeDigestWorks() async {
   try {
     return base64Encode(await native.Hash.sha256.digestBytes(utf8.encode('abc'))) ==
         'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=';
@@ -324,11 +328,11 @@ Future<bool> _nativeDigestWorks() async {
   }
 }
 
-Future<void> _digestMain((SendPort, bool) args) async {
-  final (output, fast) = args;
-  if (fast && await _nativeDigestWorks()) {
+Future<void> _digestMain((SendPort, Future<bool> Function()?) args) async {
+  final (output, probe) = args;
+  if (probe != null && await probe()) {
     final input = ReceivePort();
-    output.send(input.sendPort);
+    output.send((input.sendPort, true));
     // A block counts as done when the hash asks for the next one.
     Stream<List<int>> blocks() async* {
       await for (final message in input) {
@@ -341,7 +345,7 @@ Future<void> _digestMain((SendPort, bool) args) async {
   }
   final input = ReceivePort();
   final sink = Sha256().newHashSink();
-  output.send(input.sendPort);
+  output.send((input.sendPort, false));
   input.listen((message) async {
     if (message is Uint8List) {
       sink.add(message);
@@ -356,16 +360,16 @@ Future<void> _digestMain((SendPort, bool) args) async {
 }
 
 class _DigestWorker {
-  _DigestWorker._(this._isolate, this._events, this._input);
+  _DigestWorker._(this._input, this.isNative);
 
-  static Future<_DigestWorker> start(bool fast) async {
+  static Future<_DigestWorker> start(Future<bool> Function()? probe) async {
     final events = ReceivePort();
-    final ready = Completer<SendPort>();
+    final ready = Completer<(SendPort, bool)>();
     _DigestWorker? worker;
-    final isolate = await Isolate.spawn(_digestMain, (events.sendPort, fast),
+    await Isolate.spawn(_digestMain, (events.sendPort, probe),
         onError: events.sendPort, onExit: events.sendPort, debugName: 'most-sha256');
     events.listen((message) {
-      if (message is SendPort) {
+      if (message is (SendPort, bool)) {
         ready.complete(message);
       } else if (message is int) {
         final active = worker!;
@@ -382,12 +386,12 @@ class _DigestWorker {
         events.close();
       }
     });
-    return worker = _DigestWorker._(isolate, events, await ready.future);
+    final (input, isNative) = await ready.future;
+    return worker = _DigestWorker._(input, isNative);
   }
 
-  final Isolate _isolate;
-  final ReceivePort _events;
   final SendPort _input;
+  final bool isNative;
   final _result = Completer<Uint8List>();
   Completer<void>? _room;
   int queued = 0;
@@ -420,10 +424,12 @@ class _DigestWorker {
     return _result.future;
   }
 
-  void kill() {
-    _isolate.kill(priority: Isolate.immediate);
-    _events.close();
+  // Releases a waiting add() at once. The isolate is not killed: it finishes
+  // the queued blocks (at most about [FileDigest.window]) and ends by itself,
+  // so webcrypto frees its native memory. The late digest is ignored.
+  void abandon() {
     _fail(StateError('SHA-256 worker abandoned'));
+    _input.send(null);
   }
 }
 
