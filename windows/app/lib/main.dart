@@ -110,6 +110,9 @@ Future<void> main() async {
       } on FileSystemException {
         // Process exit below also closes any remaining lock handle.
       }
+      // The update script holds the lock and starts the new version itself.
+      // A message box here would keep the old file in use.
+      if (code == 33 && await UpdateController.scriptRunning(UpdateController.folder)) exit(0);
       try {
         _showStartupError(startupErrorText(code, Platform.localeName));
       } catch (_) {
@@ -118,6 +121,7 @@ Future<void> main() async {
       }
       exit(1);
     }
+    if (await UpdateController.recoverInterrupted()) exit(0);
   }
   freeSpaceProbe = DesktopActions.freeSpace;
   if (Platform.isWindows) nativeFileHash = windowsFileHash;
