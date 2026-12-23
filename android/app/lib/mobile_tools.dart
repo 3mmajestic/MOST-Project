@@ -14,7 +14,7 @@ String? localAddress(String value, {bool qr = false}) {
   return null;
 }
 
-extension _Tools on MostHomeState {
+extension PhoneTools on MostHomeState {
   void pulse() {
     if (haptic && widget.live) unawaited(HapticFeedback.lightImpact());
   }
