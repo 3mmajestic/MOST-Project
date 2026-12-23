@@ -563,6 +563,9 @@ class MainActivity : FlutterActivity() {
         val uris = if (source.action == Intent.ACTION_SEND_MULTIPLE)
             source.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
         else listOfNotNull(source.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        // A link or a text shared without a file, for example from a browser.
+        val text = if (uris.isEmpty() && source.action == Intent.ACTION_SEND)
+            source.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() } else null
         source.action = null
         worker.execute {
             val items = mutableListOf<Map<String, Any>>()
@@ -576,7 +579,8 @@ class MainActivity : FlutterActivity() {
                     })
                 } catch (_: Exception) { items.add(emptyMap()) }
             }
-            if (uris.size > 50 || uris.isEmpty()) items.add(emptyMap())
+            if (text != null) items.add(mapOf("text" to text))
+            else if (uris.size > 50 || uris.isEmpty()) items.add(emptyMap())
             runOnUiThread {
                 shares.addAll(items)
                 bridge?.invokeMethod("shared", null)

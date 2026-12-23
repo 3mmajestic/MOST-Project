@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
@@ -44,6 +46,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(sent, 'Hasło do Wi-Fi: zielona-łódka');
     expect(closed, isTrue);
+  });
+
+  test('A long text becomes a .txt file with the same content', () {
+    final text = 'Zażółć gęślą jaźń 🔐\n' * 3000;
+    final file = textAsFile(text, english: false, now: DateTime(2026, 1, 5, 9, 7));
+    expect(file.name, 'Tekst 2026-01-05 09.07.txt');
+    expect(validTransferName(file.name), isTrue);
+    expect(file.path, isNull);
+    expect(file.size, file.bytes!.length);
+    expect(utf8.decode(file.bytes!), text);
+    expect(textAsFile('a', english: true).name, startsWith('Text 20'));
+  });
+
+  testWidgets('A text too long for one message is offered as a file', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 900);
+    addTearDown(tester.view.reset);
+    final messages = <String>[], files = <String>[];
+    var closed = 0;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: TextComposer(
+      english: false, peerName: 'Laptop', draft: 'x' * (maxSharedTextBytes + 1),
+      onSend: (text) async { messages.add(text); return true; },
+      onFile: (text) async { files.add(text); return true; }, onClose: () => closed++,
+    )))));
+    expect(find.textContaining('pójdzie jako plik .txt'), findsOneWidget);
+    await tester.tap(find.text('Jako plik .txt'));
+    await tester.pumpAndSettle();
+    expect(messages, isEmpty);
+    expect(files.single, hasLength(maxSharedTextBytes + 1));
+    expect(closed, 1);
   });
 
   testWidgets('A received text can be copied or closed', (tester) async {
