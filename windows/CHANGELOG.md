@@ -1,5 +1,11 @@
 # Historia zmian MOST
 
+## 0.1.33-dev · v48 · 23.12.2026
+
+- Suma SHA-256 plików od 1 MiB przy wysyłaniu i odbieraniu liczy się kodem natywnym (`webcrypto`), w osobnym izolacie (`FileDigest`, `HashBlock`). Gdy kod natywny nie działa, Flit wraca do poprzedniego sposobu.
+- Odbiorca dalej sprawdza sumę całego pliku przed zapisaniem go w folderze. Aktualizator liczy sumy tak jak wcześniej.
+- Szyfrowanie, parowanie i protokół transferu bez zmian.
+
 ## 0.1.32-dev · v47 · 23.12.2026
 
 - Do urządzenia idzie tylko to, co czekało przy kliknięciu (`Waiting`, `waitingNow`, `HeldText`). Wcześniej tekst albo plik dodany przed potwierdzeniem połączenia szedł razem z resztą. To, co zdjęto z listy przed potwierdzeniem, nie idzie.

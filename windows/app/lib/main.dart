@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
@@ -138,9 +139,9 @@ Future<void> main() async {
 // Largest exactly representable integer across JSON implementations.
 const maxFileBytes = 0x1fffffffffffff;
 const chunkBytes = 16 * 1024;
-const appVersion = '0.1.32-dev';
+const appVersion = '0.1.33-dev';
 // Build number of this version. CI builds and publishes with it.
-const appBuild = 47;
+const appBuild = 48;
 
 bool validTransferName(String name) =>
     name.isNotEmpty &&
