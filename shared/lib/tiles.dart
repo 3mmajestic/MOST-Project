@@ -313,7 +313,8 @@ class TileScreen extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Expanded(child: main),
       if (notes.isNotEmpty) ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: box.maxHeight * .3),
+        // In a small window the big tile keeps more, so its bottom stays in sight.
+        constraints: BoxConstraints(maxHeight: box.maxHeight * (box.maxHeight < 520 ? .22 : .3)),
         child: SingleChildScrollView(primary: false, child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [for (final note in notes) Padding(padding: EdgeInsets.only(top: gap), child: note)]))),

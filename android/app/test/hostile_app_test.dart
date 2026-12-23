@@ -6,6 +6,7 @@ import 'package:most/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'attacker.dart';
+import 'clean.dart';
 
 class _Victim extends MostHome {
   const _Victim();
@@ -39,7 +40,7 @@ void main() {
       } finally {
         victim.closeConnectionTransport();
         await Future<void>.delayed(const Duration(milliseconds: 100));
-        await root.delete(recursive: true);
+        await removeTestFolder(root);
       }
     });
     expect(ok, isTrue);

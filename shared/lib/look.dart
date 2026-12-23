@@ -274,7 +274,7 @@ ThemeData flitTheme(Look look) {
       foregroundColor: look.accent, textStyle: label, shape: rounded,
       minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 12))),
     inputDecorationTheme: InputDecorationTheme(
-      filled: true, fillColor: look.inner,
+      filled: true, fillColor: look.inner, contentPadding: const EdgeInsets.all(16),
       labelStyle: TextStyle(color: look.muted), hintStyle: TextStyle(color: look.muted),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18),

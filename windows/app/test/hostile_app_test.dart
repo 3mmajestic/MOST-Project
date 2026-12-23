@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
 
 import 'attacker.dart';
+import 'clean.dart';
 
 void main() {
   testWidgets('A hostile device is always disconnected and leaves no file', (tester) async {
@@ -24,7 +25,7 @@ void main() {
       } finally {
         victim.closeConnectionTransport();
         await Future<void>.delayed(const Duration(milliseconds: 100));
-        await root.delete(recursive: true);
+        await removeTestFolder(root);
       }
     });
     expect(ok, isTrue);

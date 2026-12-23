@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
 
+import 'clean.dart';
+
 // Model the v10 response by omitting the optional extension on receipt.
 // The actual encryption, save and acknowledgement still run on both peers.
 class _LegacyReceiver extends MostApp {
@@ -102,7 +104,7 @@ void _queueTest(String description, Future<void> Function(_Pair) run, {bool lega
       } finally {
         pair.a.closeConnectionTransport();
         pair.b.closeConnectionTransport();
-        await root.delete(recursive: true);
+        await removeTestFolder(root);
       }
     });
     expect(ok, isTrue);

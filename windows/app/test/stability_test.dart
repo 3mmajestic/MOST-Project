@@ -7,6 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
 
+import 'clean.dart';
+
 // Stability of long and repeated transfers over real loopback TCP, with the
 // real encryption, file I/O and SHA-256 checks. Sizes stay small enough for
 // CI (no 100 GB files): what matters is many frames, many files, many
@@ -210,7 +212,7 @@ Future<void> _withPair(WidgetTester tester, Future<void> Function(_Pair pair, Di
       return true;
     } finally {
       await pair.close();
-      await root.delete(recursive: true);
+      await removeTestFolder(root);
     }
   });
   expect(ok, isTrue);

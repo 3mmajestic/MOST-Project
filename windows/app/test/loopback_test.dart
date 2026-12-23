@@ -7,6 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
 
+import 'clean.dart';
+
 enum _Scenario {
   empty(0),
   multiChunk(chunkBytes * 2 + 37),
@@ -254,7 +256,7 @@ void main() {
           outgoing?.destroy();
           incoming?.destroy();
           await listener?.close();
-          await root.delete(recursive: true);
+          await removeTestFolder(root);
         }
       });
       expect(completed, isTrue);
