@@ -329,9 +329,12 @@ void main() {
         link.getRawOption(RawSocketOption(level, option, Uint8List(4)))).getInt32(0, Endian.host);
     try {
       expect(watchLink(link), isTrue);
-      if (Platform.isLinux) {
-        expect([read(1, 9), read(6, 4), read(6, 5), read(6, 6)],
-            [1, linkIdleSeconds, linkProbeSeconds, linkProbes]);
+      final options = Platform.isWindows ? [(6, 3), (6, 17), (6, 16), (0xffff, 8)]
+          : Platform.isLinux ? [(6, 4), (6, 5), (6, 6), (1, 9)] : null;
+      if (options != null) {
+        final set = [for (final (level, option) in options) read(level, option)];
+        expect(set.take(3), [linkIdleSeconds, linkProbeSeconds, linkProbes]);
+        expect(set.last, isNot(0));
       }
       // Longer than a short loss of Wi-Fi, shorter than the transfer timeout.
       expect(linkIdleSeconds + linkProbeSeconds * linkProbes, inInclusiveRange(60, 119));

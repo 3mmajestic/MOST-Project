@@ -266,16 +266,18 @@ bool connectionStillLocal(Socket link, Set<String> current) {
 // leaves its socket open: an idle session would then look connected for
 // hours, and MOST refuses new connections while one is open. The system
 // probes such a link itself, below the encrypted frames, so the other side
-// needs no support for it. About 90 s without any answer ends the session,
-// sooner than the 2 minutes a transfer waits, but a short loss of Wi-Fi does
-// not end it.
+// needs no support for it. The session ends about 90 s after the last sign of
+// life, sooner than the 2 minutes a transfer waits. A few seconds without
+// Wi-Fi do not end it; a computer that sleeps for a minute or more may.
 const linkIdleSeconds = 30, linkProbeSeconds = 10, linkProbes = 6;
 
-// (level, option) of SO_KEEPALIVE, TCP_KEEPIDLE, TCP_KEEPINTVL, TCP_KEEPCNT.
+// (level, option) of TCP_KEEPIDLE, TCP_KEEPINTVL, TCP_KEEPCNT, SO_KEEPALIVE.
+// The switch comes last: when a system lacks one of the others (Windows 10
+// before 1709), the checks stay off instead of running with half of this.
 List<(int, int)>? _linkOptions() {
-  if (Platform.isAndroid || Platform.isLinux) return const [(1, 9), (6, 4), (6, 5), (6, 6)];
-  if (Platform.isWindows) return const [(0xffff, 8), (6, 3), (6, 17), (6, 16)];
-  if (Platform.isIOS || Platform.isMacOS) return const [(0xffff, 8), (6, 0x10), (6, 0x101), (6, 0x102)];
+  if (Platform.isAndroid || Platform.isLinux) return const [(6, 4), (6, 5), (6, 6), (1, 9)];
+  if (Platform.isWindows) return const [(6, 3), (6, 17), (6, 16), (0xffff, 8)];
+  if (Platform.isIOS || Platform.isMacOS) return const [(6, 0x10), (6, 0x101), (6, 0x102), (0xffff, 8)];
   return null;
 }
 
@@ -283,7 +285,7 @@ List<(int, int)>? _linkOptions() {
 bool watchLink(Socket link) {
   final options = _linkOptions();
   if (options == null) return false;
-  const values = [1, linkIdleSeconds, linkProbeSeconds, linkProbes];
+  const values = [linkIdleSeconds, linkProbeSeconds, linkProbes, 1];
   try {
     for (final (i, (level, option)) in options.indexed) {
       link.setRawOption(RawSocketOption.fromInt(level, option, values[i]));
