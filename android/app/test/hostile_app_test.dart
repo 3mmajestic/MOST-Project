@@ -36,6 +36,7 @@ void main() {
         final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
         victim.folder = target.path;
         await hostileScenarios(victim, target);
+        await refusalScenarios(victim);
         return true;
       } finally {
         victim.closeConnectionTransport();
