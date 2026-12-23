@@ -87,7 +87,7 @@ extension PhoneTools on MostHomeState {
       final rows = await androidChannel.invokeListMethod<dynamic>('sharedItems');
       if (!mounted || rows == null || rows.isEmpty) return;
       final items = <PlatformFile>[];
-      var texts = 0;
+      var texts = 0, failed = 0, skipped = 0;
       for (final r in rows) {
         if (r is! Map) continue;
         if (r['path'] is String && r['name'] is String && r['size'] is int) {
@@ -96,15 +96,26 @@ extension PhoneTools on MostHomeState {
           // A link or a text, never sent before a tap on a device. The other
           // side refuses a text with a NUL character.
           final text = (r['text'] as String).replaceAll('\u0000', '');
-          if (text.trim().isEmpty) continue;
+          if (text.trim().isEmpty) {
+            failed++;
+            continue;
+          }
           putText(text);
           texts++;
+        } else if (r['skipped'] is int) {
+          skipped += r['skipped'] as int;
+        } else {
+          failed++;
         }
       }
       addFiles(items);
       // What was shared to Flit waits on the start screen for a device.
       if (items.length + texts > 0 && transferPhase == 'idle') update(showQueue);
-      if (items.length + texts != rows.length) {
+      if (skipped > 0) {
+        // More than one approval on the other device can cover.
+        error(tr('Za dużo plików naraz. Pominięto: $skipped. Udostępnij je osobno albo wyślij cały folder.',
+            'Too many files at once. Skipped: $skipped. Share them separately or send the whole folder.'));
+      } else if (failed > 0) {
         error(tr('Pominięto za duże lub niedostępne pliki.', 'Skipped large or unavailable files.'));
       } else if (texts > 0 && transferPhase != 'idle') {
         error(tr('Tekst czeka na ekranie startowym.', 'The text waits on the start screen.'));
@@ -126,6 +137,13 @@ extension PhoneTools on MostHomeState {
       } else {
         final label = await androidChannel.invokeMethod<String>(action);
         if (label != null) update(() => folderLabel = label);
+      }
+    } on PlatformException catch (problem) {
+      if (mounted) {
+        error(problem.code == 'TREE_TOO_MANY'
+            ? tr('Ten folder ma za dużo plików. Wyślij jego podfoldery osobno.',
+                'This folder has too many files. Send its subfolders separately.')
+            : tr('Sprawdź dostęp do folderu i wolne miejsce.', 'Check folder access and free space.'));
       }
     } catch (_) {
       if (mounted) error(tr('Sprawdź dostęp do folderu i wolne miejsce.', 'Check folder access and free space.'));

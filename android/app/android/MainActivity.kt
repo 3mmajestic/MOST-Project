@@ -8,6 +8,7 @@ import java.io.File
 import java.security.MessageDigest
 import android.util.Base64
 import java.util.concurrent.Executors
+import java.util.zip.Deflater
 import java.util.zip.ZipOutputStream
 import java.util.zip.ZipEntry
 import android.content.Context
@@ -49,6 +50,11 @@ class MainActivity : FlutterActivity() {
         private const val NOTICE_TEXT = 45877
         private const val NOTICE_CHANNEL = "most_requests"
         private const val ZIP_TREE = 7522
+        // A plain ZIP holds at most 65535 entries. More would need ZIP64,
+        // which not every program and Android version reads.
+        private const val ZIP_ENTRIES = 65_000
+        // One approval on the other device covers at most 100 files.
+        private const val SHARED_FILES = 100
         private const val MAX = 9007199254740991L
         private const val CREATE_DOCUMENT_REQUEST = 7421
         // Private copies of files to send: made by file_picker (each in a
@@ -452,8 +458,9 @@ class MainActivity : FlutterActivity() {
                         label
                     }
                     runOnUiThread { result.success(answer) }
-                } catch (_: Exception) {
-                    runOnUiThread { result.error("TREE_FAILED", null, null) }
+                } catch (error: Exception) {
+                    val code = if (error is TooManyEntriesException) "TREE_TOO_MANY" else "TREE_FAILED"
+                    runOnUiThread { result.error(code, null, null) }
                 }
             }
             return
@@ -561,6 +568,9 @@ class MainActivity : FlutterActivity() {
             var remaining = minOf(MAX, file.parentFile?.usableSpace ?: MAX)
             var entries = 0
             ZipOutputStream(file.outputStream().buffered()).use { zip ->
+                // As on Windows: photos and videos do not get smaller, so a
+                // higher level would only take longer.
+                zip.setLevel(Deflater.BEST_SPEED)
                 fun visit(id: String, prefix: String, depth: Int) {
                     require(depth <= 32)
                     val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
@@ -568,11 +578,12 @@ class MainActivity : FlutterActivity() {
                         DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                         DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                         DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null) ?: throw IOException()
+                    val used = HashSet<String>()
                     cursor.use {
                         while (it.moveToNext()) {
-                            require(++entries <= 1000)
+                            if (++entries > ZIP_ENTRIES) throw TooManyEntriesException()
                             val child = it.getString(0)
-                            val name = prefix + cleanName(it.getString(1))
+                            val name = prefix + uniqueEntryName(cleanName(it.getString(1)), used)
                             val folder = it.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
                             zip.putNextEntry(ZipEntry(if (folder) "$name/" else name))
                             if (!folder) {
@@ -609,7 +620,7 @@ class MainActivity : FlutterActivity() {
         source.action = null
         worker.execute {
             val items = mutableListOf<Map<String, Any>>()
-            for (uri in uris.take(50)) {
+            for (uri in uris.take(SHARED_FILES)) {
                 try {
                     require(uri.scheme == "content" && uri.authority != null)
                     val title = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -620,7 +631,8 @@ class MainActivity : FlutterActivity() {
                 } catch (_: Exception) { items.add(emptyMap()) }
             }
             if (text != null) items.add(mapOf("text" to text))
-            else if (uris.size > 50 || uris.isEmpty()) items.add(emptyMap())
+            else if (uris.isEmpty()) items.add(emptyMap())
+            else if (uris.size > SHARED_FILES) items.add(mapOf("skipped" to uris.size - SHARED_FILES))
             runOnUiThread {
                 shares.addAll(items)
                 bridge?.invokeMethod("shared", null)
@@ -783,3 +795,19 @@ class MainActivity : FlutterActivity() {
 
 // The sealed identity key cannot be opened on this phone any more.
 private class VaultLostException : Exception()
+
+private class TooManyEntriesException : Exception()
+
+// Two names of one folder can become the same after cleaning, and a ZIP with
+// a repeated entry cannot be written: the second is "name (2).ext". Compared
+// without case, because Windows would unpack "A" and "a" into one file.
+internal fun uniqueEntryName(name: String, used: MutableSet<String>): String {
+    if (used.add(name.lowercase())) return name
+    val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+    var number = 2
+    while (true) {
+        val next = "${name.substring(0, dot)} ($number)${name.substring(dot)}"
+        if (used.add(next.lowercase())) return next
+        number++
+    }
+}
