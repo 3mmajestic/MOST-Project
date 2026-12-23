@@ -44,6 +44,20 @@ String? reviewExtension(String name) {
   return _reviewTypes.contains(suffix) ? suffix : null;
 }
 
+// Files that act on what lies next to them: a program loads libraries and
+// settings from its own folder, Explorer reads desktop.ini, shortcuts and
+// themes of every folder it shows. These keep a folder of their own.
+const _sideTypes = {
+  'config', 'manifest', 'local', 'drv', 'ocx', 'ax', 'theme', 'themepack', 'deskthemepack',
+};
+
+bool needsOwnFolder(String name) {
+  final lower = name.toLowerCase();
+  final dot = lower.lastIndexOf('.');
+  return reviewExtension(name) != null || lower == 'desktop.ini' ||
+      (dot >= 0 && _sideTypes.contains(lower.substring(dot + 1)));
+}
+
 bool canApproveTogether(List<(String, int)> rows) =>
     rows.isNotEmpty && rows.every((row) => reviewExtension(row.$1) == null);
 

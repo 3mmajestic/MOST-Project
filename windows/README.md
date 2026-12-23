@@ -32,7 +32,7 @@ Flit for Windows: direct, encrypted file sharing with Android and other computer
 
 1. Choose files on the start screen or drop them there, then click a device. Files dropped on a device go to it right away.
 2. With a new device, compare all 16 characters on both screens and approve on both sides. The files go after that.
-3. The recipient approves single files or the whole list. After a confirmed save the next file is offered. Files with identical names go to separate subfolders.
+3. The recipient approves single files or the whole list. After a confirmed save the next file is offered. A name that is taken gets a number, like `report (2).pdf`, so nothing is overwritten.
 4. Declining a file stops the queue. If the connection drops, send the same file again: it continues where it stopped.
 
 ## Build and test
@@ -60,5 +60,5 @@ Allow Flit through Windows Firewall for private networks only; do not disable th
 ## Security and limitations
 
 - Discovery shows the device name, a temporary ID and the local IP address on the local network while it is on. Discovered peers are not trusted until the code is compared.
-- Files are saved only after the SHA-256 check, in a new `MOST-…` subfolder of the chosen folder. Unfinished parts sit in a hidden folder and are deleted when they expire.
+- Files are saved only after the SHA-256 check, straight into the chosen folder. Files that can run code or affect files next to them (such as `.exe` and `.dll`) get a `MOST-…` subfolder of their own. Unfinished parts sit in a hidden folder and are deleted when they expire.
 - The protocol is experimental and has no independent security audit.

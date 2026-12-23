@@ -143,7 +143,7 @@ void main() {
       s.incomingName = 'zdjecia-domek.zip';
       s.incomingCount = s.incomingIndex = 1;
       s.repeatAllowed = true;
-      s.lastSavedPath = '/home/kuba/Pobrane/MOST-ab12/zdjecia-domek.zip';
+      s.lastSavedPath = '/home/kuba/Pobrane/zdjecia-domek.zip';
       s.transferPhase = 'done';
       s.transferTotal = s.transferBytes = 88080384;
     }),

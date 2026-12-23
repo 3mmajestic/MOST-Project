@@ -247,6 +247,10 @@ void main() {
     expect(p.a.batchSent, 3);
     expect(p.a.files, isEmpty);
     expect(p.a.recent, hasLength(3));
+    // Straight in the chosen folder; a taken name gets a number.
+    final folder = p.b.downloadDir, slash = Platform.pathSeparator;
+    expect(paths, {for (final name in ['Zażółć.txt', 'Zażółć (2).txt', 'Zażółć (3).txt']) '$folder$slash$name'});
+    expect(p.b.savedWhere, 'Zapisano jako „Zażółć (3).txt” w: $folder');
     expect(p.a.canContinue && p.b.canContinue, isTrue);
     p.b.prepareNext();
     p.b.addFiles([await p.file('reply.txt', [42])]);
@@ -256,7 +260,43 @@ void main() {
     await p.a.answerOffer(true);
     await p.done();
     expect(await File(p.a.lastSavedPath!).readAsBytes(), [42]);
+    expect(p.a.savedWhere, 'Zapisano w: ${p.a.downloadDir}');
     expect(p.a.recent.first.received, isTrue);
+  });
+
+  _queueTest('A file that can run code keeps a folder of its own, the taskbar follows the transfer', (p) async {
+    final bar = <double>[];
+    p.b.taskbar = TaskbarProgress((value) async => bar.add(value));
+    p.a.addFiles([await p.file('version.dll', List.filled(3 * chunkBytes, 5))]);
+    await p.a.offerFile();
+    await p.incoming(1, 1);
+    expect(bar, isEmpty);
+    await p.b.answerOffer(true);
+    await p.done();
+    final saved = File(p.b.lastSavedPath!);
+    expect(saved.parent.parent.path, p.b.downloadDir);
+    expect(await Directory(p.b.downloadDir).list().length, 1);
+    expect(p.b.savedWhere, 'Zapisano w: ${saved.parent.path}');
+    await p.until(() => bar.isNotEmpty && bar.last == -1);
+    expect(bar[bar.length - 2], 1);
+  });
+
+  test('The taskbar gets whole percents once, and a failure changes nothing', () async {
+    final seen = <double>[];
+    final bar = TaskbarProgress((value) async {
+      seen.add(value);
+      throw StateError('no taskbar');
+    });
+    bar.clear();
+    for (final done in [0, 1, 9, 10, 11, 500, 1000, 2000]) {
+      bar.show(done, 1000);
+    }
+    bar
+      ..clear()
+      ..clear()
+      ..show(0, 0);
+    await Future<void>.delayed(Duration.zero);
+    expect(seen, [0, .01, .5, 1, -1, 0]);
   });
 
   _queueTest('Declining the second file pauses the remaining selection, late additions stay local', (p) async {
