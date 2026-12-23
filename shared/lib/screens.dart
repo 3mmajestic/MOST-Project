@@ -250,7 +250,8 @@ extension Screens on MostHomeState {
           label: tr('Dodaj kodem QR', 'Add with a QR code'), onPressed: () => openPage('link')),
         if (moving) _movingTile(),
         _historyTile(),
-        _discoveryNote(problem),
+        // The large tile already says it.
+        _discoveryNote(shown.isEmpty && networkFix != null ? null : problem),
       ];
       if (wide) {
         return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -370,19 +371,25 @@ extension Screens on MostHomeState {
   // At least [height]; more when the letters are large.
   Widget _nobodyTile(double height) {
     final off = socket == null;
+    final fix = off ? null : networkFix;
     return PanelTile(key: const ValueKey('nobody'), child: ConstrainedBox(
       constraints: BoxConstraints(minHeight: height - 40), child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisAlignment: MainAxisAlignment.end,
       mainAxisSize: MainAxisSize.min, children: [
-        BigTitle(off ? tr('Nikogo nie widać', 'Nobody in sight') : tr('Rozglądam się…', 'Looking around…'),
+        BigTitle(off ? tr('Nikogo nie widać', 'Nobody in sight')
+            : fix != null ? tr('Sieć jest zablokowana', 'The network is blocked') : tr('Rozglądam się…', 'Looking around…'),
           size: 28, weight: FontWeight.w700),
         const SizedBox(height: 6),
         Text(off ? tr('Włącz widoczność na obu urządzeniach.', 'Turn visibility on on both devices.')
+            : fix != null ? tr('iPhone nie wpuszcza Flit do sieci lokalnej, więc nie widać innych urządzeń. W ustawieniach Flit włącz „Sieć lokalna”.',
+                'iPhone keeps Flit out of the local network, so no device can be found. Turn on “Local Network” in the settings of Flit.')
             : tr('Otwórz Flit na drugim urządzeniu w tej samej sieci.', 'Open Flit on the other device, on the same network.'),
-          maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(height: 1.35)),
+          maxLines: fix != null ? 5 : 2, overflow: TextOverflow.ellipsis, style: const TextStyle(height: 1.35)),
         const SizedBox(height: 10),
         if (off) PillRow(children: [Pill(tr('Włącz', 'Turn on'), key: const ValueKey('visible-on'),
           fill: brandOrange, ink: tileInk, onPressed: starting ? null : () => setVisible(true))])
+        else if (fix != null) PillRow(children: [Pill(tr('Otwórz Ustawienia', 'Open Settings'), key: const ValueKey('network-settings'),
+          fill: brandOrange, ink: tileInk, onPressed: fix)])
         else if (widget.live && animate) const LinearProgressIndicator(minHeight: 4),
       ])));
   }

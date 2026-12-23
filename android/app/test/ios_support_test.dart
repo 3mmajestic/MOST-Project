@@ -108,6 +108,14 @@ void main() {
       expect(calls, ['udpSend', 'localNetworkDenied']);
       expect(state.discoveryStatus, iosNetworkDenied);
       final settings = find.byKey(const ValueKey('network-settings'));
+      // Said once: on the large tile, or under the devices that are still heard.
+      final line = find.textContaining('Prywatność i ochrona');
+      expect((settings.evaluate().length, line.evaluate().length), (1, 0));
+      state.update(() => state.peers['a'] = ('Laptop', '192.168.1.30', DateTime.now()));
+      await _settle(tester);
+      expect((settings.evaluate().length, line.evaluate().length), (1, 1));
+      state.update(() => state.peers.clear());
+      await _settle(tester);
       await tester.ensureVisible(settings);
       await tester.tap(settings);
       await _settle(tester);
