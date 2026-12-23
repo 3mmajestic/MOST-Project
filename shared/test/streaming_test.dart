@@ -94,6 +94,87 @@ void main() {
     });
   }
 
+  // Files saved straight into the chosen folder.
+  Future<String> digestOf(Uint8List data) =>
+      TransferSource(PlatformFile(name: 'x', size: data.length, bytes: data)).prepare((_) {});
+
+  Future<List<String>> names() async => [
+    await for (final entry in root.list()) entry.path.split(Platform.pathSeparator).last,
+  ]..sort();
+
+  Future<File> saveFlat(String name, Uint8List data, {Directory? folder}) async {
+    final target = folder ?? root;
+    final file = IncomingFile(data.length, staging: target);
+    for (var at = 0; at < data.length; at += chunkBytes) {
+      await file.appendChunk(at, Uint8List.sublistView(data, at, min(data.length, at + chunkBytes)));
+    }
+    late File result;
+    await file.save(destination: target, name: name, expectedHash: await digestOf(data), flat: true,
+      active: () => true, onSaved: (saved) async { result = saved; });
+    return result;
+  }
+
+  test('A received file lands in the chosen folder itself, never over another one', () async {
+    final slash = Platform.pathSeparator;
+    final mine = await File('${root.path}${slash}raport.pdf').writeAsBytes([9, 9]);
+    await Directory('${root.path}${slash}raport (2).pdf').create();
+    final small = Uint8List.fromList([1, 2, 3]);
+    final large = Uint8List(IncomingFile.memoryThreshold + 5)..fillRange(0, 9, 7);
+    // Small files come from memory, large ones from the staging file.
+    expect((await saveFlat('raport.pdf', small)).path, '${root.path}${slash}raport (3).pdf');
+    final second = await saveFlat('raport.pdf', large);
+    expect(second.path, '${root.path}${slash}raport (4).pdf');
+    expect(await second.readAsBytes(), large);
+    expect(await mine.readAsBytes(), [9, 9]);
+    await saveFlat('.gitignore', small);
+    await saveFlat('.gitignore', small);
+    await saveFlat('LICENSE', small);
+    await saveFlat('LICENSE', small);
+    await saveFlat('kopia.tar.gz', small, folder: Directory('${root.path}$slash'));
+    expect(await names(), ['.gitignore', '.gitignore (2)', 'LICENSE', 'LICENSE (2)', 'kopia.tar.gz',
+      'raport (2).pdf', 'raport (3).pdf', 'raport (4).pdf', 'raport.pdf']..sort());
+  });
+
+  test('A session that ends while saving leaves the folder as it was', () async {
+    final mine = await File('${root.path}${Platform.pathSeparator}a.txt').writeAsBytes([9]);
+    final data = Uint8List.fromList([1, 2, 3]);
+    final digest = await digestOf(data);
+    var saved = 0;
+    for (var allowed = 0; saved == 0; allowed++) {
+      expect(allowed, lessThan(20));
+      final file = IncomingFile(data.length)..append(0, data);
+      var asked = 0;
+      try {
+        await file.save(destination: root, name: 'a.txt', expectedHash: digest, flat: true,
+          active: () => asked++ < allowed, onSaved: (_) async => saved++);
+      } on FormatException {
+        // Cancelled between the checks and the final name.
+      }
+      expect(await names(), saved == 0 ? ['a.txt'] : ['a (2).txt', 'a.txt']);
+      expect(await mine.readAsBytes(), [9]);
+    }
+  });
+
+  test('A continued download lands in the chosen folder too', () async {
+    const size = resumeMinimumBytes + 2 * chunkBytes;
+    final data = Uint8List(size)..fillRange(100, 5000, 3);
+    final first = IncomingFile(size, staging: root);
+    for (var at = 0; at < resumeMinimumBytes; at += chunkBytes) {
+      await first.appendChunk(at, Uint8List.sublistView(data, at, at + chunkBytes));
+    }
+    final part = await first.keep();
+    final next = IncomingFile(size, resume: File(part!));
+    expect(await next.restore(), resumeMinimumBytes);
+    for (var at = resumeMinimumBytes; at < size; at += chunkBytes) {
+      await next.appendChunk(at, Uint8List.sublistView(data, at, at + chunkBytes));
+    }
+    late File result;
+    await next.save(destination: root, name: 'film.mkv', expectedHash: await digestOf(data), flat: true,
+      active: () => true, onSaved: (saved) async { result = saved; });
+    expect(await names(), ['film.mkv']);
+    expect(await result.readAsBytes(), data);
+  });
+
   test('Resizing a file after the first pass aborts the send', () async {
     final path = File('${root.path}${Platform.pathSeparator}source');
     await path.writeAsBytes([1, 2]);

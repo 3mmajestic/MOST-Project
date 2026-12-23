@@ -37,4 +37,14 @@ void main() {
     expect(canApproveTogether([('zdjęcie.png', 5), ('opis.txt', 0)]), isTrue);
     expect(canApproveTogether([]), isFalse);
   });
+
+  test('Files that act on their neighbours get a folder of their own', () {
+    for (final name in ['version.dll', 'winspool.DRV', 'setup.exe', 'Desktop.ini', 'setup.exe.config',
+        'setup.exe.local', 'app.manifest', 'link.lnk', 'x.Theme']) {
+      expect(needsOwnFolder(name), isTrue, reason: name);
+    }
+    for (final name in ['zdjęcie.jpg', 'film.mkv', 'raport.pdf', 'paczka.zip', 'notatki', 'config', 'my-desktop.ini.txt']) {
+      expect(needsOwnFolder(name), isFalse, reason: name);
+    }
+  });
 }

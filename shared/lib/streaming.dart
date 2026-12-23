@@ -154,30 +154,63 @@ class _PartialFile {
     _writer = null;
   }
 
-  Future<File> publish(String name, bool Function() active) {
-    final result = _publish(name, active);
+  // [flat]: straight into the chosen folder instead of a folder of its own.
+  Future<File> publish(String name, bool Function() active, {bool flat = false}) {
+    final result = _publish(name, active, flat);
     _pending = result.then<void>((_) {}, onError: (Object _) {});
     return result;
   }
 
-  Future<File> _publish(String name, bool Function() active) async {
+  Future<File> _publish(String name, bool Function() active, bool flat) async {
     final folder = _directory!;
-    final result = File('${folder.path}${Platform.pathSeparator}$name');
     if (!active() || _cleanup != null) throw const FormatException('Cancelled');
     if (name == '.most-part') {
       _committed = true;
       return file!;
     }
-    // Reserve the final name exclusively in our fresh per-transfer directory.
-    await result.create(exclusive: true);
+    var result = flat ? await _reserve(name) : null;
+    final beside = result != null;
+    if (result == null) {
+      // Reserve the final name exclusively in our fresh per-transfer directory.
+      result = File('${folder.path}${Platform.pathSeparator}$name');
+      await result.create(exclusive: true);
+    }
     try {
       if (!active() || _cleanup != null) throw const FormatException('Cancelled');
       await file!.rename(result.path);
       _committed = true;
-      return result;
     } finally {
       if (!_committed) await result.delete();
     }
+    if (beside) {
+      // The staging folder is empty now. Never delete it recursively.
+      try { await folder.delete(); } on FileSystemException { /* Not empty. */ }
+    }
+    return result;
+  }
+
+  // The final name in the chosen folder itself, "name (2).ext" when it is
+  // taken: an existing file is never replaced. Null when nothing could be
+  // reserved; the file then stays in a folder of its own.
+  Future<File?> _reserve(String name) async {
+    final slash = Platform.pathSeparator;
+    final base = root.path.endsWith(slash) ? root.path : '${root.path}$slash';
+    final dot = name.lastIndexOf('.');
+    final stem = dot > 0 ? name.substring(0, dot) : name;
+    final ending = dot > 0 ? name.substring(dot) : '';
+    for (var i = 1; i < 1000; i++) {
+      final target = File('$base${i == 1 ? name : '$stem ($i)$ending'}');
+      try {
+        if (await FileSystemEntity.type(target.path, followLinks: false) != FileSystemEntityType.notFound) continue;
+        await target.create(exclusive: true);
+        return target;
+      } on PathExistsException {
+        continue; // Taken a moment ago.
+      } on FileSystemException {
+        return null;
+      }
+    }
+    return null;
   }
 
   Future<void> discard() => _cleanup ??= _discard();
@@ -465,6 +498,7 @@ class IncomingFile {
     required String expectedHash,
     required bool Function() active,
     required Future<void> Function(File file) onSaved,
+    bool flat = false,
   }) async {
     try {
       await _verify(name, expectedHash);
@@ -476,7 +510,7 @@ class IncomingFile {
         await part.finish();
       }
       if (!active()) return;
-      final saved = await part.publish(name, active);
+      final saved = await part.publish(name, active, flat: flat);
       // The completed file is durable even if the acknowledgement fails.
       await onSaved(saved);
     } finally {
