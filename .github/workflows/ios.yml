@@ -34,6 +34,9 @@ jobs:
           flutter create --platforms=ios --project-name most --org pl.majestic --no-pub generated
           rm -rf generated/test
           cp app/pubspec.yaml generated/pubspec.yaml
+          cat ../shared/fonts/fonts.yaml >> generated/pubspec.yaml
+          mkdir -p generated/fonts
+          cp ../shared/fonts/*.ttf ../shared/fonts/*.txt generated/fonts/
           cp ../android/app/analysis_options.yaml generated/analysis_options.yaml
           cp ../android/app/lib/*.dart ../shared/lib/*.dart generated/lib/
           cp -R app/integration_test generated/integration_test

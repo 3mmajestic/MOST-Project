@@ -58,38 +58,33 @@ class TransferMeter {
   }
 }
 
-extension _TransferStats on MostHomeState {
+// One line for the transfer screen: while a file moves, and once it is done.
+// Exact figures are in the diagnostics.
+extension TransferStats on MostHomeState {
   String get liveStats {
-    final percent = '${TransferMeter.progress(transferBytes, transferTotal)}%';
-    final resumed = resumedFrom > 0
-        ? tr('wznowiono od ${TransferMeter.progress(resumedFrom, transferTotal)}%',
-            'resumed at ${TransferMeter.progress(resumedFrom, transferTotal)}%')
-        : null;
     final speed = meter.recent;
-    if (speed == null) {
-      return [percent, if (resumed != null) resumed, tr('Pomiar prędkości…', 'Measuring speed…')].join(' · ');
-    }
+    if (speed == null) return tr('Mierzę prędkość…', 'Measuring the speed…');
     final remaining = meter.eta(transferTotal);
+    final resumed = TransferMeter.progress(resumedFrom, transferTotal);
     return [
-      percent,
-      if (resumed != null) resumed,
-      '${sizeLabel(speed)}/s',
-      if (remaining != null) tr('Pozostało ~$remaining', '~$remaining left'),
-    ].join(' · ');
+      '${shortSize(speed, english)}/s',
+      if (remaining != null) tr('jeszcze ok. $remaining', 'about $remaining left'),
+      if (resumedFrom > 0) tr('wznowione od $resumed%', 'resumed at $resumed%'),
+    ].join(', ');
   }
 
   String get finalStats {
     final ms = transferClock.elapsedMilliseconds;
     final speed = TransferMeter.average(ms, transferBytes - resumedFrom);
-    if (speed == null) return transportLabel;
+    if (speed == null) return '';
     final time = ms < 60000
-        ? '${(ms / 1000).toStringAsFixed(1)} s'
+        ? '${(ms / 1000).toStringAsFixed(1).replaceFirst('.', english ? '.' : ',')} s'
         : TransferMeter.duration(ms ~/ 1000);
     return [
-      transportLabel,
-      '${tr("Średnio", "Average")} ${sizeLabel(speed)}/s (${TransferMeter.megabits(speed)})',
+      tr('Średnio ${shortSize(speed, false)}/s (${TransferMeter.megabits(speed)})',
+        'Average ${shortSize(speed, true)}/s (${TransferMeter.megabits(speed)})'),
       time,
-      if (resumedFrom > 0) tr('wznowiono od ${sizeLabel(resumedFrom)}', 'resumed at ${sizeLabel(resumedFrom)}'),
-    ].join(' · ');
+      if (resumedFrom > 0) tr('wznowione od ${shortSize(resumedFrom, false)}', 'resumed at ${shortSize(resumedFrom, true)}'),
+    ].join(', ');
   }
 }

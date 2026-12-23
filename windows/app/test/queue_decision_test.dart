@@ -27,8 +27,8 @@ void main() {
     }, client, state.sendFrame!);
     await tester.pumpAndSettle();
     expect(find.textContaining('Plik .apk'), findsOneWidget);
-    expect(find.textContaining('Akceptuj wszystkie'), findsNothing);
-    expect(find.text('Akceptuj .apk'), findsOneWidget);
+    expect(find.textContaining('Odbierz wszystkie'), findsNothing);
+    expect(find.text('Odbierz .apk'), findsOneWidget);
     expect(state.incomingFile, isNull);
     state.closeConnectionTransport();
     await tester.pumpWidget(const SizedBox.shrink());
@@ -55,10 +55,10 @@ void main() {
     await tester.ensureVisible(find.byType(Checkbox));
     await tester.tap(find.byType(Checkbox));
     await tester.pumpAndSettle();
-    final accept = tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Akceptuj (2)')).onPressed!;
+    final accept = tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Odbierz 2 pliki')).onPressed!;
     expect(frames,isEmpty);
-    await tester.ensureVisible(find.text('Odrzuć plik'));
-    await tester.tap(find.text('Odrzuć plik'));
+    await tester.ensureVisible(find.text('Odrzuć'));
+    await tester.tap(find.text('Odrzuć'));
     await tester.pumpAndSettle();
     await offer();
     await tester.pumpAndSettle();

@@ -79,13 +79,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(state.starts, discoveryOn ? 0 : 1);
       expect(state.attempts, ['192.168.1.24']);
-      expect(state.page, isEmpty);
-      expect(find.text('Porównaj kody'), findsOneWidget);
-      expect(find.text('Potwierdź').hitTestable(), findsOneWidget);
+      expect(state.page, 'device');
+      expect(find.text('Ten sam\nkod?'), findsOneWidget);
+      expect(find.text('Tak, taki sam').hitTestable(), findsOneWidget);
       expect(state.verified, isFalse);
       expect(state.localApproved, isFalse);
       expect(state.remoteApproved, isFalse);
-      await tester.tap(find.text('Odrzuć'));
+      await tester.tap(find.text('Różni się, rozłącz'));
       await tester.pumpAndSettle();
       expect(state.connection, isNull);
       expect(state.attempts, hasLength(1));
@@ -130,10 +130,11 @@ void main() {
       expect(find.byType(SnackBar), findsOneWidget);
       state.failDiscovery = state.failConnect = false;
       await tester.enterText(find.byType(TextField), '192.168.1.26');
-      await tester.tap(find.text(udpFailure ? 'Włącz wykrywanie i połącz' : 'Połącz'));
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton,
+          udpFailure ? 'Włącz widoczność i połącz' : 'Połącz')).onPressed!();
       await tester.pumpAndSettle();
       expect(state.attempts.last, '192.168.1.26');
-      expect(find.text('Porównaj kody'), findsOneWidget);
+      expect(find.text('Ten sam\nkod?'), findsOneWidget);
     });
   }
 
@@ -145,11 +146,13 @@ void main() {
     final s = tester.state<MostHomeState>(find.byType(MostHome));
     String sent(String kind) => jsonDecode(utf8.decode(s.discoveryPacket(kind)))['name'];
     expect(sent('hello'),'Laptop');
-    await tester.tap(find.text('Ustawienia'));
+    await tester.tap(find.byTooltip('Ustawienia'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'Telefon');
     expect(sent('hello'),'Laptop');
     expect(sent('reply'),'Laptop');
+    await tester.ensureVisible(find.text('Zapisz nazwę'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Zapisz nazwę'));
     await tester.pumpAndSettle();
     expect(sent('reply'),'Telefon');
@@ -171,10 +174,14 @@ void main() {
     expect(parseManifest(rows,2,'x',2),isEmpty);
     expect(parseManifest([['x',1],['../bad',1]],2,'x',1),isEmpty);
   });
-  test('History stores only name, size, status and date',(){
+  test('History stores only name, size, status, date and the device',(){
     final record=TransferEntry('plik.jpg',15,true,DateTime.utc(2026));
     expect(jsonDecode(record.encode()),['plik.jpg',15,'received','2026-01-01T00:00:00.000Z']);
     expect(TransferEntry.decode(record.encode())!.received,isTrue);
     expect(TransferEntry.decode('["bad",1,"sent","bad date"]'),isNull);
+    final named=TransferEntry('plik.jpg',15,false,DateTime.utc(2026),device:'Laptop');
+    expect(jsonDecode(named.encode()),['plik.jpg',15,'sent','2026-01-01T00:00:00.000Z','Laptop']);
+    expect(TransferEntry.decode(named.encode())!.device,'Laptop');
+    expect(TransferEntry.decode('["a",1,"sent","2026-01-01T00:00:00.000Z","x\\u202Ey"]')!.device,isEmpty);
   });
 }

@@ -20,8 +20,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'device_profile.dart';
 
-part 'phone_cards.dart';
-part 'artwork.dart';
+part 'look.dart';
+part 'tiles.dart';
+part 'screens.dart';
+part 'history_view.dart';
+part 'pairing.dart';
 part 'queue_consent.dart';
 part 'streaming.dart';
 part 'wire_frames.dart';
@@ -30,7 +33,6 @@ part 'receipt_safety.dart';
 part 'desktop.dart';
 part 'preferences.dart';
 part 'interface.dart';
-part 'transfers.dart';
 part 'updater.dart';
 part 'diagnostics.dart';
 part 'news.dart';
@@ -117,7 +119,7 @@ Future<void> main() async {
       exit(1);
     }
   }
-  freeSpaceProbe = _DesktopActions.freeSpace;
+  freeSpaceProbe = DesktopActions.freeSpace;
   if (Platform.isWindows) nativeFileHash = windowsFileHash;
   final frame = await _prepareWindow();
   SharedPreferences? preferences;
@@ -224,27 +226,25 @@ class MostApp extends StatefulWidget {
 
 class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   final messenger = GlobalKey<ScaffoldMessengerState>();
-  final scroll = ScrollController();
   SharedPreferences? get prefs => widget.preferences;
   bool get live => widget.live;
   bool get customFrame => widget.customFrame;
   bool welcome = false, autoDiscover = false, motion = false;
-  bool keepHistory = false, sound = false, quick = false;
+  bool keepHistory = false, sound = false;
   String language = 'pl', appearance = 'dark', downloadDir = '';
   String savedName = Platform.localHostname;
   String? outgoingName, hoverPeer;
   final recent = <TransferEntry>[];
   // Where files sent since the start are, for "Send again" (send_again.dart).
   final sentFiles = <TransferEntry, PlatformFile>{};
-  final searchHistory = TextEditingController();
-  final searchFocus = FocusNode();
-  bool? historyDirection;
+  // Where the user is and how they got there (screens.dart).
+  String page = '';
+  final trail = <String>[];
   bool toTray = false, notices = false, updateCheck = false;
   final updates = UpdateController();
   final transferDiag = TransferDiagnostics();
   int _shellRevision = 0;
-  // What's new panel and the advanced settings page.
-  bool showNews = false, newsNever = false, newsLogOpen = false, advanced = false, security = false;
+  bool showNews = false, newsNever = false, newsLogOpen = false;
   // The changelog was opened from Settings → About, not after an update.
   bool newsFromAbout = false;
   // The development-build warning has not been accepted for this version.
@@ -269,19 +269,12 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   bool get decisionPending => connection != null &&
       (!verified || transferPhase == 'incoming' || transferPhase == 'choosing');
 
-  Iterable<TransferEntry> get historyMatches {
-    final query = searchHistory.text.trim().toLowerCase();
-    return recent.where((row) =>
-        (historyDirection == null || historyDirection == row.received) &&
-        row.filename.toLowerCase().contains(query));
-  }
-
   void _syncDesktop() {
-    if (live && Platform.isWindows) unawaited(_DesktopActions(this).configureShell());
+    if (live && Platform.isWindows) unawaited(DesktopActions(this).configureShell());
   }
 
   void _notify(String kind) {
-    if (live && Platform.isWindows && notices) unawaited(_DesktopActions(this).notifyShell(kind));
+    if (live && Platform.isWindows && notices) unawaited(DesktopActions(this).notifyShell(kind));
   }
 
   void changeShell({bool? tray, bool? notifications}) {
@@ -295,23 +288,17 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.light);
   bool get animate => motion && !WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
   String tr(String pl, String en) => polish ? pl : en;
-  String translated(String value) => polish ? value : translateStatus(value);
+  bool get english => !polish;
+  String translate(String value) => polish ? value : translateStatus(value);
   void update(VoidCallback action) {
     if (mounted) setState(action);
-  }
-  void top() {
-    if (scroll.hasClients) scroll.jumpTo(0);
-  }
-  void navigate(int value) {
-    top();
-    update(() { tab = value; advanced = false; security = false; });
   }
   void error(String message) {
     final bar = messenger.currentState;
     final context = messenger.currentContext;
     if (bar == null || context == null) return;
     bar.hideCurrentSnackBar();
-    bar.showSnackBar(mostToast(context, translated(message), light: light, accent: accent));
+    bar.showSnackBar(mostToast(context, translate(message), look: look));
   }
   Future<void> persist(String key, Object value) async {
     final store = prefs;
@@ -383,21 +370,24 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       }
     }
     if (!keepHistory) return;
-    final entry = TransferEntry(filename, bytes, received, DateTime.now());
+    final entry = TransferEntry(filename, bytes, received, DateTime.now(), device: sessionName);
     update(() {
       recent.insert(0, entry);
       if (recent.length > 50) recent.removeLast();
     });
     unawaited(persist('recent', recent.map((e) => e.encode()).toList()));
   }
-  void clearHistory() {
+  // One entry, or all of them.
+  void forgetHistory([TransferEntry? entry]) {
     update(() {
-      recent.clear();
-      sentFiles.clear();
-      searchHistory.clear();
-      historyDirection = null;
+      if (entry == null) {
+        recent.clear();
+      } else {
+        recent.removeWhere((row) => identical(row, entry));
+      }
+      sentFiles.removeWhere((row, _) => !recent.contains(row));
     });
-    unawaited(persist('recent', <String>[]));
+    unawaited(persist('recent', recent.map((e) => e.encode()).toList()));
   }
   Future<void> cleanPartials({bool all = false}) async {
     try {
@@ -458,7 +448,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     }
     // Loaded early: the QR code carries the identity key.
     if (live) unawaited(identities.identity.then((_) => update(() {})));
-    partials.hide = _DesktopActions.hideFolder;
+    partials.hide = DesktopActions.hideFolder;
     unawaited(cleanPartials());
     // Leftovers of a crash or a forced close in the usual download folder.
     if (live && downloadDir.isNotEmpty) {
@@ -502,27 +492,16 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     sweep?.cancel();
     subscription?.cancel();
     socket?.close();
-    searchFocus.dispose();
-    searchHistory.dispose();
     name.dispose();
-    scroll.dispose();
     super.dispose();
   }
   @override
   Widget build(BuildContext context) => _Interface(this).application();
 
-  Color get bg => light ? const Color(0xfff7f8fb) : const Color(0xff111215);
-  Color get panel => light ? Colors.white : const Color(0xff1b1d22);
-  Color get side => light ? Colors.white : const Color(0xff17181d);
-  Color get edge => light ? const Color(0xffdedfe6) : const Color(0xff303239);
-  Color get accent => light ? const Color(0xffab400e) : const Color(0xffffab7b);
-  Color get muted => light ? const Color(0xff626573) : const Color(0xffb3b5bd);
-  Color get good => light ? const Color(0xff216c49) : const Color(0xff77dbac);
-  Color get tint => light ? const Color(0xffffe8d9) : const Color(0xff382a25);
+  Look get look => Look.mode(light);
   Duration get speed => Duration(milliseconds: animate ? 220 : 0);
 
   final _layout = _WindowLayout();
-  int tab = 1;
   ServerSocket? connectionServer;
   Socket? connection;
   bool connecting = false;
@@ -599,23 +578,6 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   int offerSerial = 0;
   bool get canContinue => transferPhase == 'done' && repeatAllowed && verified;
 
-  void prepareNext() {
-    if (!canContinue) return;
-    top();
-    update(() {
-      clearTransfer();
-      tab = 1;
-    });
-  }
-
-  void cancelTransfer() {
-    if (connection == null || !verified || transferPhase == 'idle' || transferPhase == 'done') return;
-    final reason = transferPhase == 'awaiting'
-        ? 'Nie otrzymano potwierdzenia zapisu'
-        : 'Anulowano transfer i rozłączono';
-    cancelWith(reason);
-  }
-
   String? verificationCode;
   SessionApproval approval = SessionApproval();
   bool get localApproved => approval.local;
@@ -662,9 +624,9 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   void finishApproval() {
     if (!verified) return;
     _rememberPeer();
+    sessionConfirmed();
     handshakeTimer?.cancel();
     handshakeClock.stop();
-    top();
     connectionStatus = 'Obie strony potwierdziły kod';
   }
   void resetHandshake() {
@@ -685,6 +647,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     if (incomingText == null) _nextText();
     identityWarning = false;
     trustOnApprove = live;
+    codeHeld = moreWaiting = false;
   }
   // Transfers run in shared/transfer_flow.dart.
   Future<void> handleTransfer(Map<String,dynamic> message, Socket client, SendMessage send) =>
@@ -703,18 +666,73 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       'Not enough disk space: $need needed, $free free.');
   void tell(String kind) => _notify(kind);
   void showTransfer({bool incoming = false}) {
-    top();
-    if (incoming && !quick) tab = 0;
+    if (!incoming) page = 'transfer';
   }
-  void showQueue() {
-    top();
-    tab = 1;
-  }
-  // The transfer panel shows the reason; only a full disk also needs a toast.
+  void showQueue() => page = '';
   void stopOutgoing(String reason) {
     update(() => clearTransfer(status: reason));
-    if (reason == 'Odbiorca ma za mało wolnego miejsca na ten plik') error(reason);
+    error(reason);
   }
+
+  // Platform side of the screens (screens.dart).
+  // The code is known but not shown yet (session_flow.dart).
+  bool codeHeld = false;
+  // Tapped a device while something waited: it goes there once confirmed.
+  bool sendOnConnect = false;
+  // Files added during a transfer follow it.
+  bool moreWaiting = false;
+  // A text written before a device was chosen.
+  String? waitingText;
+  // The other device of this session, for the history.
+  String sessionName = '';
+  bool get pickerBusy => picking || packing;
+  bool get historyOn => keepHistory;
+  // Pausing is only on Android so far.
+  bool get canPause => false;
+  bool get paused => false;
+  bool pauseAfter = false;
+  void togglePause(bool seen) {}
+  void pulse() {} // no haptics on a computer
+  void pageOpened(String value) {}
+  String get thisDevice => tr('Ten komputer', 'This computer');
+  String get dropHint => tr('Upuść tu pliki lub folder albo kliknij i wybierz.', 'Drop files or a folder here, or click to choose.');
+  String get folderWord => 'Folder';
+  Glyph get folderGlyph => Glyph.folder;
+  // Files can be dropped on the start tile, on any device and on the open
+  // device. Nothing is taken while a question or a window is in front.
+  Widget dropZone({required Widget child, String? peer, bool session = false}) {
+    if (!live) return child;
+    return DropTarget(
+      enable: !covered,
+      onDragEntered: (_) => update(() {
+        if (peer == null) {
+          dragging = true;
+        } else {
+          hoverPeer = peer;
+        }
+      }),
+      onDragExited: (_) => update(() {
+        if (peer == null) {
+          dragging = false;
+        } else if (hoverPeer == peer) {
+          hoverPeer = null;
+        }
+      }),
+      onDragDone: (details) => unawaited(dropped(details, peer: peer, session: session)),
+      child: child,
+    );
+  }
+  String get _savedFolder => lastSavedPath == null ? '' : File(lastSavedPath!).parent.path;
+  VoidCallback? get openSaved => _savedFolder.isEmpty ? null : () => unawaited(openDirectory(_savedFolder));
+  String get savedWhere => _savedFolder.isEmpty ? tr('Plik zapisany.', 'File saved.') : tr('Zapisano w: $_savedFolder', 'Saved to: $_savedFolder');
+  String get receiveWhere => downloadDir.isEmpty ? tr('Folder zapisu wybierzesz za chwilę.', 'You choose the folder next.')
+      : tr('Trafi do: $downloadDir.', 'Goes to: $downloadDir.');
+  void setHistory(bool on) {
+    preference('keepHistory', on, () => keepHistory = on);
+    if (!on) forgetHistory();
+  }
+  void setVisible(bool on) => changeDiscovery(on);
+  void flipLanguage() => chooseLanguage(english ? 'pl' : 'en');
   // The folder of an approved queue, the saved download folder, or a dialog.
   Future<String?> chooseFolder(QueueConsent? grant) async {
     final client = connection;
@@ -740,12 +758,9 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
 
   void attachConnection(Socket client, {required bool initiator}) {
     connection = client;
+    if (!initiator) sendOnConnect = false;
     resetHandshake();
-    top();
-    setState(() {
-      connectionStatus = 'Uzgadnianie kluczy…';
-      if (!initiator && !quick) tab = 0;
-    });
+    setState(() => connectionStatus = 'Uzgadnianie kluczy…');
     unawaited(runHandshake(client, initiator));
   }
   // The handshake and the encrypted session (shared/session_flow.dart).
@@ -760,7 +775,6 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     final peer = peers[selectedPeer];
     if (peer == null || connecting || connection != null || socket == null) return;
     final generation = connectionGeneration;
-    top();
     setState(() { connecting = true; connectionStatus = 'Łączenie…'; });
     try {
       final client = await Socket.connect(peer.$2, 45874, timeout: const Duration(seconds: 5));
@@ -768,7 +782,10 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       attachConnection(client, initiator: true);
     } catch (e) {
       if (mounted && generation == connectionGeneration) {
-        setState(() => connectionStatus = 'Nie udało się połączyć TCP: $e');
+        setState(() {
+          networkLog('TCP → ${peer.$2}: $e');
+          connectionStatus = 'Nie udało się połączyć. Otwórz Flit na drugim urządzeniu i sprawdź, czy oba są w tej samej sieci.';
+        });
         error(connectionStatus);
       }
     } finally {
@@ -778,6 +795,8 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   void disconnectConnection({String reason = 'Rozłączono'}) {
     if (transferPhase != 'idle' && transferPhase != 'done') _notify('stopped');
     resetHandshake();
+    leaveSession();
+    sendOnConnect = false;
     connection?.destroy();
     connection = null;
     if (mounted) {
@@ -787,6 +806,8 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   }
   void closeConnectionTransport() {
     resetHandshake();
+    leaveSession();
+    sendOnConnect = false;
     connectionGeneration++;
     connecting = false;
     connection?.destroy();
@@ -844,7 +865,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   Set<String> broadcastTargets = {'255.255.255.255'};
   bool refreshingTargets = false;
   void networkLog(String message) {
-    message = translated(message);
+    message = translate(message);
     networkLogs.insert(0, '${DateTime.now().toLocal().toString().substring(11,19)}  $message');
     if (networkLogs.length > 40) networkLogs.removeLast();
   }
@@ -1057,34 +1078,14 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       }
     });
   }
-  Future<void> pick() async {
-    if (picking || decisionPending || transferPhase != 'idle') return;
+  // [more]: during a transfer, for the next one.
+  Future<void> pick({bool more = false}) async {
+    if (picking || decisionPending || (!more && transferPhase != 'idle')) return;
     setState(() => picking = true);
     try {
       final result = await FilePicker.platform.pickFiles(allowMultiple: true, withData: false);
       if (result != null) addFiles(result.files);
     } catch (_) { if (mounted) error('Nie udało się wybrać plików.'); }
     finally { if (mounted) setState(() => picking = false); }
-  }
-  Future<void> drop(DropDoneDetails details) async {
-    if (!mounted || decisionPending || transferPhase != 'idle' || packing) return;
-    setState(() => dragging = false);
-    final incoming = <PlatformFile>[];
-    bool skipped = false;
-    for (final f in details.files) {
-      try {
-        final type = await FileSystemEntity.type(f.path);
-        if (type == FileSystemEntityType.directory) {
-          // A dropped folder travels as one ZIP, like on Android.
-          final zip = await _Folders(this).addFolder(f.path);
-          if (zip == null) { skipped = true; } else { incoming.add(zip); }
-          continue;
-        }
-        if (type != FileSystemEntityType.file) { skipped = true; continue; }
-        incoming.add(PlatformFile(name: f.name, path: f.path, size: await f.length()));
-      } catch (_) { skipped = true; }
-    }
-    addFiles(incoming);
-    if (skipped && mounted) error('Pominięto niedostępne pliki.');
   }
 }

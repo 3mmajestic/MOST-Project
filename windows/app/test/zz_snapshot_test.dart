@@ -2,10 +2,10 @@
 // MOST_SNAPSHOTS=1 (manual CI run with "snapshots"), never in normal tests.
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:most/device_profile.dart';
 import 'package:most/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -34,36 +34,113 @@ Future<void> _fonts() async {
   await load('Segoe UI', roboto);
   await load('monospace', (n) => n.toLowerCase() == 'roboto-medium.ttf');
   await load('MaterialIcons', (n) => n.toLowerCase().startsWith('materialicons-regular'));
+  // The app's own letters.
+  for (final (family, start) in [(displayFont, 'Bricolage'), (textFont, 'DMSans')]) {
+    final loader = FontLoader(family);
+    for (final f in Directory('fonts').listSync().whereType<File>()
+        .where((f) => f.uri.pathSegments.last.startsWith(start) && f.path.endsWith('.ttf'))) {
+      loader.addFont(Future.value(ByteData.sublistView(await f.readAsBytes())));
+    }
+    await loader.load();
+  }
 }
 
-void withPeers(MostHomeState s) {
-  s.tab = 1;
+class _Peer extends Fake implements Socket {
+  @override
+  InternetAddress get remoteAddress => InternetAddress('192.168.1.24');
+  @override
+  void destroy() {}
+}
+
+void _nearby(MostHomeState s) {
   s.socket = _Udp();
-  s.peers['a'] = ('Laptop salon', '192.168.1.24', DateTime.now());
-  s.peers['b'] = ('DESKTOP-KUBA', '192.168.1.32', DateTime.now());
-  s.peers['c'] = ('Pixel', '192.168.1.112', DateTime.now());
-  s.phones['c'] = const PhoneProfile('Google Pixel 9');
+  s.addresses = ['192.168.1.32', '172.20.0.1'];
+  s.rememberPeer('a', 'Laptop salon', '192.168.1.24', {});
+  s.rememberPeer('b', 'Pixel 9', '192.168.1.112', {'device': 'android', 'model': 'Google Pixel 9'});
+  s.rememberPeer('c', 'DESKTOP-BIURO', '192.168.1.33', {});
+  s.trust.remember(PeerIdentity('k', '1A2B 3C4D 5E6F 7081 92A3'), 'Laptop salon');
+}
+
+void _files(MostHomeState s) => s.files.addAll([
+  PlatformFile(name: 'wakacje.zip', path: 'a', size: 1326291000),
+  PlatformFile(name: 'raport-2026.pdf', path: 'b', size: 412000),
+  PlatformFile(name: 'zdjecie.jpg', path: 'c', size: 3200000),
+]);
+
+void _linked(MostHomeState s) {
+  _nearby(s);
+  s.connection = _Peer();
+  s.approval.local = s.approval.remote = true;
+  s.peerTrusted = true;
+  s.sendFrame = (_) async {};
+  s.keepHistory = true;
+  final now = DateTime.now();
+  s.recent.addAll([
+    TransferEntry('wakacje.zip', 1288490188, false, now, device: 'Laptop salon'),
+    TransferEntry('zdjecia-domek.zip', 88080384, true, now.subtract(const Duration(days: 1)), device: 'Laptop salon'),
+    TransferEntry('faktura-12.pdf', 317440, false, DateTime(2026, 12, 20, 10, 12), device: 'Laptop salon'),
+  ]);
+  s.sentFiles[s.recent.first] = PlatformFile(name: 'wakacje.zip', path: '/x', size: 1);
+}
+
+void _sending(MostHomeState s) {
+  _linked(s);
+  s.batch = [PlatformFile(name: 'raport-2026.pdf', size: 50331648)];
+  s.outgoingName = 'raport-2026.pdf';
+  s.transferPhase = 'sending';
+  s.transferTotal = 50331648;
+  s.transferBytes = 32505856;
+  s.meter..sample(1000, 12000000)..sample(2000, 24500000);
 }
 
 void main() {
   final enabled = Platform.environment['MOST_SNAPSHOTS'] == '1';
   if (enabled) autoUpdateGoldenFiles = true;
-  final scenarios = <String, void Function(MostHomeState s)>{
-    '01_quick': (s) { withPeers(s); s.quick = true; },
-    '02_quick_empty': (s) { s.tab = 1; s.socket = _Udp(); s.quick = true; },
-    '03_send': withPeers,
-    '04_news_about': (s) { s.showNews = true; s.newsFromAbout = true; },
-    '05_news_update': (s) { s.showNews = true; },
-    '06_risk': (s) { s.riskPending = true; },
-    '07_security': (s) { s.tab = 3; s.security = true; },
-    '10_security_devices': (s) {
-      s.tab = 3;
-      s.security = true;
-      s.trust.remember(PeerIdentity('a', '1A2B 3C4D 5E6F 7081 92A3'), 'Google Pixel 9');
-      s.trust.remember(PeerIdentity('b', 'B1C2 D3E4 F506 1728 394A'), 'Laptop salon');
-    },
-    '08_text_in': (s) { s.incomingText = 'Hasło do Wi-Fi w biurze: zielona-łódka-42\nPokój 3, drugie piętro'; },
-    '09_text_out': (s) { s.tab = 1; s.composingText = true; },
+  const wide = Size(1280, 800);
+  final scenarios = <String, (Size, void Function(MostHomeState s))>{
+    '01_start': (wide, (s) { _nearby(s); s.keepHistory = true; s.recent.add(TransferEntry('wakacje.zip', 5, false, DateTime.now())); }),
+    '02_start_files': (wide, (s) { _nearby(s); _files(s); }),
+    '03_start_empty': (wide, (s) {}),
+    '04_start_small': (const Size(440, 640), _nearby),
+    '05_start_default': (const Size(1264, 681), _nearby),
+    '06_device': (wide, (s) { _linked(s); s.page = 'device'; }),
+    '07_drop': (wide, (s) { _linked(s); s.page = 'device'; s.dragging = true; }),
+    '08_drop_start': (wide, (s) { _nearby(s); s.hoverPeer = 'b'; }),
+    '09_sending': (wide, (s) { _sending(s); s.page = 'transfer'; }),
+    '10_moving': (wide, _sending),
+    '11_received': (wide, (s) {
+      _linked(s);
+      s.page = 'transfer';
+      s.incomingName = 'zdjecia-domek.zip';
+      s.incomingCount = s.incomingIndex = 1;
+      s.repeatAllowed = true;
+      s.lastSavedPath = '/home/kuba/Pobrane/MOST-ab12/zdjecia-domek.zip';
+      s.transferPhase = 'done';
+      s.transferTotal = s.transferBytes = 88080384;
+    }),
+    '12_offer': (wide, (s) {
+      _linked(s);
+      s.incomingName = 'zdjecia-domek.zip';
+      s.transferTotal = 88080384;
+      s.transferPhase = 'incoming';
+    }),
+    '13_code': (wide, (s) {
+      _nearby(s);
+      s.connection = _Peer();
+      s.verificationCode = '4F2A91C7D03E7B58';
+      s.approveSession = () async {};
+      s.peerIdentity = PeerIdentity('AAAA', 'A1B2 C3D4 E5F6 0718 9A0B');
+    }),
+    '14_link': (const Size(1280, 900), (s) { _nearby(s); s.page = 'link'; }),
+    '15_history': (wide, (s) { _linked(s); s.page = 'history'; }),
+    '16_settings': (const Size(1280, 2400), (s) => s.page = 'settings'),
+    '17_security': (const Size(1280, 1500), (s) => s.page = 'security'),
+    '18_welcome': (wide, (s) => s.welcome = true),
+    '19_risk': (wide, (s) => s.riskPending = true),
+    '20_news': (const Size(1280, 1100), (s) { _nearby(s); s.showNews = true; }),
+    '21_text_out': (wide, (s) { _nearby(s); s.composingText = true; }),
+    '22_light_start': (wide, (s) { _nearby(s); s.appearance = 'light'; }),
+    '23_light_device': (wide, (s) { _linked(s); s.appearance = 'light'; s.page = 'device'; }),
   };
 
   setUpAll(() async {
@@ -72,27 +149,19 @@ void main() {
 
   for (final entry in scenarios.entries) {
     testWidgets('snapshot ${entry.key}', (tester) async {
+      final (size, setup) = entry.value;
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = Size(1280, entry.key == '10_security_devices' ? 2400 : 900);
+      tester.view.physicalSize = size;
       addTearDown(tester.view.reset);
-      SharedPreferences.setMockInitialValues({'language': 'pl', 'welcomed': true});
+      SharedPreferences.setMockInitialValues({'language': 'pl', 'onboarded': true});
       final prefs = await SharedPreferences.getInstance();
-      await tester.pumpWidget(MostApp(preferences: prefs));
+      await tester.pumpWidget(MostApp(preferences: prefs, customFrame: true));
       await tester.pumpAndSettle();
       final state = tester.state<MostHomeState>(find.byType(MostApp));
-      state.update(() {
-        state.welcome = false;
-        entry.value(state);
-      });
-      // Not pumpAndSettle: some screens animate for as long as they are open.
-      for (var i = 0; i < 12; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      if (entry.key == '10_security_devices') {
-        await tester.tap(find.byKey(const ValueKey('identity-renew')));
-        await tester.pump(const Duration(milliseconds: 300));
-      }
+      state.update(() => setup(state));
+      await tester.pumpAndSettle();
       await expectLater(find.byType(MostApp), matchesGoldenFile('snapshots/${entry.key}.png'));
+      await tester.pumpWidget(const SizedBox.shrink());
     }, skip: !enabled);
   }
 }

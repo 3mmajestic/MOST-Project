@@ -12,9 +12,10 @@ void main() {
     MostHomeState state() => tester.state<MostHomeState>(find.byType(MostHome));
     Map packet(String kind) => jsonDecode(utf8.decode(state().discoveryPacket(kind))) as Map;
     expect(packet('hello').containsKey('model'),isFalse);
-    await tester.tap(find.text('Ustawienia'));
+    await tester.tap(find.byTooltip('Ustawienia'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Model telefonu'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Model telefonu'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(SwitchListTile));

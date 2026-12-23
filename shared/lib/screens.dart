@@ -1,0 +1,933 @@
+part of 'main.dart';
+
+// GUI 3.0, the screens both apps share: start, a device, a transfer, the code
+// to compare, an offer, the queue. They run on the app's state, like
+// session_flow.dart; each main.dart provides the platform side ("Platform
+// side of the screens").
+//
+// A device has one colour everywhere: on its tile, on its own screen, while
+// files move and in the questions about it (ToneBook in look.dart).
+
+final _laptopName = RegExp('laptop|notebook|book', caseSensitive: false);
+
+// How the other device is shown: from discovery, so only a hint.
+class PeerLook {
+  const PeerLook(this.name, this.glyph, this.tone);
+  final String name;
+  final Glyph glyph;
+  final DeviceTone tone;
+}
+
+extension Screens on MostHomeState {
+  // ----------------------------------------------------------- Moving around
+
+  // The page on screen. The pages of a session give way when it is over.
+  String get shownPage {
+    if (welcome) return 'welcome';
+    final linked = connection != null || connecting;
+    if (page == 'transfer' && transferPhase == 'idle') return linked ? 'device' : '';
+    return page == 'device' && !linked ? '' : page;
+  }
+
+  void openPage(String value) {
+    if (asksCode || asksOffer) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    pulse();
+    update(() {
+      final from = shownPage;
+      if (from.isEmpty) {
+        trail.clear();
+      } else if (from != value) {
+        trail.add(from);
+      }
+      page = value;
+      pageOpened(value);
+    });
+  }
+
+  void goBack() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    pulse();
+    if (shownPage == 'transfer' && transferDone) {
+      finishTransfer();
+      return;
+    }
+    update(() => page = trail.isEmpty ? '' : trail.removeLast());
+  }
+
+  // The session is over: its pages must not come back with the next one.
+  void leaveSession() {
+    bool ofSession(String value) => value == 'device' || value == 'transfer';
+    trail.removeWhere(ofSession);
+    if (ofSession(page)) page = '';
+  }
+
+  // ------------------------------------------------------ Questions first
+
+  // The code is held back for a moment: trusted devices and QR pairing
+  // confirm themselves, so for them the question never appears.
+  bool get asksCode => connection != null && !verified && verificationCode != null && !codeHeld;
+  bool get asksOffer => connection != null && verified && incomingName != null && transferPhase == 'incoming';
+
+  // ------------------------------------------------------------ Who is there
+
+  PeerLook _lookOf(String id, String label) => PeerLook(label, phones.containsKey(id) ? Glyph.phone
+      : _laptopName.hasMatch(label) ? Glyph.laptop : Glyph.computer, toneBook.of(label));
+
+  // The device of this session, or the one being connected to.
+  PeerLook get sessionPeer {
+    final address = linkedAddress ?? peers[selectedPeer]?.$2;
+    for (final entry in peers.entries) {
+      if (entry.value.$2 == address) return _lookOf(entry.key, entry.value.$1);
+    }
+    return PeerLook(tr('Drugie urządzenie', 'Other device'), Glyph.computer, toneBook.of(address ?? ''));
+  }
+
+  // A tap on a device: its screen and a connection to it. What waits on the
+  // start screen goes there once the session is confirmed. The other side
+  // still decides whether to take it.
+  Future<void> openDevice(String id) async {
+    final target = peers[id];
+    if (target == null || connecting || starting) return;
+    if (connection != null) {
+      if (linkedAddress == target.$2) {
+        openPage('device');
+        if (verified && transferPhase == 'idle') await sendWaiting();
+        return;
+      }
+      if (transferPhase != 'idle' && transferPhase != 'done') {
+        error(tr('Poczekaj, aż skończy się bieżący transfer.', 'Wait until the current transfer ends.'));
+        return;
+      }
+      disconnectConnection();
+    }
+    selectedPeer = id;
+    sendOnConnect = files.isNotEmpty || waitingText != null;
+    openPage('device');
+    await connectPeer();
+    if (mounted && connection == null) update(leaveSession);
+  }
+
+  // Both sides confirmed the session (session_flow.dart).
+  void sessionReady() {
+    if (!sendOnConnect) return;
+    sendOnConnect = false;
+    unawaited(sendWaiting());
+  }
+
+  Future<void> sendWaiting() async {
+    final text = waitingText;
+    if (text != null && await sendText(text)) update(() => waitingText = null);
+    if (mounted && files.isNotEmpty) await offerFile();
+  }
+
+  // Files chosen on the screen of a connected device go straight to it.
+  Future<void> sendChosen(Future<void> Function() choose) async {
+    final link = connection;
+    await choose();
+    if (!mounted || link == null || !identical(connection, link) || files.isEmpty) return;
+    await offerFile();
+  }
+
+  // "Add more" while files are on their way: they follow as the next
+  // transfer, which the recipient accepts or declines like any other.
+  Future<void> addMore() async {
+    final link = connection;
+    final before = files.length;
+    await pick(more: true);
+    if (!mounted || link == null || !identical(connection, link) || files.length <= before) return;
+    moreWaiting = true;
+    await sendMore();
+  }
+
+  Future<void> sendMore() async {
+    if (!moreWaiting || !canContinue || files.isEmpty || batchSent < batchCount) return;
+    moreWaiting = false;
+    update(clearTransfer);
+    await offerFile();
+  }
+
+  // ----------------------------------------------------------------- Start
+
+  Widget startScreen() {
+    final shown = [for (final entry in peers.entries) (entry.key, entry.value.$1, entry.value.$2)];
+    final moving = transferPhase != 'idle';
+    final problem = discoveryProblem;
+    return LayoutBuilder(builder: (context, box) {
+      final wide = isWide(box);
+      final gap = tileGap(wide);
+      // The last cell holds the QR tile; with an even number of devices it
+      // gets a row of its own.
+      final odd = shown.length.isOdd;
+      final rows = shown.isEmpty ? 1 : (shown.length + 1) ~/ 2;
+      final hero = wide ? 0.0 : (box.maxHeight * .34).clamp(200.0, 270.0).toDouble();
+      final others = (odd ? 0 : 72 + gap) + (moving ? 118 + gap : 0) + 72 + 64;
+      final room = (box.maxHeight - hero - others - gap * (rows + 1)) / rows;
+      final height = room.clamp(150.0, wide ? 320.0 : 230.0).toDouble();
+      Widget cell(int i) => Expanded(child: i < shown.length
+          ? deviceTile(shown[i].$1, shown[i].$2, shown[i].$3, big: wide) : _addTile(wide));
+      final list = <Widget>[
+        if (shown.isEmpty) SizedBox(height: height, child: _nobodyTile())
+        else for (var row = 0; row < rows; row++) SizedBox(height: height, child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            cell(row * 2), SizedBox(width: gap), cell(row * 2 + 1),
+          ])),
+        if (!odd) ActionTile(key: const ValueKey('open-link'), glyph: Glyph.qr, chevron: true,
+          label: tr('Dodaj kodem QR', 'Add with a QR code'), onPressed: () => openPage('link')),
+        if (moving) _movingTile(),
+        _historyTile(),
+        _discoveryNote(problem),
+      ];
+      if (wide) {
+        return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(flex: 13, child: _startTile(true)),
+          SizedBox(width: gap),
+          Expanded(flex: 12, child: SingleChildScrollView(primary: false, child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch, children: spaced(list, gap)))),
+        ]);
+      }
+      return SingleChildScrollView(key: const ValueKey('start'), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: spaced([
+          SizedBox(height: hero, child: _startTile(false)), ...list,
+        ], gap)));
+    });
+  }
+
+  // What is to be sent: nothing yet, or files and a text waiting for a device.
+  Widget _startTile(bool wide) {
+    final waiting = files.isNotEmpty || waitingText != null;
+    final idle = transferPhase == 'idle';
+    final free = idle && !pickerBusy;
+    final title = files.isEmpty
+        ? waitingText == null ? tr('Co\nwysyłamy?', 'What are\nwe sending?') : tr('Tekst\ngotowy', 'Text\nready')
+        : waitingText == null ? filesWord(files.length, english)
+        : '${filesWord(files.length, english)}\n${tr('i tekst', 'and a text')}';
+    final line = files.isNotEmpty ? '${shortSize(_queueBytes, english)}: ${_queueNames()}'
+        : waitingText != null ? tr('Teraz wybierz urządzenie.', 'Now choose a device.')
+        : dropHint;
+    return dropZone(child: TileBox(
+      key: const ValueKey('start-tile'),
+      color: brandOrange, radius: wide ? 40 : 32, padding: EdgeInsets.all(wide ? 36 : 22),
+      outline: dragging ? tilePaper : null,
+      onTap: !free ? null : files.isNotEmpty ? () => openPage('queue') : () => unawaited(pick()),
+      art: [Positioned(right: wide ? -70 : -34, top: wide ? -60 : -30,
+        child: WingArt(size: wide ? 540 : 230, color: orangeShade))],
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: Align(alignment: Alignment.bottomLeft, child: BigTitle(title, size: wide ? 104 : 56))),
+        SizedBox(height: wide ? 16 : 8),
+        Text(line, maxLines: wide ? 2 : 1, overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: wide ? 19 : 15.5, height: 1.35, fontWeight: FontWeight.w500)),
+        SizedBox(height: wide ? 20 : 12),
+        PillRow(children: waiting ? [
+          Pill(tr('Dodaj', 'Add'), key: const ValueKey('start-add'), glyph: Glyph.plus,
+            onPressed: free ? () => unawaited(pick()) : null),
+          if (files.isNotEmpty) Pill(tr('Lista', 'List'), key: const ValueKey('start-list'), glyph: Glyph.file,
+            fill: orangeShade, ink: tileInk, onPressed: () => openPage('queue')),
+          Pill(tr('Wyczyść', 'Clear'), key: const ValueKey('start-clear'), glyph: Glyph.close,
+            fill: orangeShade, ink: tileInk, onPressed: !idle ? null : () => update(() {
+              files.clear();
+              waitingText = null;
+            })),
+        ] : [
+          Pill(tr('Pliki', 'Files'), key: const ValueKey('start-files'), glyph: Glyph.file,
+            onPressed: free ? () => unawaited(pick()) : null),
+          Pill(folderWord, key: const ValueKey('start-folder'), glyph: folderGlyph, fill: orangeShade, ink: tileInk,
+            onPressed: free ? () => unawaited(pickFolder()) : null),
+          Pill(tr('Tekst', 'Text'), key: const ValueKey('start-text'), glyph: Glyph.text, fill: orangeShade, ink: tileInk,
+            onPressed: idle ? () => update(() => composingText = true) : null),
+        ]),
+        if (pickerBusy) ...[
+          const SizedBox(height: 10),
+          const LinearProgressIndicator(color: tileInk, backgroundColor: orangeShade, minHeight: 4),
+        ],
+      ]),
+    ));
+  }
+
+  int get _queueBytes => files.fold<int>(0, (sum, file) => sum + file.size);
+
+  // "a.zip, b.pdf i 3 inne"
+  String _queueNames() {
+    final names = [for (final file in files.take(2)) file.name];
+    final more = files.length - names.length;
+    final tail = more == 0 ? '' : tr(' i $more ${more == 1 ? 'inny' : 'inne'}', ' and $more more');
+    return names.join(', ') + tail;
+  }
+
+  Widget deviceTile(String id, String label, String address, {required bool big}) {
+    final look = _lookOf(id, label);
+    final linked = connection != null && linkedAddress == address;
+    final busy = linked ? !verified : connecting && selectedPeer == id;
+    final model = phones[id]?.model ?? '';
+    final state = busy ? tr('Łączenie…', 'Connecting…') : linked ? tr('Połączono', 'Connected')
+        : trust.knowsName(label) ? tr('Znane', 'Known') : tr('Nowe', 'New');
+    final detail = model.isEmpty || model == label ? state : '$state, $model';
+    final over = hoverPeer == id;
+    return dropZone(peer: id, child: TileBox(
+      key: ValueKey('peer-$id'),
+      color: look.tone.tile, outline: over ? brandOrange : null,
+      onTap: connecting ? null : () => unawaited(openDevice(id)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(height: 40, child: Row(children: [
+          LineIcon(look.glyph, size: 40, weight: 1.8),
+          const Spacer(),
+          if (busy && widget.live && animate) const SizedBox.square(dimension: 22,
+            child: CircularProgressIndicator(strokeWidth: 3, color: tileInk))
+          else if (linked && !busy) const LineIcon(Glyph.lock, size: 24),
+        ])),
+        Expanded(child: Align(alignment: Alignment.bottomLeft, child: BigTitle(
+          over ? tr('Upuść\ntutaj', 'Drop\nhere') : inTwoLines(label), size: big ? 30 : 22, weight: FontWeight.w700))),
+        const SizedBox(height: 4),
+        Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.35)),
+      ]),
+    ));
+  }
+
+  Widget _addTile(bool big) => PanelTile(
+    key: const ValueKey('open-link'),
+    onTap: () => openPage('link'),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Align(alignment: Alignment.topLeft, child: LineIcon(Glyph.qr, size: 40, weight: 1.8)),
+      Expanded(child: Align(alignment: Alignment.bottomLeft, child: BigTitle(
+        tr('Dodaj\nkodem QR', 'Add with\na QR code'), size: big ? 30 : 22, weight: FontWeight.w700))),
+    ]),
+  );
+
+  Widget _nobodyTile() {
+    final off = socket == null;
+    return PanelTile(key: const ValueKey('nobody'), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: Align(alignment: Alignment.bottomLeft, child: BigTitle(
+          off ? tr('Nikogo nie widać', 'Nobody in sight') : tr('Rozglądam się…', 'Looking around…'),
+          size: 28, weight: FontWeight.w700))),
+        const SizedBox(height: 6),
+        Text(off ? tr('Włącz widoczność na obu urządzeniach.', 'Turn visibility on on both devices.')
+            : tr('Otwórz Flit na drugim urządzeniu w tej samej sieci.', 'Open Flit on the other device, on the same network.'),
+          maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(height: 1.35)),
+        const SizedBox(height: 10),
+        if (off) PillRow(children: [Pill(tr('Włącz', 'Turn on'), key: const ValueKey('visible-on'),
+          fill: brandOrange, ink: tileInk, onPressed: starting ? null : () => setVisible(true))])
+        else if (widget.live && animate) const LinearProgressIndicator(minHeight: 4),
+      ]));
+  }
+
+  // A transfer that goes on while the user is on the start screen.
+  Widget _movingTile() {
+    final (title, detail) = transferWords;
+    final name = incomingName ?? outgoingName ?? '';
+    final tone = sessionPeer.tone;
+    final short = title.replaceAll('\n', ' ');
+    return PanelTile(key: const ValueKey('moving'), onTap: () => openPage('transfer'),
+      padding: const EdgeInsets.fromLTRB(20, 14, 16, 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        FileRow(name: name.isEmpty ? short : name, detail: name.isEmpty ? detail : '$short, $detail',
+          trailing: const LineIcon(Glyph.next)),
+        const SizedBox(height: 4),
+        LinearProgressIndicator(value: transferLevel, color: tone.tile, minHeight: 10,
+          borderRadius: BorderRadius.circular(5)),
+      ]));
+  }
+
+  Widget _historyTile() {
+    final last = recent.firstOrNull;
+    return PanelTile(key: const ValueKey('open-history'), onTap: () => openPage('history'),
+      padding: const EdgeInsets.fromLTRB(20, 14, 16, 14),
+      child: Row(children: [
+        const LineIcon(Glyph.clock, size: 26),
+        const SizedBox(width: 14),
+        Expanded(child: _twoLines(tr('Historia', 'History'), !historyOn ? tr('Wyłączona', 'Off')
+            : last == null ? tr('Jeszcze pusta', 'Nothing yet') : tr('Ostatnio: ${last.filename}', 'Last: ${last.filename}'))),
+        const LineIcon(Glyph.next),
+      ]));
+  }
+
+  Widget _twoLines(String title, String detail) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+      Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: Look.mode(light).muted, fontSize: 15)),
+    ]);
+
+  // Why nobody can be found, when it is this device's fault.
+  String? get discoveryProblem {
+    bool bad(String value) => value.startsWith('Nie udało') || value.startsWith('Port ') || value.startsWith('Błąd');
+    if (socket == null) return bad(discoveryStatus) ? discoveryStatus : null;
+    return connection == null && bad(connectionStatus) ? connectionStatus : null;
+  }
+
+  Widget _discoveryNote(String? problem) {
+    final look = Look.mode(light);
+    return Padding(padding: const EdgeInsets.fromLTRB(10, 0, 0, 6), child: Row(children: [
+      Expanded(child: Text(problem != null ? translate(problem)
+          : tr('Nazwy pochodzą z sieci. Znane urządzenie potwierdza się kluczem, z nowym porównacie kod.',
+              'Names come from the network. A known device proves its key; with a new one you compare a code.'),
+        style: TextStyle(color: problem != null ? look.warn : look.muted, fontSize: 13, height: 1.4))),
+      IconButton(tooltip: tr('Odśwież', 'Refresh'), onPressed: socket == null ? null : () => unawaited(refreshDiscovery()),
+        icon: const Icon(Icons.refresh_rounded)),
+    ]));
+  }
+
+  // ---------------------------------------------------------------- Device
+
+  Widget deviceScreen() {
+    final peer = sessionPeer;
+    final ready = connection != null && verified && sendFrame != null;
+    final free = ready && transferPhase == 'idle' && !pickerBusy;
+    final waiting = files.isNotEmpty;
+    final address = linkedAddress;
+    final state = !ready ? tr('Łączenie…', 'Connecting…')
+        : peerTrusted ? tr('Zaufane, połączenie szyfrowane', 'Trusted, encrypted connection')
+        : tr('Połączenie szyfrowane', 'Encrypted connection');
+    final others = [for (final entry in peers.entries) if (entry.value.$2 != address && entry.key != selectedPeer)
+      (entry.key, entry.value.$1)];
+    final rows = recent.where((entry) => entry.device == peer.name).take(6).toList();
+    return LayoutBuilder(builder: (context, box) {
+      final wide = isWide(box);
+      final gap = tileGap(wide);
+      return TileScreen(
+        main: dropZone(session: true, child: TileBox(
+          key: const ValueKey('device'),
+          color: peer.tone.tile, radius: wide ? 40 : 32,
+          padding: wide ? const EdgeInsets.fromLTRB(36, 24, 24, 34) : const EdgeInsets.fromLTRB(24, 14, 14, 20),
+          outline: dragging && ready ? brandOrange : null,
+          art: [Positioned(right: wide ? -70 : -30, top: wide ? 30 : 34,
+            child: LineIcon(peer.glyph, size: wide ? 500 : 210, color: peer.tone.shade, weight: 1.6))],
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Transform.translate(offset: Offset(wide ? -14 : -10, 0), child: RoundButton(Glyph.back,
+                key: const ValueKey('back'), label: tr('Wróć', 'Back'), fill: peer.tone.shade, ink: tileInk, onPressed: goBack)),
+              const Spacer(),
+              RoundButton(Glyph.shield, label: tr('Bezpieczeństwo', 'Security'), fill: peer.tone.shade, ink: tileInk,
+                onPressed: () => openPage('security')),
+              const SizedBox(width: 8),
+              RoundButton(Glyph.unlink, key: const ValueKey('disconnect'), label: tr('Rozłącz', 'Disconnect'),
+                fill: peer.tone.shade, ink: tileInk, onPressed: connection == null ? null : disconnectConnection),
+            ]),
+            Expanded(child: Align(alignment: Alignment.bottomLeft,
+              child: BigTitle(dragging && ready ? tr('Upuść\ntutaj', 'Drop\nhere') : inTwoLines(peer.name), size: wide ? 104 : 50))),
+            SizedBox(height: wide ? 14 : 6),
+            Row(children: [
+              if (ready) ...[LineIcon(Glyph.lock, size: wide ? 24 : 20), const SizedBox(width: 8)],
+              Expanded(child: Text(state, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: wide ? 19 : 15.5, height: 1.35, fontWeight: FontWeight.w500))),
+            ]),
+          ]),
+        )),
+        answers: [
+          waiting
+              ? ActionTile(key: const ValueKey('device-send'), big: true, color: brandOrange, glyph: Glyph.sent,
+                  label: tr('Wyślij ${filesWord(files.length, false)}', 'Send ${filesWord(files.length, true)}'),
+                  onPressed: free ? offerFile : null)
+              : ActionTile(key: const ValueKey('device-files'), big: true, color: brandOrange, glyph: Glyph.file, chevron: true,
+                  label: tr('Wyślij pliki', 'Send files'), onPressed: free ? () => sendChosen(pick) : null),
+          Row(children: [
+            Expanded(child: waiting
+                ? ActionTile(glyph: Glyph.file, label: shortSize(_queueBytes, english), onPressed: () => openPage('queue'))
+                : ActionTile(key: const ValueKey('device-folder'), glyph: folderGlyph, label: folderWord,
+                    onPressed: free ? () => sendChosen(pickFolder) : null)),
+            SizedBox(width: gap),
+            Expanded(child: ActionTile(key: const ValueKey('text-open'), glyph: Glyph.text, label: tr('Tekst', 'Text'),
+              onPressed: free ? () => update(() => composingText = true) : null)),
+          ]),
+        ],
+        rest: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: _recentTile(rows, peer.tone)),
+          if (wide) for (var i = 0; i < others.length && i < 4; i += 2) Padding(padding: EdgeInsets.only(top: gap),
+            child: Row(children: [
+              for (final (n, other) in others.skip(i).take(2).indexed) ...[
+                if (n > 0) SizedBox(width: gap),
+                Expanded(child: _otherTile(other.$1, other.$2)),
+              ],
+            ])),
+        ]),
+      );
+    });
+  }
+
+  Widget _otherTile(String id, String label) {
+    final look = _lookOf(id, label);
+    return ActionTile(color: look.tone.tile, glyph: look.glyph, label: label,
+      onPressed: connecting ? null : () => unawaited(openDevice(id)));
+  }
+
+  Widget _recentTile(List<TransferEntry> rows, DeviceTone tone) {
+    final look = Look.mode(light);
+    return PanelTile(padding: const EdgeInsets.fromLTRB(20, 18, 14, 12), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Text(tr('Ostatnio', 'Recent'), style: displayStyle(20)),
+        const SizedBox(height: 6),
+        if (!historyOn) ...[
+          Text(tr('Historia jest wyłączona. Gdy ją włączysz, zobaczysz tu pliki wysłane i odebrane.',
+              'History is off. Turn it on to see the files sent and received here.'),
+            style: TextStyle(color: look.muted, height: 1.4)),
+          Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: () => setHistory(true),
+            child: Text(tr('Włącz historię', 'Turn history on')))),
+        ] else if (rows.isEmpty)
+          Text(tr('Tu pojawią się pliki wymienione z tym urządzeniem.', 'Files exchanged with this device will appear here.'),
+            style: TextStyle(color: look.muted, height: 1.4))
+        else for (final entry in rows) FileRow(
+          leading: DirectionBadge(received: entry.received, color: tone.tile),
+          name: entry.filename, detail: entryLine(entry),
+          trailing: canSendAgain(entry) ? RoundButton(Glyph.again, label: tr('Wyślij ponownie', 'Send again'),
+            fill: look.inner, size: 44, onPressed: () => unawaited(sendAgain(entry, now: true))) : null),
+      ]));
+  }
+
+  // "Wysłano dziś, 1,2 GB"
+  String entryLine(TransferEntry entry) =>
+      '${entry.received ? tr('Odebrano', 'Received') : tr('Wysłano', 'Sent')} '
+      '${dayWord(entry.at, DateTime.now(), english)}, ${shortSize(entry.bytes, english)}';
+
+  // ------------------------------------------------------------- Transfer
+
+  // Finished and nothing more to come: leaving the screen closes it.
+  bool get transferDone => transferPhase == 'done' && !waitingForQueue && batchSent >= batchCount;
+
+  void finishTransfer() {
+    if (transferPhase != 'done') return;
+    if (canContinue) {
+      prepareNext();
+    } else {
+      disconnectConnection();
+    }
+  }
+
+  // Ready for another transfer in the same session.
+  void prepareNext() {
+    if (!canContinue) return;
+    update(() {
+      clearTransfer();
+      if (page == 'transfer') page = 'device';
+    });
+  }
+
+  double get transferLevel => switch (transferPhase) {
+    'sending' || 'receiving' => transferTotal == 0 ? 1.0 : transferBytes / transferTotal,
+    'awaiting' || 'saving' || 'confirming' || 'done' => 1.0,
+    _ => 0.0,
+  };
+
+  // The big word of the transfer screen and one line under it.
+  (String, String) get transferWords {
+    final sending = incomingName == null;
+    final peer = sessionPeer.name;
+    final percent = '${transferTotal == 0 ? 100 : TransferMeter.progress(transferBytes, transferTotal)}%';
+    final moved = tr('${shortSize(transferBytes, false)} z ${shortSize(transferTotal, false)}',
+        '${shortSize(transferBytes, true)} of ${shortSize(transferTotal, true)}');
+    return switch (transferPhase) {
+      'preparing' => (tr('Przygotowuję\nplik', 'Preparing\nthe file'), tr('Liczę sumę kontrolną: $percent', 'Computing the checksum: $percent')),
+      'offered' => (tr('Czekam\nna zgodę', 'Waiting for\napproval'), tr('Odbierz plik na: $peer', 'Accept the file on: $peer')),
+      'sending' when paused => (tr('Pauza', 'Paused'), '$percent, ${tr('ruszy samo po 75 s', 'resumes by itself after 75 s')}'),
+      'sending' || 'receiving' => (percent, moved),
+      'awaiting' => (tr('Jeszcze\nchwila', 'Almost\nthere'), tr('Drugie urządzenie sprawdza i zapisuje plik.', 'The other device checks and saves the file.')),
+      'incoming' => (tr('Pytanie\no plik', 'A file\nis offered'), shortSize(transferTotal, english)),
+      'choosing' => (tr('Wybierz\nfolder', 'Choose\na folder'), translate(transferStatus)),
+      'saving' || 'confirming' => (tr('Zapisuję', 'Saving'), tr('Sprawdzam sumę SHA-256 i zapisuję plik.', 'Checking SHA-256 and saving the file.')),
+      'done' when !sending => (tr('Odebrane!', 'Received!'), savedWhere),
+      'done' when batchSent < batchCount => (tr('Kolejka\nczeka', 'Queue\nwaiting'),
+        tr('Wysłane: $batchSent z $batchCount', 'Sent: $batchSent of $batchCount')),
+      'done' => (tr('Wysłane!', 'Sent!'), tr('Zapisane na: $peer', 'Saved on: $peer')),
+      _ => ('', translate(transferStatus)),
+    };
+  }
+
+  Widget transferScreen() {
+    final peer = sessionPeer;
+    final phase = transferPhase;
+    final sending = incomingName == null;
+    final done = phase == 'done';
+    final moving = phase == 'sending' || phase == 'receiving';
+    final wasPaused = paused;
+    final level = transferLevel;
+    final (title, detail) = transferWords;
+    final count = sending ? batchCount : incomingCount;
+    final position = sending ? min(done ? batchSent : batchSent + 1, batchCount) : incomingIndex;
+    final name = incomingName ?? outgoingName ?? '';
+    final more = sending && done && batchSent < batchCount;
+    final stats = moving && !paused ? liveStats : done ? finalStats : '';
+    // The header sits on the dark field until the colour reaches it.
+    final reached = level > .92;
+    final open = openSaved;
+    final stoppable = !done && phase != 'saving' && phase != 'confirming' && phase != 'choosing';
+    return LayoutBuilder(builder: (context, box) {
+      final wide = isWide(box);
+      final gap = tileGap(wide);
+      return TileScreen(
+        main: Semantics(container: true, label: title.replaceAll('\n', ' '), child: LevelTile(
+          key: const ValueKey('transfer'),
+          level: level, tone: peer.tone, radius: wide ? 40 : 32, wing: wide ? 420 : 250,
+          top: Row(children: [
+            RoundButton(Glyph.back, key: const ValueKey('back'), label: tr('Wróć', 'Back'),
+              fill: reached ? peer.tone.shade : Color.lerp(peer.tone.deep, tilePaper, .14),
+              ink: reached ? tileInk : tilePaper, onPressed: goBack),
+            const SizedBox(width: 12),
+            Expanded(child: Text(sending ? tr('Do: ${peer.name}', 'To: ${peer.name}') : tr('Od: ${peer.name}', 'From: ${peer.name}'),
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: reached ? tileInk : tilePaper))),
+            if (canPause && phase == 'sending') RoundButton(paused ? Glyph.play : Glyph.pause,
+              key: const ValueKey('transfer-pause'), label: paused ? tr('Wznów', 'Resume') : tr('Wstrzymaj', 'Pause'),
+              fill: reached ? peer.tone.shade : Color.lerp(peer.tone.deep, tilePaper, .14),
+              ink: reached ? tileInk : tilePaper, onPressed: () => togglePause(wasPaused)),
+          ]),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const SizedBox(height: 52),
+            Expanded(flex: 3, child: Align(alignment: Alignment.bottomLeft, child: BigTitle(title,
+              size: moving && !paused ? (wide ? 200 : 132) : (wide ? 110 : 68)))),
+            const SizedBox(height: 10),
+            Flexible(flex: 2, child: SingleChildScrollView(
+              primary: false, physics: const NeverScrollableScrollPhysics(), child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  if (name.isNotEmpty) Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                    textDirection: TextDirection.ltr, style: displayStyle(wide ? 32 : 25)),
+                  const SizedBox(height: 4),
+                  Text([detail, if (count > 1) tr('plik $position z $count', 'file $position of $count')].join(', '),
+                    maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: wide ? 18 : 15.5, height: 1.4, fontWeight: FontWeight.w500)),
+                  if (stats.isNotEmpty) Text(stats, maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: wide ? 16 : 14.5, height: 1.4)),
+                ]))),
+          ]),
+        )),
+        notes: [
+          if (canPause && sending && !done && batchSent + 1 < batchCount) PanelTile(
+            padding: const EdgeInsets.fromLTRB(20, 4, 12, 4),
+            child: SwitchListTile(contentPadding: EdgeInsets.zero, value: pauseAfter,
+              title: Text(tr('Pauza po tym pliku', 'Pause after this file')),
+              onChanged: (value) => update(() => pauseAfter = value))),
+          if (waitingForQueue) PanelTile(padding: const EdgeInsets.fromLTRB(20, 14, 12, 8), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tr('Czekam na kolejny plik z listy. Po 2 minutach zapytam ponownie.',
+                'Waiting for the next listed file. After 2 minutes, approval will be requested again.')),
+              TextButton(onPressed: () { if (waitingForQueue) update(forgetQueue); },
+                child: Text(tr('Pytaj osobno', 'Ask each time'))),
+            ])),
+          if (done && !canContinue) PanelTile(child: Text(tr('Drugie urządzenie ma starszą wersję: jeden plik na połączenie. Połącz się ponownie, aby wysłać resztę.',
+            'The other device has an older version: one file per connection. Connect again to send the rest.'))),
+        ],
+        answers: [
+          if (more && canContinue) ActionTile(key: const ValueKey('transfer-continue'), big: true, color: brandOrange, glyph: Glyph.play,
+            label: tr('Wyślij dalej', 'Send the rest'), onPressed: continueQueue)
+          else if (done) ActionTile(key: const ValueKey('transfer-done'), big: true, color: brandOrange, glyph: Glyph.check,
+            label: canContinue ? tr('Gotowe', 'Done') : tr('Zakończ', 'Finish'), onPressed: finishTransfer),
+          if (done && !sending && open != null) ActionTile(key: const ValueKey('open-saved'), glyph: Glyph.folder,
+            label: tr('Pokaż w folderze', 'Show in folder'), onPressed: open),
+          if (!done) Row(children: [
+            Expanded(child: ActionTile(key: const ValueKey('transfer-stop'), glyph: Glyph.close,
+              label: phase == 'awaiting' ? tr('Rozłącz', 'Disconnect') : tr('Zatrzymaj', 'Stop'),
+              onPressed: stoppable ? () => stopTransfer(phase) : null)),
+            if (sending) ...[
+              SizedBox(width: gap),
+              Expanded(child: ActionTile(key: const ValueKey('transfer-more'), glyph: Glyph.plus, color: brandOrange,
+                label: tr('Dorzuć', 'Add more'), onPressed: pickerBusy ? null : () => unawaited(addMore()))),
+            ],
+          ]),
+        ],
+      );
+    });
+  }
+
+  // Only the transfer the user saw: a tap can arrive after it changed.
+  void stopTransfer(String seen) {
+    if (connection == null || !verified || transferPhase != seen || seen == 'idle' || seen == 'done') return;
+    cancelWith(incomingName != null ? 'Anulowano odbiór pliku'
+        : seen == 'awaiting' ? 'Nie otrzymano potwierdzenia zapisu' : 'Anulowano transfer i rozłączono');
+  }
+
+  void continueQueue() {
+    if (transferPhase != 'done' || !canContinue || batchSent >= batchCount) return;
+    update(() {
+      pauseAfter = false;
+      clearTransfer(continuing: true);
+    });
+    unawaited(offerNext());
+  }
+
+  // ----------------------------------------------------- The code to compare
+
+  Widget codeScreen() {
+    final peer = sessionPeer;
+    final code = verificationCode ?? '';
+    final owner = approval;
+    final waiting = localApproved || approvalSending;
+    final address = linkedAddress ?? '';
+    final groups = [for (var i = 0; i + 4 <= code.length; i += 4) code.substring(i, i + 4)];
+    bool current() => mounted && identical(approval, owner) && !verified && verificationCode == code;
+    Widget cell(String text, bool wide) => Expanded(child: Container(
+      height: wide ? 104 : 78, alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: BoxDecoration(color: tilePaper, borderRadius: BorderRadius.circular(22)),
+      child: OneLine(text, alignment: Alignment.center,
+        style: displayStyle(wide ? 46 : 36).copyWith(letterSpacing: 1.5))));
+    return LayoutBuilder(builder: (context, box) {
+      final wide = isWide(box);
+      return TileScreen(
+        main: TileBox(key: const ValueKey('code'), color: peer.tone.tile, radius: wide ? 40 : 32,
+          padding: EdgeInsets.fromLTRB(wide ? 36 : 22, 20, wide ? 36 : 22, wide ? 32 : 20),
+          child: ScrollFill(fromEnd: true, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _questionHeader(peer, address, Text('$secondsLeft s', style: displayStyle(18))),
+            const SizedBox(height: 14),
+            const Spacer(),
+            Align(alignment: Alignment.bottomLeft, child: BigTitle(tr('Ten sam\nkod?', 'The same\ncode?'), size: wide ? 92 : 54)),
+            SizedBox(height: wide ? 16 : 10),
+            Text(tr('Spójrz na drugie urządzenie. Wszystkie 16 znaków musi być identyczne.',
+                'Look at the other device. All 16 characters must be identical.'),
+              style: TextStyle(fontSize: wide ? 19 : 16, height: 1.4, fontWeight: FontWeight.w500)),
+            SizedBox(height: wide ? 20 : 14),
+            Semantics(label: code.split('').join(' '), excludeSemantics: true, child: Column(children: [
+              for (var i = 0; i + 1 < groups.length; i += 2) ...[
+                if (i > 0) const SizedBox(height: 8),
+                Row(children: [cell(groups[i], wide), const SizedBox(width: 8), cell(groups[i + 1], wide)]),
+              ],
+            ])),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: _approvalMark(thisDevice, localApproved)),
+              const SizedBox(width: 8),
+              Expanded(child: _approvalMark(tr('Drugie urządzenie', 'Other device'), remoteApproved)),
+            ]),
+          ]))),
+        notes: [
+          if (peerIdentity != null) TrustNotice(english: english, trusted: peerTrusted, warning: identityWarning,
+            fingerprint: peerIdentity?.fingerprint, remember: trustOnApprove,
+            onRemember: (value) => update(() => trustOnApprove = value)),
+        ],
+        answers: [
+          ActionTile(key: const ValueKey('code-same'), big: true, color: brandOrange, glyph: waiting ? Glyph.clock : Glyph.check,
+            label: waiting ? tr('Czekam na drugie urządzenie', 'Waiting for the other device') : tr('Tak, taki sam', 'Yes, the same'),
+            onPressed: waiting ? null : () {
+              final approve = approveSession;
+              if (current() && approve != null && !localApproved && !approvalSending) unawaited(approve());
+            }),
+          ActionTile(key: const ValueKey('code-differs'), glyph: Glyph.close,
+            label: waiting ? tr('Rozłącz', 'Disconnect') : tr('Różni się, rozłącz', 'It differs, disconnect'),
+            onPressed: () {
+              if (current()) disconnectConnection(reason: waiting ? 'Rozłączono' : 'Połączenie odrzucone');
+            }),
+        ],
+      );
+    });
+  }
+
+  Widget _questionHeader(PeerLook peer, String detail, [Widget? trailing]) => Row(children: [
+    LineIcon(peer.glyph, size: 34, weight: 1.8),
+    const SizedBox(width: 12),
+    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(peer.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+      Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14)),
+    ])),
+    if (trailing != null) ...[const SizedBox(width: 8), trailing],
+  ]);
+
+  Widget _approvalMark(String label, bool yes) => Semantics(
+    label: '$label, ${yes ? tr('potwierdzono', 'confirmed') : tr('czeka', 'waiting')}', excludeSemantics: true,
+    child: Row(children: [
+      Icon(yes ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: tileInk, size: 20),
+      const SizedBox(width: 6),
+      Expanded(child: OneLine(label, style: TextStyle(fontSize: 14.5, color: tileInk,
+        fontWeight: yes ? FontWeight.w700 : FontWeight.w500))),
+    ]));
+
+  // ----------------------------------------------------------------- Offer
+
+  Widget offerScreen() {
+    final peer = sessionPeer;
+    final serial = offerSerial;
+    final name = incomingName ?? '';
+    final list = List.of(manifest);
+    final total = list.fold<int>(0, (sum, item) => sum + item.$2);
+    final together = list.length > 1 && canApproveTogether(list);
+    bool current() => mounted && serial == offerSerial && transferPhase == 'incoming';
+    final title = list.length > 1
+        ? tr('Leci do Ciebie\n${filesWord(list.length, false)}', '${filesWord(list.length, true)}\non the way')
+        : incomingCount > 1 && incomingIndex > 1 ? tr('Leci\nkolejny plik', 'The next file\nis on its way')
+        : tr('Leci do\nCiebie plik', 'A file is\non its way');
+    return LayoutBuilder(builder: (context, box) {
+      final wide = isWide(box);
+      return TileScreen(
+        main: TileBox(key: const ValueKey('offer'), color: peer.tone.tile, radius: wide ? 40 : 32,
+          padding: EdgeInsets.fromLTRB(wide ? 36 : 22, 20, wide ? 36 : 22, wide ? 32 : 22),
+          art: [Positioned(right: wide ? -90 : -70, top: wide ? 30 : 40,
+            child: LineIcon(peer.glyph, size: wide ? 460 : 290, color: peer.tone.shade, weight: 1.6))],
+          child: ScrollFill(fromEnd: true, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _questionHeader(peer, peerTrusted ? tr('Zaufane urządzenie', 'Trusted device') : tr('Kod potwierdzony', 'Code confirmed')),
+            const SizedBox(height: 14),
+            const Spacer(),
+            Align(alignment: Alignment.bottomLeft, child: BigTitle(title, size: wide ? 92 : 54)),
+            SizedBox(height: wide ? 20 : 14),
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              decoration: BoxDecoration(color: tilePaper, borderRadius: BorderRadius.circular(24)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (list.length > 1) ...[
+                  for (final (i, item) in list.indexed) Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [
+                    Expanded(child: Text('${i + 1}. ${item.$1}', textDirection: TextDirection.ltr, maxLines: 2,
+                      overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w500, height: 1.3))),
+                    const SizedBox(width: 10),
+                    Text(shortSize(item.$2, english), style: const TextStyle(fontSize: 14)),
+                  ])),
+                  const SizedBox(height: 8),
+                  Text(tr('Razem ${shortSize(total, false)}. $receiveWhere', 'Total ${shortSize(total, true)}. $receiveWhere'),
+                    style: const TextStyle(fontSize: 14, height: 1.4)),
+                ] else ...[
+                  Row(children: [
+                    FileBadge(name, size: 44),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(name, textDirection: TextDirection.ltr,
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17, height: 1.3))),
+                  ]),
+                  const SizedBox(height: 6),
+                  Text([fileTypeLabel(name, english), shortSize(transferTotal, english),
+                      if (incomingCount > 1) tr('plik $incomingIndex z $incomingCount', 'file $incomingIndex of $incomingCount')].join(', '),
+                    style: const TextStyle(fontSize: 14, height: 1.4)),
+                  Text(receiveWhere, style: const TextStyle(fontSize: 14, height: 1.4)),
+                ],
+                receiptWarning(name),
+              ])),
+          ]))),
+        notes: [
+          if (together) PanelTile(padding: const EdgeInsets.fromLTRB(12, 4, 12, 4), child: CheckboxListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+            controlAffinity: ListTileControlAffinity.leading,
+            value: acceptGroup,
+            onChanged: (value) {
+              if (current()) update(() => acceptGroup = value ?? false);
+            },
+            title: Text(tr('Odbierz wszystkie (${list.length})', 'Accept all (${list.length})'),
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(tr('Bez zaznaczenia zapytam o każdy plik osobno.', 'Otherwise you are asked about each file.')))),
+        ],
+        answers: [
+          ActionTile(key: const ValueKey('offer-accept'), big: true, color: brandOrange, glyph: Glyph.received,
+            label: receiptButton, onPressed: () {
+              if (!current()) return;
+              update(() => page = 'transfer');
+              unawaited(answerOffer(true, serial: serial));
+            }),
+          ActionTile(key: const ValueKey('offer-decline'), glyph: Glyph.close, label: tr('Odrzuć', 'Decline'),
+            onPressed: () {
+              if (current()) unawaited(answerOffer(false, serial: serial));
+            }),
+        ],
+      );
+    });
+  }
+
+  // ----------------------------------------------------------------- Queue
+
+  // A page with a title and a list: settings, the queue, the history.
+  Widget listPage(String title, List<Widget> children, {String? subtitle, double gap = 14}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      pageHeader(title),
+      Expanded(child: SingleChildScrollView(
+        padding: const EdgeInsets.only(top: 6, bottom: 24),
+        child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 820), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (subtitle != null) Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 16), child: Text(subtitle,
+              style: TextStyle(color: Look.mode(light).muted, fontSize: 15.5, height: 1.4))),
+            ...spaced(children, gap),
+          ]))))),
+    ]);
+
+  Widget pageHeader(String title, {List<Widget> actions = const []}) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 820), child: Row(children: [
+      RoundButton(Glyph.back, key: const ValueKey('back'), label: tr('Wróć', 'Back'), onPressed: goBack),
+      const SizedBox(width: 14),
+      Expanded(child: SizedBox(height: 44, child: BigTitle(title, size: 32, alignment: Alignment.centerLeft))),
+      ...actions,
+    ]))));
+
+  Widget queuePage() {
+    final idle = transferPhase == 'idle';
+    final free = idle && !pickerBusy;
+    final look = Look.mode(light);
+    final rows = List.of(files);
+    final text = waitingText;
+    return listPage(tr('Do wysłania', 'To send'), [
+      if (rows.isEmpty && text == null) PanelTile(child: Text(tr('Lista jest pusta.', 'The list is empty.'),
+        style: TextStyle(color: look.muted))),
+      if (text != null) PanelTile(padding: const EdgeInsets.fromLTRB(20, 12, 12, 12), child: Row(children: [
+        const LineIcon(Glyph.text, size: 26),
+        const SizedBox(width: 14),
+        Expanded(child: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis)),
+        RoundButton(Glyph.close, label: tr('Usuń tekst', 'Remove the text'), fill: look.inner, size: 44,
+          onPressed: () => update(() => waitingText = null)),
+      ])),
+      if (rows.isNotEmpty) PanelTile(padding: const EdgeInsets.fromLTRB(20, 14, 12, 10), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('${filesWord(rows.length, english)}, ${shortSize(_queueBytes, english)}', style: displayStyle(20)),
+          const SizedBox(height: 4),
+          for (final file in rows) FileRow(name: file.name,
+            detail: validTransferSize(file.size) && validTransferName(file.name)
+                ? '${fileTypeLabel(file.name, english)}, ${shortSize(file.size, english)}'
+                : tr('Tego pliku nie da się wysłać. Usuń go z listy.', 'This file cannot be sent. Remove it from the list.'),
+            muted: validTransferSize(file.size) && validTransferName(file.name) ? null : look.bad,
+            trailing: RoundButton(Glyph.close, label: tr('Usuń z listy', 'Remove from the list'), fill: look.inner, size: 44,
+              onPressed: idle ? () => update(() => files.remove(file)) : null)),
+        ])),
+      Row(children: [
+        Expanded(child: ActionTile(glyph: Glyph.plus, color: brandOrange, label: tr('Dodaj pliki', 'Add files'),
+          onPressed: free ? () => unawaited(pick()) : null)),
+        const SizedBox(width: 10),
+        Expanded(child: ActionTile(glyph: folderGlyph, label: folderWord, onPressed: free ? () => unawaited(pickFolder()) : null)),
+      ]),
+      if (rows.isNotEmpty) ActionTile(glyph: Glyph.close, label: tr('Wyczyść listę', 'Clear the list'),
+        onPressed: idle ? () => update(files.clear) : null),
+    ], subtitle: tr('Pliki polecą po kolei do urządzenia, które wybierzesz na ekranie startowym.',
+        'The files go one by one to the device you choose on the start screen.'));
+  }
+
+  // --------------------------------------------------------------- Welcome
+
+  Widget welcomeScreen() => TileScreen(
+    main: TileBox(color: brandOrange, radius: 32, padding: const EdgeInsets.all(26),
+      art: const [Positioned(right: -60, top: -40, child: WingArt(size: 380, color: orangeShade))],
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Align(alignment: Alignment.topRight, child: Pill(english ? 'Polski' : 'English', onPressed: flipLanguage)),
+        Expanded(child: Align(alignment: Alignment.bottomLeft,
+          child: BigTitle(tr('Witaj\nwe Flit', 'Welcome\nto Flit'), size: 84))),
+        const SizedBox(height: 12),
+        Text(tr('Pliki prosto z urządzenia na urządzenie, bez chmury i kont.', 'Files straight from device to device, without cloud or accounts.'),
+          style: const TextStyle(fontSize: 17, height: 1.4, fontWeight: FontWeight.w500)),
+      ])),
+    notes: [PanelTile(child: Text(tr('Połącz oba urządzenia z tą samą, zaufaną siecią Wi-Fi. Widoczność pokazuje w niej nazwę i adres IP tego urządzenia. Zmienisz to w każdej chwili.',
+      'Connect both devices to the same, trusted Wi-Fi network. Visibility shows this device\'s name and IP address on it. You can change this at any time.'),
+      style: const TextStyle(height: 1.45)))],
+    answers: [
+      ActionTile(key: const ValueKey('welcome-on'), big: true, color: deviceTones.first.tile, glyph: Glyph.check,
+        label: tr('Włącz widoczność', 'Turn visibility on'), onPressed: () => finishWelcome(true)),
+      ActionTile(key: const ValueKey('welcome-off'), label: tr('Na razie bez niej', 'Not for now'),
+        onPressed: () => finishWelcome(false)),
+    ],
+  );
+
+  // ---------------------------------------------------------------- Header
+
+  // The logo, the visibility switch and the settings. On Windows it is the
+  // title bar too: [buttons] are those of the window, and what is not a
+  // button lets the window be dragged. [bare]: only the logo and [buttons].
+  Widget startHeader({List<Widget> buttons = const [], bool bare = false, bool enabled = true}) {
+    final on = socket != null;
+    final locked = !enabled || starting || connecting || connection != null;
+    return Row(children: [
+      const SizedBox(width: 8),
+      const IgnorePointer(child: BrandMark(34)),
+      const SizedBox(width: 10),
+      const IgnorePointer(child: BrandWord(22)),
+      const SizedBox(width: 12),
+      Expanded(child: bare ? const SizedBox.shrink() : IgnorePointer(child: Align(
+        alignment: Alignment.centerRight, child: OneLine(
+          connection != null && verified ? tr('Połączono', 'Connected') : on ? tr('Widoczny', 'Visible') : tr('Niewidoczny', 'Hidden'),
+          alignment: Alignment.centerRight, style: const TextStyle(fontSize: 15))))),
+      if (!bare) ...[
+        const SizedBox(width: 6),
+        Semantics(label: tr('Widoczność w sieci', 'Visibility on the network'), child: Switch(
+          key: const ValueKey('visible'), value: on, onChanged: locked ? null : setVisible)),
+        const SizedBox(width: 4),
+        RoundButton(Glyph.tune, key: const ValueKey('open-settings'), label: tr('Ustawienia', 'Settings'), size: 44,
+          onPressed: enabled ? () => openPage('settings') : null),
+      ],
+      ...buttons,
+    ]);
+  }
+}

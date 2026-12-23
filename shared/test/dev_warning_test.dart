@@ -15,7 +15,7 @@ void main() {
       addTearDown(tester.view.reset);
       var accepted = 0, quit = 0;
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: RiskNotice(
-        english: english, light: false, version: '9.9.9-dev',
+        english: english, version: '9.9.9-dev',
         onAccept: () => accepted++, onQuit: () => quit++,
       ))));
       expect(find.text(english ? 'Development build' : 'Wersja rozwojowa'), findsOneWidget);

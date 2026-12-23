@@ -618,18 +618,17 @@ extension _Updates on MostHomeState {
     };
   }
 
-  Widget updatesCard() => _Interface(this).card(ListenableBuilder(listenable: updates, builder: (context, _) {
+  Widget updatesCard() => card([ListenableBuilder(listenable: updates, builder: (context, _) {
     final u = updates;
     final next = u.release;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(tr('Aktualizacje', 'Updates'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-      const SizedBox(height: 4),
-      Text('${tr('Zainstalowana', 'Installed')}: $appVersion (build $appBuild)', style: TextStyle(color: muted)),
+      cardTitle(tr('Aktualizacje', 'Updates')),
+      Text('${tr('Zainstalowana', 'Installed')}: $appVersion (build $appBuild)', style: TextStyle(color: look.muted)),
       const SizedBox(height: 10),
       Text(updateText(u), style: const TextStyle(height: 1.35)),
       if (u.phase == UpdatePhase.failed && u.detail.isNotEmpty) ...[
         const SizedBox(height: 4),
-        SelectableText('${tr('Kod', 'Code')}: ${u.detail}', style: TextStyle(color: muted, fontSize: 12)),
+        SelectableText('${tr('Kod', 'Code')}: ${u.detail}', style: TextStyle(color: look.muted, fontSize: 13)),
       ],
       if (u.phase == UpdatePhase.downloading && next != null) ...[
         const SizedBox(height: 10),
@@ -638,24 +637,20 @@ extension _Updates on MostHomeState {
       const SizedBox(height: 12),
       Wrap(spacing: 8, runSpacing: 8, children: [
         if (next != null && (u.phase == UpdatePhase.available || u.phase == UpdatePhase.failed))
-          FilledButton.icon(onPressed: () => unawaited(u.download()),
-            icon: const Icon(Icons.download_outlined), label: Text(tr('Pobierz', 'Download'))),
+          FilledButton(onPressed: () => unawaited(u.download()), child: Text(tr('Pobierz', 'Download'))),
         if (u.phase == UpdatePhase.downloading)
-          OutlinedButton.icon(onPressed: u.cancel,
-            icon: const Icon(Icons.close), label: Text(tr('Przerwij pobieranie', 'Stop download'))),
+          OutlinedButton(onPressed: u.cancel, child: Text(tr('Przerwij pobieranie', 'Stop download'))),
         if (u.phase == UpdatePhase.ready)
-          FilledButton.icon(onPressed: () => unawaited(installUpdate()),
-            icon: const Icon(Icons.restart_alt),
-            label: Text(tr('Zainstaluj i uruchom ponownie', 'Install and restart'))),
+          FilledButton(onPressed: () => unawaited(installUpdate()),
+            child: Text(tr('Zainstaluj i uruchom ponownie', 'Install and restart'))),
         OutlinedButton(onPressed: u.busy || !u.available ? null : () => unawaited(u.check()),
           child: Text(tr('Sprawdź aktualizacje', 'Check for updates'))),
       ]),
-      const SizedBox(height: 4),
-      SwitchListTile(contentPadding: EdgeInsets.zero, value: updateCheck,
-        title: Text(tr('Sprawdzaj przy uruchomieniu', 'Check on startup')),
-        subtitle: Text(tr('Łączy się tylko z api.github.com. Flit nie wysyła przy tym danych o urządzeniu ani plikach.',
+      const SizedBox(height: 8),
+      toggle(tr('Sprawdzaj przy uruchomieniu', 'Check on startup'), updateCheck,
+        (v) => preference('updateCheck', v, () => updateCheck = v),
+        hint: tr('Łączy się tylko z api.github.com. Flit nie wysyła przy tym danych o urządzeniu ani plikach.',
           'Contacts only api.github.com. Flit sends no device or file data.')),
-        onChanged: (v) => preference('updateCheck', v, () => updateCheck = v)),
     ]);
-  }));
+  })]);
 }

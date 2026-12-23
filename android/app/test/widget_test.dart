@@ -12,28 +12,31 @@ void main() {
     expect(sizeLabel(1024), '1.0 KiB');
     expect(sizeLabel(1048576), '1.00 MiB');
   });
-  testWidgets('MOST uses bottom navigation on narrow screens', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    SharedPreferences.setMockInitialValues({});
-    await tester.pumpWidget(const MostApp());
-    expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.byType(NavigationRail), findsNothing);
-    await tester.tap(find.text('Ustawienia'));
-    await tester.pumpAndSettle();
-    expect(find.text('Nazwa urządzenia'), findsOneWidget);
-  });
-
-  testWidgets('MOST opens with file selection', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    await tester.pumpWidget(const MostApp());
-    expect(find.text('Wybierz pliki'), findsOneWidget);
-    await tester.tap(find.text('Ustawienia'));
-    await tester.pumpAndSettle();
-    expect(find.text('Nazwa urządzenia'), findsOneWidget);
-  });
+  for (final (size, wide) in [(const Size(390, 844), false), (const Size(320, 568), false), (const Size(1000, 700), true)]) {
+    testWidgets('Start asks what to send, with the devices ${wide ? 'beside' : 'below'} at $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const MostApp());
+      await tester.pumpAndSettle();
+      final tile = find.byKey(const ValueKey('start-tile')), nobody = find.byKey(const ValueKey('nobody'));
+      expect(find.text('Co\nwysyłamy?'), findsOneWidget);
+      expect(find.byKey(const ValueKey('start-files')).hitTestable(), findsOneWidget);
+      if (wide) {
+        expect(tester.getTopLeft(nobody).dx, greaterThan(tester.getTopRight(tile).dx));
+      } else {
+        expect(tester.getTopLeft(nobody).dy, greaterThan(tester.getBottomLeft(tile).dy));
+      }
+      await tester.tap(find.byTooltip('Ustawienia'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nazwa urządzenia'), findsOneWidget);
+      await tester.tap(find.byTooltip('Wróć'));
+      await tester.pumpAndSettle();
+      expect(tile, findsOneWidget);
+    });
+  }
 
   group('Session approval and ordering', () {
     test('Local approval alone cannot enable transfer', () async {

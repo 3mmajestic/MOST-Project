@@ -19,7 +19,6 @@ String translateStatus(String value) {
 const _prefixes = {
   'Błąd nasłuchiwania TCP: ': 'TCP listener error: ',
   'Błąd portu TCP: ': 'TCP port error: ',
-  'Nie udało się połączyć TCP: ': 'TCP connection failed: ',
   'Przychodzący plik: ': 'Incoming file: ',
   'Nie udało się uruchomić UDP ': 'UDP startup failed ',
   'UDP uruchomione na porcie ': 'UDP listening on port ',
@@ -82,6 +81,7 @@ const _messages = {
   'Połączenie spoza sieci lokalnej zostało odrzucone': 'A connection from outside the local network was rejected',
   'Niepoprawny komunikat protokołu': 'Invalid protocol message',
   'Łączenie…': 'Connecting…',
+  'Nie udało się połączyć. Otwórz Flit na drugim urządzeniu i sprawdź, czy oba są w tej samej sieci.': 'Could not connect. Open Flit on the other device and check that both are on the same network.',
   'Wyłączone': 'Disabled',
   'Wyszukiwanie aktywne': 'Discovering',
   'Błąd UDP': 'UDP error',

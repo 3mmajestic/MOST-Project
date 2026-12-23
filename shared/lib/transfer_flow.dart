@@ -608,6 +608,8 @@ extension TransferFlow on MostHomeState {
       await offerNext();
     } else {
       tell(batchSent < batchCount ? 'stopped' : 'sent');
+      // Files added meanwhile with "Add more" follow as the next transfer.
+      await sendMore();
     }
   }
 }

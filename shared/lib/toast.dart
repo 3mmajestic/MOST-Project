@@ -1,7 +1,7 @@
 part of 'main.dart';
 
-// In-app notices in the MOST style: a floating card centred at the bottom of
-// the window, with an icon that tells success, warning and error apart.
+// In-app notices: a floating tile centred at the bottom of the window, with an
+// icon that tells success, warning and error apart.
 // Shared by Windows and Android.
 enum ToastKind { info, success, warning, error }
 
@@ -20,14 +20,14 @@ ToastKind toastKind(String text) {
   return ToastKind.info;
 }
 
-SnackBar mostToast(BuildContext context, String text, {required bool light, required Color accent,
+SnackBar mostToast(BuildContext context, String text, {required Look look,
     ToastKind? kind, String? actionLabel, VoidCallback? onAction}) {
   final type = kind ?? toastKind(text);
   final tone = switch (type) {
-    ToastKind.success => light ? const Color(0xff1f7a4d) : const Color(0xff6fd6a1),
-    ToastKind.warning => light ? const Color(0xffa15c00) : const Color(0xffffc46b),
-    ToastKind.error => light ? const Color(0xffc4313a) : const Color(0xffff6b70),
-    ToastKind.info => accent,
+    ToastKind.success => look.good,
+    ToastKind.warning => look.warn,
+    ToastKind.error => look.bad,
+    ToastKind.info => look.accent,
   };
   final icon = switch (type) {
     ToastKind.success => Icons.check_rounded,
@@ -35,26 +35,24 @@ SnackBar mostToast(BuildContext context, String text, {required bool light, requ
     ToastKind.error => Icons.close_rounded,
     ToastKind.info => Icons.info_outline_rounded,
   };
-  final panel = light ? Colors.white : const Color(0xff202228);
-  final ink = light ? const Color(0xff17181c) : const Color(0xfff4f2ee);
-  final screen = MediaQuery.sizeOf(context).width;
   return SnackBar(
     behavior: SnackBarBehavior.floating,
-    width: min(440.0, screen - 32),
-    elevation: 10,
-    backgroundColor: panel,
+    width: min(460.0, MediaQuery.sizeOf(context).width - 24),
+    elevation: 12,
+    // Lighter than the quiet tiles it can lie on.
+    backgroundColor: look.inner,
     duration: Duration(milliseconds: type == ToastKind.error ? 5200 : 3600),
-    padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),
-      side: BorderSide(color: tone.withValues(alpha: .45))),
+    padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
     content: Row(children: [
       Container(
-        width: 30, height: 30,
-        decoration: BoxDecoration(color: tone.withValues(alpha: .15), shape: BoxShape.circle),
-        child: Icon(icon, size: 18, color: tone)),
+        width: 34, height: 34,
+        decoration: BoxDecoration(color: tone, borderRadius: BorderRadius.circular(12)),
+        child: Icon(icon, size: 20, color: look.light ? Colors.white : tileInk)),
       const SizedBox(width: 12),
-      Expanded(child: Text(text, style: TextStyle(color: ink, fontSize: 14, height: 1.35, fontWeight: FontWeight.w500))),
+      Expanded(child: Text(text, style: TextStyle(color: look.ink, fontFamily: textFont, fontSize: 14.5,
+        height: 1.35, fontWeight: FontWeight.w500))),
     ]),
-    action: actionLabel == null ? null : SnackBarAction(label: actionLabel, textColor: accent, onPressed: onAction ?? () {}),
+    action: actionLabel == null ? null : SnackBarAction(label: actionLabel, textColor: look.accent, onPressed: onAction ?? () {}),
   );
 }

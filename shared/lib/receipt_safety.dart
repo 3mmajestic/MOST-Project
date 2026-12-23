@@ -47,10 +47,10 @@ String? reviewExtension(String name) {
 bool canApproveTogether(List<(String, int)> rows) =>
     rows.isNotEmpty && rows.every((row) => reviewExtension(row.$1) == null);
 
-extension _ReceiptSafety on MostHomeState {
+extension ReceiptSafety on MostHomeState {
   String get receiptButton {
-    final accept = tr('Akceptuj', 'Accept');
-    if (acceptGroup && canApproveTogether(manifest)) return '$accept (${manifest.length})';
+    final accept = tr('Odbierz', 'Accept');
+    if (acceptGroup && canApproveTogether(manifest)) return '$accept ${filesWord(manifest.length, english)}';
     final suffix = reviewExtension(incomingName ?? '');
     return suffix == null ? accept : '$accept .$suffix';
   }
@@ -67,15 +67,13 @@ extension _ReceiptSafety on MostHomeState {
             'A .$suffix file may run code or change settings. Accept only if expected and from a trusted sender.');
     return Container(
       padding: const EdgeInsets.all(12),
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: .10),
-        borderRadius: BorderRadius.circular(12),
-      ),
+      margin: const EdgeInsets.only(top: 10),
+      decoration: BoxDecoration(color: const Color(0xffffd9b0), borderRadius: BorderRadius.circular(16)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(Icons.warning_amber_rounded, color: accent, size: 22),
-        const SizedBox(width: 8),
-        Expanded(child: Text(message, style: TextStyle(color: accent, fontSize: 14))),
+        const Icon(Icons.warning_amber_rounded, color: tileInk, size: 24),
+        const SizedBox(width: 10),
+        Expanded(child: Text(message, style: const TextStyle(color: tileInk, fontSize: 14.5, height: 1.4,
+          fontWeight: FontWeight.w500))),
       ]),
     );
   }

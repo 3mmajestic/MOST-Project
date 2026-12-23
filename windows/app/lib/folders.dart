@@ -92,7 +92,7 @@ Future<void> removeFolderPacks() async {
   }
 }
 
-extension _Folders on MostHomeState {
+extension Folders on MostHomeState {
   // Packs a folder and adds the ZIP to the queue. Returns the ZIP, or null
   // when it could not be packed (the reason is shown).
   Future<PlatformFile?> addFolder(String folder) async {

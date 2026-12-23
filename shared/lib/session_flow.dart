@@ -91,18 +91,23 @@ extension SessionFlow on MostHomeState {
     }
     _sessionError = failFor;
     handshakeClock.start();
-    // Set when the code is on screen. Trusted devices and QR pairing approve
-    // themselves right after it, so the user is told only if that did not
-    // happen: then there is a code to compare.
+    // Set when the code is known. Trusted devices and QR pairing approve
+    // themselves right after it, so the question appears, and the user is
+    // told, only if that did not happen: then there is a code to compare.
     int? codeShownAt;
+    var confirmsItself = false;
     handshakeTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (!checkDeadline(client)) return;
       final shownAt = codeShownAt;
-      if (shownAt != null && !verified && handshakeClock.elapsedMilliseconds - shownAt >= 750) {
-        codeShownAt = null;
-        // Each app tells the user in its own way (Windows: a shell notice;
-        // Android: a background notification for an incoming connection).
-        sessionReachedCode(initiator);
+      if (shownAt != null && !verified) {
+        final waited = handshakeClock.elapsedMilliseconds - shownAt;
+        if (codeHeld && waited >= (confirmsItself ? 750 : 200)) update(() => codeHeld = false);
+        if (waited >= 750) {
+          codeShownAt = null;
+          // Each app tells the user in its own way (Windows: a shell notice;
+          // Android: a background notification for an incoming connection).
+          sessionReachedCode(initiator);
+        }
       }
       final remaining = max(0, 90 - handshakeClock.elapsed.inSeconds);
       if (remaining != secondsLeft) update(() => secondsLeft = remaining);
@@ -170,10 +175,12 @@ extension SessionFlow on MostHomeState {
       };
       update(() {
         verificationCode = code;
+        codeHeld = true;
         connectionStatus = 'Porównaj kod na obu urządzeniach';
       });
       codeShownAt = handshakeClock.elapsedMilliseconds;
       if (known != null || viaQr) {
+        confirmsItself = true;
         // The other device proved the identity this device trusts, or the
         // key of the QR code this device scanned.
         if (known != null) {
@@ -188,6 +195,7 @@ extension SessionFlow on MostHomeState {
         // The other device scanned this device's QR code: it saw the screen.
         pairingTokens.consume(approved.qrToken!);
         trustOnApprove = true;
+        confirmsItself = true;
         securityLog.add(SecurityLevel.ok, 'Urządzenie $peerAddress zeskanowało kod QR tego urządzenia (dowód HMAC zgodny)',
             'Device $peerAddress scanned this device\'s QR code (HMAC proof valid)');
         if (!localApproved && !approvalSending) unawaited(approveSession!());
@@ -212,6 +220,7 @@ extension SessionFlow on MostHomeState {
         await client.flush();
       });
       update(() => sendFrame = send);
+      sessionReady();
       while (await reader.moveNext()) {
         if (!active()) return;
         if (!await session.allowFrame() || !active() || !verified) {
@@ -229,6 +238,17 @@ extension SessionFlow on MostHomeState {
     } finally {
       await reader.cancel();
     }
+  }
+
+  // Both sides confirmed: the screen of the device follows a question that
+  // was answered, but never interrupts something else.
+  void sessionConfirmed() {
+    final asked = !codeHeld;
+    codeHeld = false;
+    sessionName = sessionPeer.name;
+    if (!asked || page == 'device') return;
+    if (shownPage.isNotEmpty) trail.add(shownPage);
+    page = 'device';
   }
 
   // Text sharing (text_share.dart). A text never replaces one that is still
@@ -278,19 +298,26 @@ extension SessionFlow on MostHomeState {
   });
   // Back button, Escape or a click beside the window.
   void dismissText() => incomingText != null ? closeIncomingText() : closeComposer();
-  Widget sharedTextWindow({required bool english, required bool light, required Color accent}) {
-    String address;
-    try { address = connection?.remoteAddress.address ?? ''; } catch (_) { address = ''; }
-    final other = address.isEmpty ? (english ? 'the other device' : 'drugie urządzenie') : sessionPeerName(address);
+  Widget sharedTextWindow() {
     final text = incomingText;
     if (text != null) {
-      return ReceivedTextCard(english: english, light: light, accent: accent,
-        peerName: incomingTextFrom.isEmpty ? other : incomingTextFrom, text: text, waiting: textQueue.length,
+      return ReceivedTextCard(english: english,
+        peerName: incomingTextFrom.isEmpty ? sessionPeer.name : incomingTextFrom, text: text, waiting: textQueue.length,
         onCopy: () => unawaited(copyIncomingText()), onClose: closeIncomingText);
     }
-    return TextComposer(english: english, light: light, accent: accent, peerName: other,
+    final linked = verified && sendFrame != null;
+    return TextComposer(english: english, peerName: linked ? sessionPeer.name : null,
       draft: textDraft, onDraft: (value) => textDraft = value,
-      onSend: sendText, onClose: () => closeComposer(discard: true));
+      onSend: linked ? sendText : keepText, onClose: () => closeComposer(discard: true));
+  }
+  // Written before a device was chosen: it waits on the start screen, in
+  // memory only, and goes to the device tapped next (sendWaiting).
+  Future<bool> keepText(String text) async {
+    update(() {
+      waitingText = text;
+      page = '';
+    });
+    return true;
   }
   Future<bool> sendText(String text) async {
     final send = sendFrame;

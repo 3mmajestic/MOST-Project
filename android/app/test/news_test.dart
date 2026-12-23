@@ -74,13 +74,15 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('news-sheet')), findsNothing);
-    expect(find.text('0123 4567 89AB CDEF'), findsOneWidget);
+    for (final part in ['0123', '4567', '89AB', 'CDEF']) {
+      expect(find.text(part), findsOneWidget);
+    }
     expect(state.showNews, isTrue);
   });
 
   testWidgets('About opens a changelog page, not the launch sheet', (tester) async {
     final state = await _home(tester);
-    state.update(() { state.tab = 2; state.page = 'about'; });
+    state.update(() => state.page = 'about');
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('about-news')));
     await tester.tap(find.byKey(const ValueKey('about-news')));
@@ -89,14 +91,16 @@ void main() {
     expect(find.byKey(const ValueKey('news-sheet')), findsNothing);
     expect(find.byKey(const ValueKey('news-never')), findsNothing);
     expect(find.textContaining(changelog.last.version, findRichText: true), findsOneWidget);
-    await tester.tap(find.byType(BackButton));
+    await tester.tap(find.byKey(const ValueKey('back')));
     await tester.pumpAndSettle();
     expect(state.page, 'about');
   });
 
   testWidgets('Segmented choices switch language and theme', (tester) async {
     final state = await _home(tester);
-    state.update(() => state.tab = 2);
+    state.update(() => state.page = 'settings');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('English'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('English'));
     await tester.pumpAndSettle();

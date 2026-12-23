@@ -18,9 +18,10 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'device_profile.dart';
 
+part 'look.dart';
+part 'tiles.dart';
+part 'screens.dart';
 part 'profile_editor.dart';
-part 'session_dialog.dart';
-part 'artwork.dart';
 part 'queue_consent.dart';
 part 'streaming.dart';
 part 'wire_frames.dart';
@@ -52,8 +53,6 @@ part 'android_save.dart';
 part 'ios_support.dart';
 part 'messages.dart';
 
-const muted = Color(0xffb3b5bd);
-const accent = Color(0xffffab7b);
 const androidChannel = MethodChannel('pl.majestic.most/android');
 
 RandomAccessFile? instanceLock;
@@ -162,7 +161,7 @@ class MostApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Flit', debugShowCheckedModeBanner: false,
-    theme: ThemeData.dark(useMaterial3: true), home: MostHome(live: live));
+    theme: flitTheme(Look.night), home: MostHome(live: live));
 }
 
 class MostHome extends StatefulWidget {
@@ -251,25 +250,24 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     }
     await cleanPartials();
   }
-  String language = 'pl', appearance = 'dark', page = '', folderLabel = '';
-  String get currentPage => welcome ? 'welcome' : page;
+  String language = 'pl', appearance = 'dark', folderLabel = '';
+  // Where the user is and how they got there (screens.dart).
+  String page = '';
+  final trail = <String>[];
   bool get english => language == 'en';
   String tr(String pl, String en) => english ? en : pl;
   String translate(String value) => english ? translateStatus(value) : value;
   bool get light => appearance == 'light' || (appearance == 'auto' &&
       MediaQuery.platformBrightnessOf(context) == Brightness.light);
-  Color get bg => light ? const Color(0xfff7f8fb) : const Color(0xff111215);
-  Color get panel => light ? Colors.white : const Color(0xff1b1d22);
-  Color get accent => light ? const Color(0xffab400e) : const Color(0xffffab7b);
-  Color get muted => light ? const Color(0xff626573) : const Color(0xffb3b5bd);
-  Color get line => light ? const Color(0xffdedfe6) : const Color(0xff303239);
+  Look get look => Look.mode(light);
+  bool get animate => motion && !MediaQuery.disableAnimationsOf(context);
   final ip = TextEditingController();
   int retention = 30, capacity = 100;
   final recent = <TransferEntry>[];
   // Where files sent since the start are, for "Send again" (send_again.dart).
   final sentFiles = <TransferEntry, PlatformFile>{};
   Timer? purgeTimer;
-  final androidPeers = <String,PhoneProfile>{};
+  final phones = <String,PhoneProfile>{};
   String hardwareModel = '';
   PhoneProfile profile = const PhoneProfile('');
   bool shareModel = false;
@@ -284,7 +282,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       setState(() {
         shareModel = enabled;
         profile = draft;
-        if (page == 'profile') page = '';
+        if (page == 'profile') page = trail.isEmpty ? '' : trail.removeLast();
       });
       if (socket != null) announce();
       return true;
@@ -314,8 +312,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       shareModel = data['enabled'] == true;
     } on FormatException { /* A damaged preference keeps the default. */ }
   }
-  final speeds = <double>[];
-  int sampleAt = 0, sampledBytes = 0;
+  // When the progress notification was last updated.
+  int _noticeAt = 0;
   bool repeatAllowed = false, pauseAfter = false;
   String? outgoingName;
   bool get paused => resumeGate != null;
@@ -358,7 +356,6 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   bool iosResume = false;
   // Changes for each validated offer, including retries with the same name.
   int offerSerial = 0;
-  int tab = 1;
   ServerSocket? connectionServer;
   Socket? connection;
   bool connecting = false;
@@ -499,6 +496,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   void finishApproval() {
     if (!verified) return;
     _rememberPeer();
+    sessionConfirmed();
     handshakeTimer?.cancel();
     handshakeClock.stop();
     connectionStatus = 'Obie strony potwierdziły kod';
@@ -521,6 +519,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     if (incomingText == null) _nextText();
     identityWarning = false;
     trustOnApprove = widget.live;
+    codeHeld = moreWaiting = false;
   }
   // Transfers run in shared/transfer_flow.dart.
   Future<void> handleTransfer(Map<String,dynamic> message, Socket client, SendMessage send) =>
@@ -530,14 +529,13 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   void transferCleared({required bool continuing}) {
     _releasePause();
     if (!continuing) pauseAfter = false;
-    speeds.clear();
-    sampleAt = sampledBytes = 0;
+    _noticeAt = 0;
     unawaited(setTransferService(false));
   }
   // The service keeps a moving file alive in the background.
   Future<void> transferActive(bool active, {bool receiving = false}) =>
       setTransferService(active, receiving: receiving);
-  void measureFrom(int from) => sampledBytes = from;
+  void measureFrom(int from) {}
   Future<void>? get sendingPaused => resumeGate?.future;
   void endPause() => _releasePause();
   bool get holdQueue => pauseAfter;
@@ -552,10 +550,70 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       pulse();
     }
   }
-  void showTransfer({bool incoming = false}) {}
-  void showQueue() {
-    tab = 1;
-    page = '';
+  void showTransfer({bool incoming = false}) {
+    if (!incoming) page = 'transfer';
+  }
+  void showQueue() => page = '';
+
+  // Platform side of the screens (screens.dart).
+  // The code is known but not shown yet (session_flow.dart).
+  bool codeHeld = false;
+  // Tapped a device while something waited: it goes there once confirmed.
+  bool sendOnConnect = false;
+  // Files added during a transfer follow it.
+  bool moreWaiting = false;
+  // A text written before a device was chosen.
+  String? waitingText;
+  // The other device of this session, for the history.
+  String sessionName = '';
+  String? hoverPeer; // only where files can be dropped
+  bool get pickerBusy => picking;
+  bool get historyOn => history;
+  bool get canPause => true;
+  // [seen]: what the button showed, so a double tap does not undo itself.
+  void togglePause(bool seen) {
+    if (transferPhase == 'sending' && paused == seen) update(seen ? resumeSending : pauseSending);
+  }
+  String get thisDevice => tr('Ten telefon', 'This phone');
+  String get dropHint => tr('Wybierz, a potem wskaż urządzenie.', 'Choose, then pick a device.');
+  String get folderWord => onIphone ? tr('Zdjęcia', 'Photos') : 'Folder';
+  Glyph get folderGlyph => onIphone ? Glyph.photo : Glyph.folder;
+  Future<void> pickFolder() => onIphone ? pickPhotos() : folderAction('zipFolder');
+  Widget dropZone({required Widget child, String? peer, bool session = false}) => child;
+  VoidCallback? get openSaved => null;
+  String get savedWhere => onIphone ? tr('Plik jest w aplikacji Pliki, w folderze Flit.', 'The file is in the Files app, in the Flit folder.')
+      : folderLabel.isEmpty ? tr('Plik jest tam, gdzie go zapisano.', 'The file is where you saved it.')
+      : tr('Zapisano w: $folderLabel', 'Saved to: $folderLabel');
+  String get receiveWhere => onIphone ? tr('Trafi do folderu Flit w aplikacji Pliki.', 'Goes to the Flit folder in the Files app.')
+      : folderLabel.isNotEmpty ? tr('Trafi do: $folderLabel.', 'Goes to: $folderLabel.')
+      : androidTransfers ? tr('Miejsce zapisu wybierzesz po odebraniu.', 'You choose where to save it after receiving.')
+      : tr('Folder zapisu wybierzesz za chwilę.', 'You choose the folder next.');
+  void pageOpened(String value) {
+    if (value == 'history') trimHistory();
+  }
+  void setHistory(bool on) => change('history', on, () {
+    history = on;
+    trimHistory();
+  });
+  void setVisible(bool on) {
+    pulse();
+    if (on) {
+      unawaited(startDiscovery());
+    } else {
+      stopDiscovery();
+    }
+  }
+  void flipLanguage() {
+    final next = english ? 'pl' : 'en';
+    change('language', next, () => language = next);
+  }
+  void finishWelcome(bool visible) {
+    change('autoDiscover', visible, () {
+      welcome = false;
+      autoDiscover = visible;
+    });
+    unawaited(persist('onboarded', true));
+    if (visible) unawaited(startDiscovery());
   }
   // Release the snapshot and tell the user why the queue stopped, even when
   // the list is scrolled.
@@ -620,6 +678,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
 
   void attachConnection(Socket client, {required bool initiator}) {
     connection = client;
+    if (!initiator) sendOnConnect = false;
     // Keeps the session alive in the background and with the screen locked.
     unawaited(setTransferService(false));
     pulse();
@@ -645,7 +704,13 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       if (!mounted || generation != connectionGeneration || socket == null) { client.destroy(); return; }
       attachConnection(client, initiator: true);
     } catch (e) {
-      if (mounted && generation == connectionGeneration) setState(() => connectionStatus = 'Nie udało się połączyć TCP: $e');
+      if (mounted && generation == connectionGeneration) {
+        setState(() {
+          networkLog('TCP → $address: $e');
+          connectionStatus = 'Nie udało się połączyć. Otwórz Flit na drugim urządzeniu i sprawdź, czy oba są w tej samej sieci.';
+        });
+        error(connectionStatus);
+      }
     } finally {
       if (mounted && generation == connectionGeneration) setState(() => connecting = false);
     }
@@ -655,6 +720,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     final notify = connection != null && transferPhase != 'done';
     if (notify) networkLog(translate(reason));
     resetHandshake();
+    leaveSession();
+    sendOnConnect = false;
     connection?.destroy();
     connection = null;
     unawaited(setTransferService(false));
@@ -670,6 +737,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   }
   void closeConnectionTransport() {
     resetHandshake();
+    leaveSession();
+    sendOnConnect = false;
     connectionGeneration++;
     connecting = false;
     connection?.destroy();
@@ -796,7 +865,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
             if (kind != null && kind != 'hello' && kind != 'reply') continue;
             setState(() {
               final phone = PhoneProfile.parse(v);
-              if (phone == null) { androidPeers.remove(id); } else { androidPeers[id] = phone; }
+              if (phone == null) { phones.remove(id); } else { phones[id] = phone; }
               peers[id] = (label, packet.address.address, DateTime.now());
               receivedPackets++;
               networkLog('RX ${kind ?? "legacy"} ← ${packet.address.address}');
@@ -863,14 +932,14 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     final before = peers.length;
     final linked = linkedAddress;
     peers.removeWhere((_, p) => p.$2 != linked && now.difference(p.$3) > peerTimeout);
-    androidPeers.removeWhere((id, _) => !peers.containsKey(id));
+    phones.removeWhere((id, _) => !peers.containsKey(id));
     if (!peers.containsKey(selectedPeer)) selectedPeer = null;
     return peers.length != before;
   }
 
   void forgetPeer(String id) {
     peers.remove(id);
-    androidPeers.remove(id);
+    phones.remove(id);
     if (selectedPeer == id) selectedPeer = null;
   }
 
@@ -948,7 +1017,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     if (Platform.isAndroid) {
       unawaited(androidChannel.invokeMethod<void>('releaseMulticastLock').catchError((Object _) {}));
     }
-    setState(() { peers.clear(); androidPeers.clear(); selectedPeer = null; discoveryStatus = 'Wyłączone'; });
+    setState(() { peers.clear(); phones.clear(); selectedPeer = null; discoveryStatus = 'Wyłączone'; });
   }
   bool picking = false, dragging = false;
   bool get supportsDesktopDrop => Platform.isWindows || Platform.isMacOS || Platform.isLinux;
@@ -1099,7 +1168,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   void error(String message) {
     final bar = ScaffoldMessenger.of(context);
     bar.hideCurrentSnackBar();
-    bar.showSnackBar(mostToast(context, translate(message), light: light, accent: accent));
+    bar.showSnackBar(mostToast(context, translate(message), look: look));
   }
   void addFiles(List<PlatformFile> incoming) {
     if (!mounted) return;
@@ -1113,8 +1182,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       }
     });
   }
-  Future<void> pick() async {
-    if (picking) return;
+  // [more]: during a transfer, for the next one.
+  Future<void> pick({bool more = false}) async {
+    if (picking || (!more && transferPhase != 'idle')) return;
     setState(() => picking = true);
     try {
       final result = await FilePicker.platform.pickFiles(allowMultiple: true, withData: false, withReadStream: Platform.isAndroid);

@@ -13,7 +13,7 @@ void main() {
     await tester.pumpWidget(MostApp(preferences: prefs));
     await tester.pumpAndSettle();
     final state = tester.state<MostHomeState>(find.byType(MostApp));
-    state.navigate(3);
+    state.openPage('settings');
     await tester.pumpAndSettle();
     expect(find.byType(DropdownButton<String>), findsNothing);
     await tester.ensureVisible(find.text('English'));

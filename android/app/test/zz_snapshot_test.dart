@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:most/device_profile.dart';
 import 'package:most/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -37,72 +38,159 @@ Future<void> _fonts() async {
   await load('Roboto', roboto);
   await load('monospace', (n) => n == 'Roboto-Medium.ttf');
   await load('MaterialIcons', (n) => n.startsWith('MaterialIcons-Regular'));
+  // The app's own letters.
+  for (final (family, start) in [(displayFont, 'Bricolage'), (textFont, 'DMSans')]) {
+    final loader = FontLoader(family);
+    for (final f in Directory('fonts').listSync().whereType<File>()
+        .where((f) => f.uri.pathSegments.last.startsWith(start) && f.path.endsWith('.ttf'))) {
+      loader.addFont(Future.value(ByteData.sublistView(await f.readAsBytes())));
+    }
+    await loader.load();
+  }
+}
+
+void _nearby(MostHomeState s) {
+  s.socket = _Udp();
+  s.addresses = ['192.168.1.112'];
+  s.peers['a'] = ('Laptop salon', '192.168.1.182', DateTime.now());
+  s.peers['b'] = ('Pixel 9', '192.168.1.40', DateTime.now());
+  s.phones['b'] = const PhoneProfile('Google Pixel 9');
+  s.peers['c'] = ('DESKTOP-KUBA', '192.168.1.41', DateTime.now());
+  s.trust.remember(PeerIdentity('k', '1A2B 3C4D 5E6F 7081 92A3'), 'Laptop salon');
+}
+
+void _files(MostHomeState s) => s.files.addAll([
+  PlatformFile(name: 'wakacje.zip', size: 1326291000),
+  PlatformFile(name: 'raport-2026.pdf', size: 412000),
+  PlatformFile(name: 'zdjecie.jpg', size: 3200000),
+]);
+
+void _linked(MostHomeState s) {
+  _nearby(s);
+  s.connection = _Peer();
+  s.approval.local = s.approval.remote = true;
+  s.peerTrusted = true;
+  s.sendFrame = (_) async {};
+  s.history = true;
+  final now = DateTime.now();
+  s.recent.addAll([
+    TransferEntry('wakacje.zip', 1288490188, false, now, device: 'Laptop salon'),
+    TransferEntry('zdjecia-domek.zip', 88080384, true, now.subtract(const Duration(days: 1)), device: 'Laptop salon'),
+    TransferEntry('faktura-12.pdf', 317440, false, DateTime(2026, 12, 20, 10, 12), device: 'Laptop salon'),
+    TransferEntry('muzyka.mp3', 9317440, true, DateTime(2026, 12, 18, 9, 5), device: 'Pixel 9'),
+  ]);
+  s.sentFiles[s.recent.first] = PlatformFile(name: 'wakacje.zip', path: '/x', size: 1);
 }
 
 void main() {
   final enabled = Platform.environment['MOST_SNAPSHOTS'] == '1';
   if (enabled) autoUpdateGoldenFiles = true;
-  final scenarios = <String, (double, Future<void> Function(MostHomeState s))>{
-    '01_send_empty': (915, (s) async => s.update(() => s.tab = 1)),
-    '02_send_peers': (1250, (s) async => s.update(() {
-      s.tab = 1;
-      s.socket = _Udp();
-      s.peers['a'] = ('DESKTOP-KUBA', '192.168.1.182', DateTime.now());
-      s.peers['b'] = ('Laptop salon', '192.168.1.40', DateTime.now());
-      s.files.addAll([
-        PlatformFile(name: '3dicons-png-dynamic-1.0.0.zip', size: 1326291000),
-        PlatformFile(name: 'Screenshot_2026-12-17-15-09-02.jpg', size: 412000),
-      ]);
-    })),
-    '03_receive': (915, (s) async => s.update(() {
-      s.tab = 0;
-      s.addresses = ['192.168.1.112'];
-    })),
-    '04_settings': (2400, (s) async => s.update(() => s.tab = 2)),
-    '05_advanced': (915, (s) async => s.update(() { s.tab = 2; s.page = 'advanced'; })),
-    '06_about': (1100, (s) async => s.update(() { s.tab = 2; s.page = 'about'; })),
-    '07_link': (1250, (s) async => s.update(() { s.tab = 1; s.page = 'link'; })),
-    '08_code': (915, (s) async => s.update(() {
-      s.tab = 1;
+  const phone = Size(412, 880);
+  final scenarios = <String, (Size, void Function(MostHomeState s))>{
+    '01_start': (phone, (s) { _nearby(s); s.history = true; s.recent.add(TransferEntry('wakacje.zip', 5, false, DateTime.now())); }),
+    '02_start_files': (phone, (s) { _nearby(s); _files(s); }),
+    '03_start_empty': (phone, (s) {}),
+    '04_start_small': (const Size(320, 568), (s) { _nearby(s); }),
+    '05_start_side': (const Size(860, 400), (s) { _nearby(s); }),
+    '06_start_tablet': (const Size(1100, 760), (s) { _nearby(s); }),
+    '07_device': (phone, (s) { _linked(s); s.page = 'device'; }),
+    '08_device_files': (phone, (s) { _linked(s); _files(s); s.page = 'device'; }),
+    '09_sending': (phone, (s) {
+      _linked(s);
+      _files(s);
+      s.page = 'transfer';
+      s.batch = List.of(s.files);
+      s.batchSent = 1;
+      s.outgoingName = 'raport-2026.pdf';
+      s.transferPhase = 'sending';
+      s.transferTotal = 50331648;
+      s.transferBytes = 32505856;
+      s.meter..sample(1000, 12000000)..sample(2000, 24500000);
+    }),
+    '10_waiting': (phone, (s) {
+      _linked(s);
+      _files(s);
+      s.page = 'transfer';
+      s.batch = List.of(s.files);
+      s.outgoingName = 'wakacje.zip';
+      s.transferPhase = 'offered';
+      s.transferTotal = 1326291000;
+    }),
+    '11_sent': (phone, (s) {
+      _linked(s);
+      s.page = 'transfer';
+      s.batch = [PlatformFile(name: 'raport-2026.pdf', size: 50331648)];
+      s.batchSent = 1;
+      s.repeatAllowed = true;
+      s.outgoingName = 'raport-2026.pdf';
+      s.transferPhase = 'done';
+      s.transferTotal = s.transferBytes = 50331648;
+    }),
+    '12_offer': (phone, (s) {
+      _linked(s);
+      s.incomingName = 'zdjecia-domek.zip';
+      s.transferTotal = 88080384;
+      s.transferPhase = 'incoming';
+    }),
+    '13_offer_many': (phone, (s) {
+      _linked(s);
+      s.incomingName = 'IMG_0001.jpg';
+      s.incomingCount = 4;
+      s.incomingIndex = 1;
+      s.manifest = [('IMG_0001.jpg', 4200000), ('IMG_0002.jpg', 3900000), ('film z wakacji nad morzem.mp4', 420000000), ('lista.txt', 1200)];
+      s.acceptGroup = true;
+      s.transferTotal = 4200000;
+      s.transferPhase = 'incoming';
+    }),
+    '14_offer_risky': (phone, (s) {
+      _linked(s);
+      s.incomingName = 'instalator.apk';
+      s.transferTotal = 48080384;
+      s.transferPhase = 'incoming';
+    }),
+    '15_code': (phone, (s) {
+      _nearby(s);
       s.connection = _Peer();
-      s.verificationCode = '9F8E647CBCB15B53';
+      s.verificationCode = '4F2A91C7D03E7B58';
       s.approveSession = () async {};
-    })),
-    '15_code_trusted': (1000, (s) async => s.update(() {
-      s.tab = 1;
+      s.peerIdentity = PeerIdentity('AAAA', 'A1B2 C3D4 E5F6 0718 9A0B');
+    }),
+    '16_code_warning': (phone, (s) {
+      _nearby(s);
       s.connection = _Peer();
-      s.verificationCode = '9F8E647CBCB15B53';
+      s.verificationCode = '4F2A91C7D03E7B58';
       s.approveSession = () async {};
       s.peerIdentity = PeerIdentity('AAAA', 'A1B2 C3D4 E5F6 0718 9A0B');
       s.identityWarning = true;
-    })),
-    '16_text_in': (915, (s) async => s.update(() {
-      s.tab = 1;
-      s.incomingText = 'https://example.com/zdjecia-z-wakacji';
-    })),
-    '17_text_out': (915, (s) async => s.update(() { s.tab = 1; s.composingText = true; })),
-    '09_news': (1100, (s) async => s.update(() { s.tab = 1; s.showNews = true; })),
-    '12_transferdiag': (1500, (s) async => s.update(() {
-      s.tab = 2;
+    }),
+    '17_queue': (phone, (s) { _files(s); s.waitingText = 'Spotkanie: Długa 12, godz. 17:30'; s.page = 'queue'; }),
+    '18_link': (const Size(412, 1180), (s) { _nearby(s); s.page = 'link'; }),
+    '19_history': (phone, (s) { _linked(s); s.page = 'history'; }),
+    '20_settings': (const Size(412, 2700), (s) => s.page = 'settings'),
+    '21_security': (const Size(412, 1500), (s) => s.page = 'security'),
+    '22_about': (const Size(412, 1500), (s) => s.page = 'about'),
+    '23_welcome': (phone, (s) => s.welcome = true),
+    '24_risk': (phone, (s) => s.riskPending = true),
+    '25_news': (phone, (s) => s.showNews = true),
+    '26_text_out': (phone, (s) => s.composingText = true),
+    '27_text_in': (phone, (s) { _linked(s); s.incomingText = 'https://example.com/zdjecia-z-wakacji'; s.incomingTextFrom = 'Laptop salon'; }),
+    '28_light_start': (phone, (s) { _nearby(s); s.appearance = 'light'; }),
+    '29_light_device': (phone, (s) { _linked(s); s.appearance = 'light'; s.page = 'device'; }),
+    '30_light_settings': (const Size(412, 1400), (s) { s.appearance = 'light'; s.page = 'settings'; }),
+    '31_moving': (phone, (s) {
+      _linked(s);
+      s.outgoingName = 'raport-2026.pdf';
+      s.batch = [PlatformFile(name: 'raport-2026.pdf', size: 50331648)];
+      s.transferPhase = 'sending';
+      s.transferTotal = 50331648;
+      s.transferBytes = 32505856;
+    }),
+    '32_transferdiag': (const Size(412, 1300), (s) {
       s.page = 'transferdiag';
-      final a = TransferRecord(sent: false, size: 1326291000, at: DateTime(2026, 12, 17))
+      s.transferDiag.records.add(TransferRecord(sent: false, size: 1326291000, at: DateTime(2026, 12, 17))
         ..binary = true ..ok = true ..chunks = 20237 ..peak = 64000000
-        ..waitMs = 3100 ..transferMs = 22400 ..finishMs = 1900 ..totalMs = 27400;
-      final b = TransferRecord(sent: true, size: 1326291000, at: DateTime(2026, 12, 17))
-        ..binary = true ..ok = true ..chunks = 20237 ..peak = 68000000
-        ..prepareMs = 21000 ..waitMs = 4000 ..transferMs = 20100 ..finishMs = 900 ..totalMs = 46000;
-      s.transferDiag.records.addAll([a, b]);
-    })),
-    '11_changelog': (1300, (s) async => s.update(() { s.tab = 2; s.page = 'changelog'; })),
-    '14_security': (1600, (s) async => s.update(() { s.tab = 2; s.page = 'security'; })),
-    '18_security_devices': (3300, (s) async => s.update(() {
-      s.tab = 2;
-      s.page = 'security';
-      s.trust.remember(PeerIdentity('a', '1A2B 3C4D 5E6F 7081 92A3'), 'DESKTOP-SALON');
-      s.trust.remember(PeerIdentity('b', 'B1C2 D3E4 F506 1728 394A'), 'Laptop z bardzo długą nazwą w sieci');
-    })),
-    '13_risk': (915, (s) async => s.update(() { s.tab = 1; s.riskPending = true; })),
-    '10_news_log': (1400, (s) async => s.update(() { s.tab = 1; s.showNews = true; s.newsLogOpen = true; })),
+        ..waitMs = 3100 ..transferMs = 22400 ..finishMs = 1900 ..totalMs = 27400);
+    }),
   };
 
   setUpAll(() async {
@@ -111,21 +199,18 @@ void main() {
 
   for (final entry in scenarios.entries) {
     testWidgets('snapshot ${entry.key}', (tester) async {
-      final (height, setup) = entry.value;
-      tester.view.devicePixelRatio = 2;
-      tester.view.physicalSize = Size(412 * 2, height * 2);
+      final (size, setup) = entry.value;
+      tester.view.devicePixelRatio = 1.5;
+      tester.view.physicalSize = size * 1.5;
       addTearDown(tester.view.reset);
       SharedPreferences.setMockInitialValues({'onboarded': true, 'newsSeen': appVersion});
-      await tester.pumpWidget(const MaterialApp(debugShowCheckedModeBanner: false, home: MostHome()));
+      await tester.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: flitTheme(Look.night), home: const MostHome()));
       await tester.pumpAndSettle();
       final state = tester.state<MostHomeState>(find.byType(MostHome));
-      await setup(state);
+      state.update(() => setup(state));
       await tester.pumpAndSettle();
-      if (entry.key == '18_security_devices') {
-        await tester.tap(find.byKey(const ValueKey('identity-renew')));
-        await tester.pumpAndSettle();
-      }
       await expectLater(find.byType(MostHome), matchesGoldenFile('snapshots/${entry.key}.png'));
+      await tester.pumpWidget(const SizedBox.shrink());
     }, skip: !enabled);
   }
 }

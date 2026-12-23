@@ -21,7 +21,7 @@ void main() {
     addTearDown(tester.view.reset);
     securityLog.clear();
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: SecurityCenter(
-      english: false, light: false, accent: Colors.orange,
+      english: false,
       protections: sharedProtections(false), session: const [],
     )))));
     expect(find.text('Ochrona aktywna'), findsOneWidget);
@@ -48,7 +48,7 @@ void main() {
     addTearDown(tester.view.reset);
     var renewed = 0;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: SecurityCenter(
-      english: false, light: true, accent: Colors.orange,
+      english: false,
       protections: sharedProtections(false), session: const [],
       trust: TrustStore(), onNewIdentity: () async => renewed++,
     )))));

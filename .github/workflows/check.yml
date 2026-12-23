@@ -1,0 +1,76 @@
+name: Check
+# A quick look at a work branch, on Linux: analysis and tests of both apps,
+# and screenshots when the commit message has [snap]. The full builds run on
+# main (android.yml, windows.yml).
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['android/**', 'windows/**', 'shared/**', '.github/workflows/check.yml']
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [android, windows]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: '3.32.8'
+          cache: true
+      - name: Project (Android)
+        if: matrix.app == 'android'
+        run: |
+          flutter create --platforms=android --project-name most --org pl.majestic --no-pub generated
+          cp app/pubspec.yaml generated/pubspec.yaml
+          cat ../shared/fonts/fonts.yaml >> generated/pubspec.yaml
+          mkdir -p generated/fonts
+          cp ../shared/fonts/*.ttf ../shared/fonts/*.txt generated/fonts/
+          cp app/analysis_options.yaml generated/analysis_options.yaml
+          cp app/lib/*.dart ../shared/lib/*.dart generated/lib/
+          cp app/test/*.dart ../shared/test/*.dart generated/test/
+          cd generated && flutter pub get
+      - name: Project (Windows)
+        if: matrix.app == 'windows'
+        shell: pwsh
+        run: |
+          flutter create --platforms=windows --project-name most --org pl.majestic --no-pub generated
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./app/windows/setup.ps1
+          Push-Location generated
+          flutter pub add file_picker:8.3.7 desktop_drop:0.5.0 shared_preferences:2.5.3 cryptography:2.7.0 webcrypto:0.6.0 ffi:2.2.0 window_manager:0.5.1 qr_flutter:4.1.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+      - name: Analyze
+        id: analyze
+        working-directory: ${{ matrix.app }}/generated
+        run: flutter analyze
+      - name: Build native AES library for tests
+        working-directory: ${{ matrix.app }}/generated
+        run: dart run webcrypto:setup
+      - name: Test
+        working-directory: ${{ matrix.app }}/generated
+        run: flutter test
+      - name: Screen snapshots
+        if: always() && steps.analyze.outcome == 'success' && contains(github.event.head_commit.message, '[snap]')
+        working-directory: ${{ matrix.app }}/generated
+        run: |
+          MOST_SNAPSHOTS=1 flutter test test/zz_snapshot_test.dart || echo "::warning::Some snapshots failed"
+          for f in test/snapshots/*.png; do
+            echo "SNAP_BEGIN $(basename "$f")"
+            python3 -c 'import sys; d=open(sys.argv[1],"rb").read().hex(); print("\n".join(d[i:i+3000] for i in range(0,len(d),3000)))' "$f"
+            echo "SNAP_END"
+          done

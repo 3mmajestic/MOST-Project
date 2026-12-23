@@ -10,6 +10,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _hash = '47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
 const _code = '12AB34CD56EF7890';
+const _parts = ['12AB', '34CD', '56EF', '7890'];
+const _question = 'Ten sam\nkod?', _yes = 'Tak, taki sam', _no = 'Różni się, rozłącz';
+final _asks = find.byType(SessionQuestion);
 
 class _Client extends Fake implements Socket {
   bool closed = false;
@@ -17,6 +20,11 @@ class _Client extends Fake implements Socket {
   InternetAddress get remoteAddress => InternetAddress('192.168.1.24');
   @override
   void destroy() => closed = true;
+}
+
+class _Udp extends Fake implements RawDatagramSocket {
+  @override
+  void close() {}
 }
 
 class _Phone extends MostHome {
@@ -34,6 +42,18 @@ class _PhoneState extends MostHomeState {
   bool get supportsBinaryChunks => !legacy;
   final sent = <String>[];
   int accepts = 0;
+  int taps = 0;
+  @override
+  Future<void> connectPeer([String? direct]) async {
+    taps++;
+    connect(codeReady: false);
+  }
+  // Another device connected to this one.
+  void attachIncoming() {
+    connect(approved: true);
+    sendOnConnect = false;
+  }
+
   _Client connect({bool approved = false, bool codeReady = true}) {
     final client = _Client();
     setState(() {
@@ -76,7 +96,7 @@ Future<_PhoneState> _mount(WidgetTester tester, {
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(androidChannel, (_) async => null);
   final key = GlobalKey<_PhoneState>();
   await tester.pumpWidget(MaterialApp(
-    theme: ThemeData.dark(useMaterial3: true),
+    theme: flitTheme(Look.night),
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
       child: child!,
@@ -98,77 +118,100 @@ void main() {
     }, client, state.sendFrame!);
     await tester.pumpAndSettle();
     expect(find.textContaining('Plik .apk'), findsOneWidget);
-    expect(find.textContaining('Akceptuj wszystkie'), findsNothing);
-    expect(find.text('Akceptuj .apk').hitTestable(), findsOneWidget);
+    expect(find.textContaining('Odbierz wszystkie'), findsNothing);
+    expect(find.text('Odbierz .apk').hitTestable(), findsOneWidget);
     expect(state.incomingFile, isNull);
     state.closeConnectionTransport();
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('Code dialog over settings, waiting for peer and no accidental dismissal', (tester) async {
+  testWidgets('Code question over settings, waiting for peer and no accidental dismissal', (tester) async {
     final state = await _mount(tester);
-    await tester.tap(find.text('Ustawienia'));
+    await tester.tap(find.byTooltip('Ustawienia'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(TextField));
     await tester.pump();
     state.connect();
     await tester.pumpAndSettle();
-    expect(find.byType(Dialog), findsOneWidget);
-    expect(find.text('12AB 34CD 56EF 7890').hitTestable(), findsOneWidget);
+    expect(_asks, findsOneWidget);
+    for (final part in _parts) {
+      expect(find.text(part).hitTestable(), findsOneWidget);
+    }
     expect(find.text('192.168.1.24'), findsOneWidget);
-    expect(find.text('Pozostało: 90 s'), findsOneWidget);
+    expect(find.text('90 s'), findsOneWidget);
     await tester.tapAt(const Offset(4, 4));
     await tester.binding.handlePopRoute();
     await tester.pump();
-    expect(find.byType(Dialog), findsOneWidget);
+    expect(_asks, findsOneWidget);
     expect(state.accepts, 0);
-    await tester.tap(find.text('Potwierdź'));
+    await tester.tap(find.text(_yes));
     await tester.pump();
     expect(state.verified, isFalse);
     expect(state.accepts, 1);
-    expect(find.text('Potwierdź'), findsNothing);
-    expect(find.textContaining('Czekam na potwierdzenie'), findsOneWidget);
+    expect(find.text(_yes), findsNothing);
+    expect(find.text('Czekam na drugie urządzenie'), findsOneWidget);
+    // The code stays on screen: the other side may still be comparing it.
+    expect(find.text(_parts.first), findsOneWidget);
     state.peerApproves();
     await tester.pumpAndSettle();
-    expect(find.byType(Dialog), findsNothing);
-    expect(state.tab, 2);
+    expect(_asks, findsNothing);
+    expect(state.shownPage, 'device');
     expect(state.verified, isTrue);
+    // Back leads to where the question came up.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(state.shownPage, 'settings');
     state.closeConnectionTransport();
   });
 
-  testWidgets('No approval before key exchange, reject closes only this connection', (tester) async {
+  testWidgets('No approval before key exchange, disconnecting closes only this connection', (tester) async {
     final state = await _mount(tester);
     final client = state.connect(codeReady: false);
-    await tester.pump();
-    expect(find.text('Potwierdź'), findsNothing);
-    await tester.tap(find.text('Odrzuć'));
+    state.openPage('device');
+    await tester.pumpAndSettle();
+    expect(_asks, findsNothing);
+    expect(find.text(_yes), findsNothing);
+    expect(find.text('Łączenie…'), findsOneWidget);
+    await tester.tap(find.byTooltip('Rozłącz'));
     await tester.pump();
     expect(client.closed, isTrue);
-    expect(find.byType(Dialog), findsNothing);
+    expect(state.shownPage, isEmpty);
     expect(state.verified, isFalse);
   });
 
-  testWidgets('Expiry removes the prompt and stale callbacks cannot control a new session', (tester) async {
+  testWidgets('A code held back for a trusted device is not flashed on screen', (tester) async {
+    final state = await _mount(tester);
+    state.codeHeld = true;
+    state.connect();
+    await tester.pumpAndSettle();
+    expect(_asks, findsNothing);
+    state.update(() => state.codeHeld = false);
+    await tester.pumpAndSettle();
+    expect(_asks, findsOneWidget);
+    state.closeConnectionTransport();
+  });
+
+  testWidgets('Expiry removes the question and stale callbacks cannot control a new session', (tester) async {
     final state = await _mount(tester);
     state.connect();
-    await tester.pump();
-    final oldYes = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Potwierdź')).onPressed!;
-    final oldNo = tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Odrzuć')).onPressed!;
+    await tester.pumpAndSettle();
+    final oldYes = tester.widget<FilledButton>(find.widgetWithText(FilledButton, _yes)).onPressed!;
+    final oldNo = tester.widget<FilledButton>(find.widgetWithText(FilledButton, _no)).onPressed!;
     state.disconnectConnection(reason: 'Czas weryfikacji minął · połącz ponownie');
-    await tester.pump();
-    expect(find.byType(Dialog), findsNothing);
+    await tester.pumpAndSettle();
+    expect(_asks, findsNothing);
     final next = state.connect();
-    await tester.pump();
+    await tester.pumpAndSettle();
     oldYes();
     oldNo();
     expect(next.closed, isFalse);
     expect(state.accepts, 0);
     state.peerApproves();
     await tester.pump();
-    await tester.tap(find.text('Potwierdź'));
-    await tester.pump();
+    await tester.tap(find.text(_yes));
+    await tester.pumpAndSettle();
     expect(state.verified, isTrue);
-    expect(find.byType(Dialog), findsNothing);
+    expect(_asks, findsNothing);
     state.closeConnectionTransport();
   });
 
@@ -179,66 +222,133 @@ void main() {
       await tester.pumpAndSettle();
       state.connect();
       await tester.pumpAndSettle();
-      expect(find.text('Potwierdź').hitTestable(), findsOneWidget);
-      expect(find.text('Odrzuć').hitTestable(), findsOneWidget);
-      await tester.tap(find.text('Potwierdź'));
+      expect(find.text(_no).hitTestable(), findsOneWidget);
+      for (final part in _parts) {
+        expect(find.text(part).hitTestable(), findsOneWidget);
+      }
+      await tester.tap(find.text(_yes).hitTestable());
       state.peerApproves();
       final name = '${'ż' * 170}.txt';
       await state.offer(name, bytes: 2048);
       await tester.pumpAndSettle();
-      expect(find.byType(Dialog), findsOneWidget);
+      expect(_asks, findsOneWidget);
       expect(find.text(name), findsOneWidget);
-      expect(find.text('2.0 KiB'), findsOneWidget);
-      expect(find.text('Akceptuj').hitTestable(), findsOneWidget);
-      await tester.tap(find.text('Odrzuć'));
+      expect(find.textContaining('2 KB'), findsOneWidget);
+      expect(find.text('Odbierz').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Odrzuć').hitTestable());
       await tester.pumpAndSettle();
       expect(state.sent, ['reject']);
       expect(state.verified, isTrue);
-      expect(find.byType(Dialog), findsNothing);
+      expect(_asks, findsNothing);
       state.closeConnectionTransport();
     });
   }
 
   for (final size in [const Size(360, 792), const Size(320, 568), const Size(640, 320)]) {
-    testWidgets('Send stays centered and actions stay visible at $size', (tester) async {
+    testWidgets('Sending from the device screen, actions stay visible at $size', (tester) async {
       final state = await _mount(tester, size: size, scale: size.width == 320 ? 1.4 : 1);
       final client = state.connect(approved: true);
       state.clearTransfer();
       final file = PlatformFile(name: '${'x' * 84}.txt', size: 1024);
       state.addFiles([file]);
+      state.openPage('device');
       await tester.pumpAndSettle();
-      final send = find.text('Wyślij · 1').hitTestable();
-      expect(send, findsOneWidget);
-      expect(tester.getCenter(send).dy, greaterThan(size.height / 2));
+      expect(find.text('Wyślij 1 plik').hitTestable(), findsOneWidget);
       state.update(() {
+        state.page = 'transfer';
         state.batch = [file];
         state.transferPhase = 'sending';
         state.transferTotal = file.size;
         state.transferBytes = 512;
       });
       await tester.pumpAndSettle();
-      final panel = find.byKey(const ValueKey('session-content'));
-      expect(tester.getCenter(panel).dy, closeTo(size.height / 2, 1));
-      expect(find.text('Anuluj').hitTestable(), findsOneWidget);
-      await tester.tap(find.text('Wstrzymaj').hitTestable());
+      expect(find.text('50%'), findsOneWidget);
+      expect(find.text('Zatrzymaj').hitTestable(), findsOneWidget);
+      await tester.tap(find.byTooltip('Wstrzymaj').hitTestable());
       await tester.pumpAndSettle();
       expect(state.paused, isTrue);
-      await tester.tap(find.text('Wznów').hitTestable());
+      expect(find.text('Pauza'), findsOneWidget);
+      await tester.tap(find.byTooltip('Wznów').hitTestable());
       await tester.pumpAndSettle();
       expect(state.paused, isFalse);
       state.update(() => state.transferPhase = 'awaiting');
       await state.handleTransfer({'type':'complete', 'repeat':true}, client, state.sendFrame!);
       await tester.pumpAndSettle();
-      expect(tester.getCenter(panel).dy, closeTo(size.height / 2, 1));
-      expect(find.text('Wysłano pomyślnie'), findsOneWidget);
-      await tester.tap(find.text('Kolejny transfer').hitTestable());
+      expect(find.text('Wysłane!'), findsOneWidget);
+      await tester.tap(find.text('Gotowe').hitTestable());
       await tester.pumpAndSettle();
       expect(state.verified, isTrue);
-      expect(find.byType(Dialog), findsNothing);
-      expect(find.textContaining('SHA-256'), findsNothing);
+      expect(state.shownPage, 'device');
+      expect(find.text('Wyślij pliki').hitTestable(), findsOneWidget);
       state.closeConnectionTransport();
     });
   }
+
+  testWidgets('A tap on a device sends what waits there, and only after a tap', (tester) async {
+    final state = await _mount(tester);
+    state.socket = _Udp();
+    state.peers['a'] = ('Laptop salon', '192.168.1.24', DateTime.now());
+    state.waitingText = 'adres: Długa 12';
+    state.addFiles([PlatformFile(name: 'a.txt', size: 1, bytes: Uint8List(1))]);
+    await tester.pumpAndSettle();
+    expect(find.text('1 plik\ni tekst'), findsOneWidget);
+    // Someone else connects: nothing goes out by itself.
+    state.attachIncoming();
+    state.sessionReady();
+    await tester.pumpAndSettle();
+    expect(state.sent, isEmpty);
+    state.disconnectConnection();
+    await tester.pumpAndSettle();
+    // The user picks the device.
+    await tester.tap(find.byKey(const ValueKey('peer-a')));
+    await tester.pumpAndSettle();
+    expect(state.taps, 1);
+    expect(state.shownPage, 'device');
+    expect(state.sent, isEmpty);
+    state.update(() => state.approval.local = state.approval.remote = true);
+    state.sessionReady();
+    await tester.pumpAndSettle();
+    expect(state.sent, ['text', 'offer']);
+    expect(state.waitingText, isNull);
+    expect(state.shownPage, 'transfer');
+    state.closeConnectionTransport();
+    await tester.pumpAndSettle();
+    expect(state.files, hasLength(1));
+    expect(state.shownPage, isEmpty);
+  });
+
+  testWidgets('A transfer goes on behind the start screen, and its device cannot be swapped', (tester) async {
+    final state = await _mount(tester);
+    state.socket = _Udp();
+    state.peers['a'] = ('Laptop salon', '192.168.1.24', DateTime.now());
+    state.peers['b'] = ('Pixel 9', '192.168.1.25', DateTime.now());
+    final client = state.connect(approved: true);
+    final file = PlatformFile(name: 'film.mp4', size: 1000);
+    state.addFiles([file]);
+    state.update(() {
+      state.page = 'transfer';
+      state.batch = [file];
+      state.outgoingName = file.name;
+      state.transferPhase = 'sending';
+      state.transferTotal = 1000;
+      state.transferBytes = 250;
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('25%'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('moving')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('peer-b')));
+    await tester.pumpAndSettle();
+    expect(client.closed, isFalse);
+    expect(state.taps, 0);
+    await tester.ensureVisible(find.byKey(const ValueKey('moving')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('moving')));
+    await tester.pumpAndSettle();
+    expect(state.shownPage, 'transfer');
+    state.closeConnectionTransport();
+  });
 
   for (final action in ['timeout', 'resume twice', 'cancel']) {
     testWidgets('Pause during a pending chunk write: $action', (tester) async {
@@ -248,6 +358,7 @@ void main() {
       final file = PlatformFile(name: 'two.bin', size: bytes.length, bytes: bytes);
       state.addFiles([file]);
       state.update(() {
+        state.page = 'transfer';
         state.batch = [file];
         state.transferPhase = 'offered';
         state.outgoingSource = TransferSource(file);
@@ -261,8 +372,8 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(sent, [0]);
-      final pause = tester.widget<FilledButton>(
-          find.widgetWithText(FilledButton, 'Wstrzymaj')).onPressed!;
+      final pause = tester.widget<RoundButton>(
+          find.byKey(const ValueKey('transfer-pause'))).onPressed!;
       pause();
       pause();
       await tester.pump(const Duration(seconds: 60));
@@ -273,7 +384,7 @@ void main() {
       await tester.pump(const Duration(seconds: 14));
       expect(sent, [0]);
       if (action == 'cancel') {
-        await tester.tap(find.text('Anuluj').hitTestable());
+        await tester.tap(find.text('Zatrzymaj').hitTestable());
         await tester.pump();
         expect(client.closed, isTrue);
         expect(state.files, [file]);
@@ -289,7 +400,7 @@ void main() {
         await tester.pump(const Duration(seconds: 2));
         expect(sent, [0]);
         expect(state.paused, isTrue);
-        await tester.tap(find.text('Wznów').hitTestable());
+        await tester.tap(find.byTooltip('Wznów').hitTestable());
         await tester.pump();
       } else {
         await tester.pump(const Duration(seconds: 1));
@@ -314,6 +425,7 @@ void main() {
       state.update(() {
         state.history = true;
         state.language = timeout ? 'en' : 'pl';
+        state.page = 'transfer';
         state.batch = [file];
         state.transferPhase = 'awaiting';
         state.transferBytes = state.transferTotal = file.size;
@@ -327,7 +439,7 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(client.closed, isTrue);
-      expect(find.byType(Dialog), findsNothing);
+      expect(state.shownPage, isEmpty);
       expect(find.textContaining(timeout ? 'Check with the recipient' : 'Sprawdź u odbiorcy'), findsOneWidget);
       expect(state.recent, isEmpty);
       expect(state.files, [file]);
@@ -362,52 +474,23 @@ void main() {
       expect(state.batchSent, 0);
       expect(state.pauseAfter, isFalse);
       expect(state.sent, isEmpty);
-      expect(find.byType(Dialog), findsNothing);
+      expect(_asks, findsNothing);
       expect(find.descendant(of: find.byType(SnackBar), matching: find.text(state.transferStatus)),
           findsOneWidget);
       state.closeConnectionTransport();
     });
   }
 
-  testWidgets('Shared background spans tabs and settings without a transfer card', (tester) async {
-    final state = await _mount(tester, size: const Size(360, 792));
-    final waves = find.byKey(const ValueKey('most-background'));
-    state.connect(approved: true);
-    state.clearTransfer();
-    await tester.pumpAndSettle();
-    final surface = tester.element(waves);
-    expect(tester.getSize(waves).height, greaterThan(550));
-    for (final tab in ['Odbierz', 'Ustawienia']) {
-      await tester.tap(find.text(tab));
-      await tester.pumpAndSettle();
-      expect(tester.element(waves), same(surface));
-    }
-    for (final page in ['profile', 'advanced', 'about']) {
-      state.update(() => state.page = page);
-      await tester.pumpAndSettle();
-      expect(tester.element(waves), same(surface));
-      expect(find.textContaining('192.168.1.24'), findsNothing);
-      expect(find.byTooltip('Rozłącz'), findsNothing);
-      expect(find.text('Kolejny transfer'), findsNothing);
-    }
-    state.update(() => state.motion = false);
-    await tester.pumpAndSettle();
-    expect(waves, findsNothing);
-    state.closeConnectionTransport();
-  });
-
   testWidgets('Identical names require a fresh decision and only one accept frame', (tester) async {
     final state = await _mount(tester);
-    await tester.tap(find.text('Odbierz'));
-    await tester.pumpAndSettle();
     state.connect(approved: true);
     await state.offer('Łódź.zip');
-    await tester.pump();
-    final accept = find.widgetWithText(FilledButton, 'Akceptuj');
+    await tester.pumpAndSettle();
+    final accept = find.widgetWithText(FilledButton, 'Odbierz');
     final stale = tester.widget<FilledButton>(accept).onPressed!;
     await tester.tap(find.text('Odrzuć'));
     await state.offer('Łódź.zip');
-    await tester.pump();
+    await tester.pumpAndSettle();
     stale();
     expect(state.sent, ['reject']);
     final current = tester.widget<FilledButton>(accept).onPressed!;
@@ -415,24 +498,26 @@ void main() {
     current();
     await tester.pumpAndSettle();
     expect(state.sent, ['reject', 'accept']);
-    expect(find.text('Odbieranie pliku'), findsOneWidget);
-    await tester.tap(find.text('Anuluj odbiór'));
+    expect(state.shownPage, 'transfer');
+    expect(find.text('Od: Drugie urządzenie'), findsOneWidget);
+    await tester.tap(find.text('Zatrzymaj'));
     await tester.pump();
-    expect(find.byType(Dialog), findsNothing);
+    expect(state.shownPage, isEmpty);
     expect(state.connection, isNull);
   });
 
   testWidgets('File offer times out over settings, never opens a picker', (tester) async {
     final state = await _mount(tester);
-    await tester.tap(find.text('Ustawienia'));
+    await tester.tap(find.byTooltip('Ustawienia'));
     await tester.pumpAndSettle();
     final client = state.connect(approved: true);
     await state.offer('test.txt');
-    await tester.pump();
-    expect(find.text('Odebrać plik?'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Leci do\nCiebie plik'), findsOneWidget);
     await tester.pump(const Duration(minutes: 2, seconds: 1));
     expect(client.closed, isTrue);
-    expect(find.byType(Dialog), findsNothing);
+    expect(_asks, findsNothing);
+    expect(state.shownPage, 'settings');
     expect(state.sent, isEmpty);
   });
 
@@ -450,7 +535,7 @@ void main() {
       expect(tester.widget<Checkbox>(find.byType(Checkbox)).value,isFalse);
       await tester.tap(find.byType(Checkbox));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Akceptuj (2)'));
+      await tester.tap(find.text('Odbierz 2 pliki'));
       await tester.pumpAndSettle();
       expect(state.sent,['accept']);
       // Complete the first item using the test clock so expiry is deterministic.
@@ -461,7 +546,7 @@ void main() {
         await tester.pump(const Duration(minutes:2,seconds:1));
         expect(state.verified,isTrue);
       } else if (reason=='revoke') {
-        await tester.tap(find.text('Pytaj osobno'));
+        await tester.tap(find.text('Pytaj osobno').hitTestable());
         await tester.pumpAndSettle();
       } else if (reason=='disconnect') {
         state.disconnectConnection();
@@ -472,7 +557,7 @@ void main() {
       expect(state.sent,['accept']);
       expect(state.consent,isNull);
       expect(state.incomingFile,isNull);
-      expect(find.text('Akceptuj').hitTestable(),findsOneWidget);
+      expect(find.text('Odbierz').hitTestable(),findsOneWidget);
       await tester.tap(find.text('Odrzuć'));
       await tester.pumpAndSettle();
       expect(state.sent,['accept','reject']);
@@ -485,8 +570,8 @@ void main() {
       final state = await _mount(tester);
       final original = state.connect(approved: true);
       await state.offer('pusty.txt');
-      await tester.pump();
-      await tester.tap(find.text('Akceptuj'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Odbierz'));
       await tester.pumpAndSettle();
       expect(state.sent, ['accept']);
       final completed = await tester.runAsync(() async {
@@ -510,15 +595,16 @@ void main() {
       expect(completed, isTrue);
       await tester.pumpAndSettle();
       if (reconnect) {
-        expect(find.text('Porównaj kody'), findsOneWidget);
+        expect(find.text(_question), findsOneWidget);
         expect(state.sent, ['accept']);
         expect(state.lastSavedPath, isNull);
       } else {
-        expect(find.text('Plik zapisany'), findsOneWidget);
+        expect(find.text('Odebrane!'), findsOneWidget);
         expect(state.sent, ['accept', 'complete']);
-        await tester.tap(find.text('Zakończ sesję').hitTestable());
-        await tester.pump();
-        expect(find.byType(Dialog), findsNothing);
+        await tester.tap(find.text('Gotowe').hitTestable());
+        await tester.pumpAndSettle();
+        expect(state.transferPhase, 'idle');
+        expect(state.shownPage, 'device');
       }
       state.closeConnectionTransport();
     });
@@ -588,21 +674,21 @@ void main() {
             final incoming = await accepted;
             receiver.attachConnection(phoneStarts ? outgoing : incoming, initiator: phoneStarts);
             sender.attachConnection(phoneStarts ? incoming : outgoing, initiator: !phoneStarts);
-            await until(() => receiver.verificationCode != null && sender.verificationCode != null);
+            await until(() => receiver.asksCode && sender.asksCode);
           } finally {
             await server.close();
           }
         });
-        expect(find.text('Porównaj kody'), findsNWidgets(2));
+        expect(find.text(_question), findsNWidgets(2));
         expect(receiver.verificationCode, sender.verificationCode);
-        final approveReceiver = tester.widget<FilledButton>(button(a, 'Potwierdź')).onPressed!;
-        final approveSender = tester.widget<FilledButton>(button(b, 'Potwierdź')).onPressed!;
+        final approveReceiver = tester.widget<FilledButton>(button(a, _yes)).onPressed!;
+        final approveSender = tester.widget<FilledButton>(button(b, _yes)).onPressed!;
         await run(() async {
           approveReceiver();
           await until(() => receiver.localApproved && sender.remoteApproved);
         });
         expect(receiver.verified || sender.verified, isFalse);
-        expect(find.byType(Dialog), findsNWidgets(2));
+        expect(_asks, findsNWidgets(2));
         final bytes = Uint8List.fromList(List.generate((pauseQueue ? IncomingFile.memoryThreshold : chunkBytes) + 17, (i) => i % 251));
         await run(() async {
           approveSender();
@@ -615,16 +701,16 @@ void main() {
           await sender.offerFile();
           await until(() => receiver.transferPhase == 'incoming');
         });
-        expect(find.byType(Dialog), findsNWidgets(2));
-        expect(find.text('Oczekiwanie na odbiorcę'), findsOneWidget);
-        expect(find.text('Odebrać plik?'), findsOneWidget);
+        expect(_asks, findsOneWidget);
+        expect(find.text('Czekam\nna zgodę'), findsOneWidget);
+        expect(find.text(phoneStarts ? 'Leci do Ciebie\n2 pliki' : 'Leci do\nCiebie plik'), findsOneWidget);
         expect(saved, isEmpty);
         if (phoneStarts) {
-          expect(find.textContaining('Akceptuj wszystkie'), findsOneWidget);
+          expect(find.textContaining('Odbierz wszystkie'), findsOneWidget);
           await tester.tap(find.byType(Checkbox));
           await tester.pumpAndSettle();
         }
-        final accept = tester.widget<FilledButton>(button(a, phoneStarts ? 'Akceptuj (2)' : 'Akceptuj')).onPressed!;
+        final accept = tester.widget<FilledButton>(button(a, phoneStarts ? 'Odbierz 2 pliki' : 'Odbierz')).onPressed!;
         if (pauseQueue) {
           await tester.tap(find.text('Pauza po tym pliku'));
           await tester.pumpAndSettle();
@@ -638,7 +724,7 @@ void main() {
           expect(receiver.waitingForQueue, isTrue);
         }
         final proceed = pauseQueue
-            ? tester.widget<FilledButton>(button(b, 'Wznów kolejkę')).onPressed!
+            ? tester.widget<FilledButton>(button(b, 'Wyślij dalej')).onPressed!
             : accept;
         await run(() async {
           proceed();
@@ -654,9 +740,9 @@ void main() {
         expect(saved.first, orderedEquals(bytes));
         expect(saved.length, phoneStarts ? 2 : 1);
         if (phoneStarts) expect(saved.last, isEmpty);
-        expect(find.text('Plik zapisany'), findsOneWidget);
-        expect(find.text('Wysłano pomyślnie'), findsOneWidget);
-        expect(button(b, 'Kolejny transfer').hitTestable(), findsOneWidget);
+        expect(find.text('Odebrane!'), findsOneWidget);
+        expect(find.text('Wysłane!'), findsOneWidget);
+        expect(button(b, 'Gotowe').hitTestable(), findsOneWidget);
       } finally {
         receiver.closeConnectionTransport();
         sender.closeConnectionTransport();

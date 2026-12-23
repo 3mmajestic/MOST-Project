@@ -24,44 +24,29 @@ bool hasHiddenControls(String text) => _unsafeDisplay.hasMatch(text);
 bool looksLikeLink(String text) => RegExp(r'^\s*(https?://|www\.)\S+\s*$', caseSensitive: false).hasMatch(text);
 
 class _TextPanel extends StatelessWidget {
-  const _TextPanel({required this.light, required this.children});
-  final bool light;
+  const _TextPanel({required this.children});
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: light ? Colors.white : const Color(0xff1b1d22),
-    elevation: 12,
-    shadowColor: Colors.black45,
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22),
-      side: BorderSide(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .10))),
-    child: Padding(padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: children)),
-  );
+  Widget build(BuildContext context) => PanelTile(padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: children));
 }
 
-Widget _textHeader(BuildContext context, Color accent, IconData icon, String title, String detail) {
-  final muted = Theme.of(context).colorScheme.onSurface.withValues(alpha: .62);
-  return Row(children: [
-    Container(width: 42, height: 42,
-      decoration: BoxDecoration(color: accent.withValues(alpha: .14), shape: BoxShape.circle),
-      child: Icon(icon, color: accent, size: 22)),
-    const SizedBox(width: 12),
-    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: -.3)),
-      Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted, fontSize: 13)),
-    ])),
+Widget _textHeader(BuildContext context, String title, String detail) => Column(
+  crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Text(title, style: displayStyle(28)),
+    const SizedBox(height: 4),
+    Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: Look.of(context).muted, fontSize: 14.5, height: 1.35)),
   ]);
-}
 
 class TextComposer extends StatefulWidget {
-  const TextComposer({super.key, required this.english, required this.light, required this.accent,
-    required this.peerName, required this.onSend, required this.onClose, this.draft = '', this.onDraft});
-  final bool english, light;
-  final Color accent;
-  final String peerName;
-  // Returns true when the text left this device.
+  const TextComposer({super.key, required this.english, required this.peerName, required this.onSend,
+    required this.onClose, this.draft = '', this.onDraft});
+  final bool english;
+  // Null before a device is chosen: the text then waits on the start screen.
+  final String? peerName;
+  // Returns true when the text left this device, or was put aside.
   final Future<bool> Function(String text) onSend;
   final VoidCallback onClose;
   // What was typed before this window was covered or closed, and every
@@ -114,11 +99,12 @@ class _TextComposerState extends State<TextComposer> {
   Widget build(BuildContext context) {
     final text = controller.text;
     final tooLong = text.isNotEmpty && !fitsSharedText(text) && text.trim().isNotEmpty;
-    final muted = Theme.of(context).colorScheme.onSurface.withValues(alpha: .62);
-    return _TextPanel(light: widget.light, children: [
-      _textHeader(context, widget.accent, Icons.short_text_rounded, t('Wyślij tekst', 'Send text'),
-        t('Do: ${widget.peerName} · szyfrowane jak pliki', 'To: ${widget.peerName} · encrypted like files')),
-      const SizedBox(height: 14),
+    final peer = widget.peerName;
+    return _TextPanel(children: [
+      _textHeader(context, t('Wyślij tekst', 'Send text'), peer == null
+        ? t('Za chwilę wybierzesz urządzenie.', 'You choose the device next.')
+        : t('Do: $peer, szyfrowane jak pliki', 'To: $peer, encrypted like files')),
+      const SizedBox(height: 16),
       TextField(
         key: const ValueKey('text-compose'),
         controller: controller,
@@ -129,33 +115,30 @@ class _TextComposerState extends State<TextComposer> {
         onChanged: (_) => setState(() {}),
         decoration: InputDecoration(
           hintText: t('Wpisz lub wklej tekst, link, notatkę…', 'Type or paste text, a link, a note…'),
-          border: const OutlineInputBorder(),
           errorText: tooLong ? t('Za długi tekst. Wyślij go jako plik .txt.', 'Text too long. Send it as a .txt file.') : null,
         ),
       ),
-      const SizedBox(height: 6),
+      const SizedBox(height: 8),
       Text(t('Tekst nie trafia do historii ani dziennika.', 'The text is not kept in the history or any log.'),
-        style: TextStyle(color: muted, fontSize: 12.5)),
-      const SizedBox(height: 12),
+        style: TextStyle(color: Look.of(context).muted, fontSize: 13.5)),
+      const SizedBox(height: 14),
       Wrap(alignment: WrapAlignment.end, spacing: 10, runSpacing: 8, children: [
         TextButton.icon(onPressed: sending ? null : paste, icon: const Icon(Icons.content_paste_rounded, size: 19),
           label: Text(t('Wklej ze schowka', 'Paste from clipboard'))),
         OutlinedButton(onPressed: sending ? null : widget.onClose, child: Text(t('Anuluj', 'Cancel'))),
-        FilledButton.icon(
+        FilledButton(
           key: const ValueKey('text-send'),
           onPressed: sending || !fitsSharedText(text) ? null : send,
-          icon: const Icon(Icons.send_rounded, size: 19),
-          label: Text(t('Wyślij', 'Send'))),
+          child: Text(peer == null ? t('Dalej', 'Next') : t('Wyślij', 'Send'))),
       ]),
     ]);
   }
 }
 
 class ReceivedTextCard extends StatelessWidget {
-  const ReceivedTextCard({super.key, required this.english, required this.light, required this.accent,
-    required this.peerName, required this.text, required this.onCopy, required this.onClose, this.waiting = 0});
-  final bool english, light;
-  final Color accent;
+  const ReceivedTextCard({super.key, required this.english, required this.peerName, required this.text,
+    required this.onCopy, required this.onClose, this.waiting = 0});
+  final bool english;
   final String peerName, text;
   final VoidCallback onCopy, onClose;
   // How many more texts wait behind this one.
@@ -165,31 +148,26 @@ class ReceivedTextCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = Theme.of(context).colorScheme.onSurface;
-    final warn = light ? const Color(0xffa15c00) : const Color(0xffffc46b);
+    final look = Look.of(context);
     final hidden = hasHiddenControls(text);
     final link = looksLikeLink(text);
-    return _TextPanel(light: light, children: [
-      _textHeader(context, accent, Icons.mark_chat_read_outlined, t('Otrzymany tekst', 'Received text'),
-        t('Od: $peerName · ${text.characters.length} znaków', 'From: $peerName · ${text.characters.length} characters')),
-      const SizedBox(height: 14),
+    return _TextPanel(children: [
+      _textHeader(context, t('Otrzymany tekst', 'Received text'),
+        t('Od: $peerName, ${text.characters.length} znaków', 'From: $peerName, ${text.characters.length} characters')),
+      const SizedBox(height: 16),
       Container(
         constraints: const BoxConstraints(maxHeight: 320),
-        decoration: BoxDecoration(
-          color: ink.withValues(alpha: .05),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: ink.withValues(alpha: .10)),
-        ),
+        decoration: BoxDecoration(color: look.inner, borderRadius: BorderRadius.circular(18)),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           child: SelectableText(text, key: const ValueKey('text-received'),
-            style: const TextStyle(fontSize: 15, height: 1.45)),
+            style: const TextStyle(fontSize: 16, height: 1.45)),
         ),
       ),
       if (hidden || link) ...[
         const SizedBox(height: 10),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(Icons.info_outline_rounded, size: 18, color: warn),
+          Icon(Icons.info_outline_rounded, size: 18, color: look.warn),
           const SizedBox(width: 8),
           Expanded(child: Text(
             hidden
@@ -197,18 +175,14 @@ class ReceivedTextCard extends StatelessWidget {
                   'The text contains invisible direction marks. It may look different from what it does: check it before you trust it.')
               : t('To link. Otwórz go tylko, jeśli spodziewasz się go od tej osoby.',
                   'This is a link. Open it only if you expect it from this person.'),
-            style: TextStyle(color: warn, fontSize: 13, height: 1.35))),
+            style: TextStyle(color: look.warn, fontSize: 14, height: 1.35))),
         ]),
       ],
       const SizedBox(height: 14),
       Wrap(alignment: WrapAlignment.end, spacing: 10, runSpacing: 8, children: [
         OutlinedButton(onPressed: onClose,
           child: Text(waiting > 0 ? t('Następny (czeka: $waiting)', 'Next ($waiting waiting)') : t('Zamknij', 'Close'))),
-        FilledButton.icon(
-          key: const ValueKey('text-copy'),
-          onPressed: onCopy,
-          icon: const Icon(Icons.copy_rounded, size: 19),
-          label: Text(t('Kopiuj', 'Copy'))),
+        FilledButton(key: const ValueKey('text-copy'), onPressed: onCopy, child: Text(t('Kopiuj', 'Copy'))),
       ]),
     ]);
   }

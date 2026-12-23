@@ -33,7 +33,7 @@ void main() {
     String? sent;
     var closed = false;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: TextComposer(
-      english: false, light: false, accent: Colors.orange, peerName: 'Laptop',
+      english: false, peerName: 'Laptop',
       onSend: (text) async { sent = text; return true; }, onClose: () => closed = true,
     )))));
     FilledButton sendButton() => tester.widget<FilledButton>(find.byKey(const ValueKey('text-send')));
@@ -52,7 +52,7 @@ void main() {
     addTearDown(tester.view.reset);
     var copied = 0, closed = 0;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: ReceivedTextCard(
-      english: false, light: false, accent: Colors.orange, peerName: 'Telefon',
+      english: false, peerName: 'Telefon',
       text: 'https://example.com/plik', onCopy: () => copied++, onClose: () => closed++,
     )))));
     expect(find.text('https://example.com/plik'), findsOneWidget);
@@ -68,7 +68,7 @@ void main() {
     addTearDown(tester.view.reset);
     var draft = 'zaczęty tekst';
     Widget composer() => MaterialApp(home: Scaffold(body: Center(child: TextComposer(
-      english: false, light: false, accent: Colors.orange, peerName: 'Laptop',
+      english: false, peerName: 'Laptop',
       draft: draft, onDraft: (value) => draft = value,
       onSend: (text) async => true, onClose: () {},
     ))));
@@ -87,7 +87,7 @@ void main() {
     addTearDown(tester.view.reset);
     var next = 0;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: ReceivedTextCard(
-      english: false, light: false, accent: Colors.orange, peerName: 'Telefon', waiting: 2,
+      english: false, peerName: 'Telefon', waiting: 2,
       text: 'pierwszy', onCopy: () {}, onClose: () => next++,
     )))));
     await tester.tap(find.text('Następny (czeka: 2)'));

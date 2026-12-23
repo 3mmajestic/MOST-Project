@@ -145,10 +145,10 @@ void main() {
     expect(entry.encode(), isNot(contains('source-')));
     // Changed since: it is queued as it is now.
     await File(item.path!).writeAsBytes([1, 2, 3, 4]);
-    p.a.tab = 2;
+    p.a.page = 'history';
     await p.a.sendAgain(entry);
     expect(p.a.files.single.size, 4);
-    expect(p.a.tab, 1);
+    expect(p.a.page, isEmpty);
     p.a.update(p.a.files.clear);
     // Gone: the button goes too, and nothing is queued.
     await File(item.path!).delete();
@@ -290,7 +290,7 @@ void main() {
     await p.incoming(1, 2);
     await p.b.answerOffer(true);
     await p.incoming(2, 2);
-    p.a.cancelTransfer();
+    p.a.stopTransfer(p.a.transferPhase);
     await p.until(() => p.a.connection == null && p.b.connection == null);
     expect(p.a.files, [two]);
     expect(p.b.recent.single.filename, 'first');

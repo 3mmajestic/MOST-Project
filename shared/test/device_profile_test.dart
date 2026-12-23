@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/device_profile.dart';
 
@@ -22,17 +21,5 @@ void main() {
     final profile = PhoneProfile.parse({'device':'android','model':' Nova  X ',
       'camera':true,'finish':'#ffffff','url':'https://example.invalid','id':'changed'})!;
     expect(profile.packet(), {'device':'android','model':'Nova X'});
-  });
-
-  testWidgets('The same default icon is used at every size', (tester) async {
-    await tester.pumpWidget(const Directionality(
-      textDirection: TextDirection.ltr,
-      child: Row(children:[PhoneIcon(size:48), PhoneIcon(size:72)]),
-    ));
-    final painted = find.byWidgetPredicate((w) => w is CustomPaint && w.painter is PhonePainter);
-    expect(painted, findsNWidgets(2));
-    expect(tester.getSize(painted.first).height, 48);
-    expect(tester.getSize(painted.last).height, 72);
-    expect(find.byType(Image), findsNothing);
   });
 }

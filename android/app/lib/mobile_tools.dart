@@ -55,18 +55,15 @@ extension _Tools on MostHomeState {
   void record(String filename, int bytes, bool received) {
     pulse();
     if (!history) return;
-    recent.insert(0, TransferEntry(filename, bytes, received, DateTime.now()));
+    recent.insert(0, TransferEntry(filename, bytes, received, DateTime.now(), device: sessionName));
     trimHistory();
   }
 
   void measure(int bytes) {
     transferBytes = bytes;
     final ms = transferClock.elapsedMilliseconds;
-    if (ms - sampleAt < 300 && bytes < transferTotal) return;
-    speeds.add(1000 * (bytes - sampledBytes) / max(1, ms - sampleAt));
-    if (speeds.length > 32) speeds.removeAt(0);
-    sampleAt = ms;
-    sampledBytes = bytes;
+    if (ms - _noticeAt < 300 && bytes < transferTotal) return;
+    _noticeAt = ms;
     if (progressNotice && Platform.isAndroid && transferTotal > 0) {
       unawaited(androidChannel.invokeMethod<void>('progress', bytes * 100 ~/ transferTotal)
         .catchError((Object _) {}));
@@ -95,7 +92,8 @@ extension _Tools on MostHomeState {
         }
       }
       addFiles(items);
-      if (items.isNotEmpty && !_hasPrompt) update(() { tab = 1; page = ''; });
+      // What was shared to Flit waits on the start screen for a device.
+      if (items.isNotEmpty && transferPhase == 'idle') update(showQueue);
       if (items.length != rows.length) {
         error(tr('Pominięto za duże lub niedostępne pliki.', 'Skipped large or unavailable files.'));
       }
@@ -121,23 +119,13 @@ extension _Tools on MostHomeState {
       if (mounted) error(tr('Sprawdź dostęp do folderu i wolne miejsce.', 'Check folder access and free space.'));
     } finally { update(() => picking = false); }
   }
-
-  void navigate(String value) {
-    if (_hasPrompt) return;
-    FocusManager.instance.primaryFocus?.unfocus();
-    pulse();
-    update(() {
-      page = value;
-      if (page == 'history') trimHistory();
-    });
-  }
 }
 
 extension Pairing on MostHomeState {
   bool get pairingBusy => starting || connecting || connection != null;
 
   Future<void> handlePairingScan(Iterable<String?> values) async {
-    if (!mounted || currentPage != 'scan' || pairingBusy) return;
+    if (!mounted || shownPage != 'scan' || pairingBusy) return;
     final codes = <String, PairingCode>{};
     for (final raw in values) {
       final code = parsePairingQr(raw ?? '');
@@ -152,12 +140,16 @@ extension Pairing on MostHomeState {
     ip.text = code.address;
     // A code with a key and a token pairs without comparing the code.
     if (code.verifiable) expectPairing(code);
-    navigate('link');
+    pulse();
+    update(() {
+      trail.remove('link');
+      page = 'link';
+    });
     await directConnect();
   }
 
   Future<void> directConnect() async {
-    if (!mounted || currentPage != 'link' || pairingBusy) return;
+    if (!mounted || shownPage != 'link' || pairingBusy) return;
     final address = localAddress(ip.text);
     if (address == null || addresses.contains(address)) {
       error(tr('Wpisz lokalny adres IPv4 drugiego urządzenia.', 'Enter the other device’s local IPv4 address.'));
@@ -165,7 +157,7 @@ extension Pairing on MostHomeState {
     }
     FocusManager.instance.primaryFocus?.unfocus();
     if (socket == null) await startDiscovery();
-    if (!mounted || currentPage != 'link' || pairingBusy) return;
+    if (!mounted || shownPage != 'link' || pairingBusy) return;
     if (socket == null) {
       error(tr('Nie udało się włączyć wykrywania. Sprawdź Wi-Fi i spróbuj ponownie.',
           'Could not start discovery. Check Wi-Fi and try again.'));
@@ -175,33 +167,19 @@ extension Pairing on MostHomeState {
       error(tr('To adres tego telefonu.', 'This is this phone’s address.'));
       return;
     }
+    // What waits on the start screen goes to the device behind the code.
+    sendOnConnect = files.isNotEmpty || waitingText != null;
     await connectPeer(address);
-    if (!mounted || currentPage != 'link') return;
+    if (!mounted || shownPage != 'link') return;
     if (connection != null) {
-      update(() => page = '');
+      update(() {
+        trail.clear();
+        page = 'device';
+      });
     } else {
+      sendOnConnect = false;
       error(tr('Nie udało się połączyć. Sprawdź, czy oba urządzenia są w tej samej sieci.',
           'Could not connect. Check that both devices are on the same network.'));
     }
   }
-}
-
-class _Rates extends CustomPainter {
-  _Rates(this.points, this.color);
-  final List<double> points;
-  final Color color;
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (points.isEmpty) return;
-    final peak = points.fold<double>(1, (a,b) => max(a,b));
-    final curve = Path()..moveTo(0, size.height);
-    for (var i = 0; i < points.length; i++) {
-      curve.lineTo((i+1)*size.width/points.length, size.height*(1-.92*points[i]/peak));
-    }
-    canvas.drawPath(curve, Paint()..color = color..strokeWidth = 2..style = PaintingStyle.stroke);
-    curve.lineTo(size.width, size.height);
-    canvas.drawPath(curve, Paint()..color = color.withValues(alpha:.12));
-  }
-  @override
-  bool shouldRepaint(_Rates oldDelegate) => true;
 }

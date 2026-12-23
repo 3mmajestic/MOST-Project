@@ -106,9 +106,8 @@ class FileBadge extends StatelessWidget {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: color.withValues(alpha: .15),
-          borderRadius: BorderRadius.circular(size * .28),
-          border: Border.all(color: color.withValues(alpha: .32)),
+          color: color.withValues(alpha: .20),
+          borderRadius: BorderRadius.circular(size * .34),
         ),
         child: ext.isEmpty
             ? Icon(fileKindIcon(kind), color: color, size: size * .54)
@@ -119,44 +118,6 @@ class FileBadge extends StatelessWidget {
                   fontWeight: FontWeight.w800, letterSpacing: .3, height: 1)),
               ]),
       ),
-    );
-  }
-}
-
-// One file as a small card: badge, name and "type · size".
-class FileTile extends StatelessWidget {
-  const FileTile(this.name, {super.key, required this.english, this.detail, this.badge = 44, this.trailing});
-  final String name;
-  final bool english;
-  final String? detail;
-  final double badge;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final ink = theme.colorScheme.onSurface;
-    final color = fileKindColor(fileKind(name));
-    final line = [fileTypeLabel(name, english), if (detail != null && detail!.isNotEmpty) detail!].join(' · ');
-    return Container(
-      padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: .06),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: ink.withValues(alpha: .10)),
-      ),
-      child: Row(children: [
-        FileBadge(name, size: badge),
-        const SizedBox(width: 12),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 14.5, height: 1.3)),
-          const SizedBox(height: 2),
-          Text(line, maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: ink.withValues(alpha: .62), fontSize: 12.5)),
-        ])),
-        if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-      ]),
     );
   }
 }

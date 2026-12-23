@@ -25,10 +25,7 @@ Future<MostHomeState> openHistory(WidgetTester tester, List<TransferEntry> entri
   await tester.pumpWidget(const MostApp());
   await tester.pumpAndSettle();
   final state = tester.state<MostHomeState>(find.byType(MostHome));
-  state.update(() {
-    state.tab = 2;
-    state.page = 'history';
-  });
+  state.update(() => state.page = 'history');
   await tester.pumpAndSettle();
   return state;
 }
@@ -101,7 +98,7 @@ void main() {
     await tester.runAsync(() => state.sendAgain(sent));
     await tester.pumpAndSettle();
     expect(state.files.single.path, file.path);
-    expect((state.tab, state.page), (1, ''));
+    expect(state.page, isEmpty);
     state.update(state.files.clear);
     file.deleteSync();
     await tester.runAsync(() => state.sendAgain(sent));

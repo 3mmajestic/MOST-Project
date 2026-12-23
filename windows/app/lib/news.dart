@@ -208,64 +208,61 @@ extension _News on MostHomeState {
   }
 
   Widget _bullet(String text, Color dot) => Padding(
-    padding: const EdgeInsets.only(bottom: 7),
+    padding: const EdgeInsets.only(bottom: 8),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(padding: const EdgeInsets.only(top: 7, right: 10),
-        child: Container(width: 6, height: 6, decoration: BoxDecoration(color: dot, shape: BoxShape.circle))),
-      Expanded(child: Text(text, style: const TextStyle(height: 1.35))),
+      Padding(padding: const EdgeInsets.only(top: 6, right: 12),
+        child: Container(width: 10, height: 10, decoration: BoxDecoration(color: dot, borderRadius: BorderRadius.circular(3.5)))),
+      Expanded(child: Text(text, style: const TextStyle(height: 1.4))),
     ]),
   );
 
   List<Widget> changelogEntries({int? limit}) => [
     for (final entry in changelog.take(limit ?? changelog.length)) ...[
-      Text('${entry.version} · ${entry.date}', style: TextStyle(color: accent, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 6),
-      for (final line in entry.items) _bullet(tr(line.$1, line.$2), muted),
+      Text('${entry.version}, ${entry.date}', style: displayStyle(18, color: look.accent)),
+      const SizedBox(height: 8),
+      for (final line in entry.items) _bullet(tr(line.$1, line.$2), look.muted),
       const SizedBox(height: 10),
     ],
   ];
 
-  Widget newsPanel() => Padding(key: const ValueKey('news'), padding: const EdgeInsets.symmetric(vertical: 12),
-    child: _Interface(this).card(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        BrandMark(44),
-        const SizedBox(width: 14),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(tr('Co nowego we Flit', "What's new in Flit"),
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -.5)),
-          Text('${tr("Wersja", "Version")} $appVersion · build $appBuild', style: TextStyle(color: muted)),
-        ])),
-      ]),
-      const SizedBox(height: 18),
-      Text(tr('Teraz', 'Now'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+  Widget newsPanel() => Column(key: const ValueKey('news'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    SizedBox(height: 190, child: TileBox(color: brandOrange, radius: 32, padding: const EdgeInsets.all(26),
+      art: const [Positioned(right: -28, top: -30, child: WingArt(size: 230, color: orangeShade))],
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: Align(alignment: Alignment.bottomLeft,
+          child: BigTitle(tr('Co nowego\nwe Flit', "What's new\nin Flit"), size: 52))),
+        const SizedBox(height: 8),
+        Text('${tr("Wersja", "Version")} $appVersion, build $appBuild', style: const TextStyle(fontWeight: FontWeight.w500)),
+      ]))),
+    const SizedBox(height: 10),
+    card([
+      cardTitle(tr('Teraz', 'Now')),
+      const SizedBox(height: 4),
+      for (final item in _now) _bullet(tr(item.$1, item.$2), brandOrange),
       const SizedBox(height: 8),
-      for (final item in _now) _bullet(tr(item.$1, item.$2), accent),
-      const SizedBox(height: 10),
-      Text(tr('W planach', 'Next'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-      const SizedBox(height: 8),
-      for (final item in _next) _bullet(tr(item.$1, item.$2), muted),
-      const SizedBox(height: 8),
-      Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          key: const ValueKey('news-log'),
-          tilePadding: EdgeInsets.zero,
-          initiallyExpanded: newsLogOpen,
-          onExpansionChanged: (open) => newsLogOpen = open,
-          textColor: light ? Colors.black87 : Colors.white,
-          collapsedTextColor: light ? Colors.black87 : Colors.white,
-          iconColor: muted,
-          collapsedIconColor: muted,
-          title: Text(tr('Dziennik zmian', 'Changelog'), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16,
-            color: light ? Colors.black87 : Colors.white)),
-          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-          children: changelogEntries(limit: 5),
-        ),
+      cardTitle(tr('W planach', 'Next')),
+      const SizedBox(height: 4),
+      for (final item in _next) _bullet(tr(item.$1, item.$2), look.muted),
+    ]),
+    const SizedBox(height: 10),
+    PanelTile(padding: const EdgeInsets.fromLTRB(22, 6, 16, 10), child: Theme(
+      data: flitTheme(look).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        key: const ValueKey('news-log'),
+        tilePadding: EdgeInsets.zero,
+        initiallyExpanded: newsLogOpen,
+        onExpansionChanged: (open) => newsLogOpen = open,
+        iconColor: look.muted,
+        collapsedIconColor: look.muted,
+        title: Text(tr('Dziennik zmian', 'Changelog'), style: displayStyle(22, color: look.ink)),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: changelogEntries(limit: 5),
       ),
-      Text(tr('Wersja rozwojowa bez niezależnego audytu bezpieczeństwa. Testuj na plikach bez poufnych danych.',
-          'Development build without an independent security audit. Test with non-sensitive files.'),
-        style: TextStyle(color: muted, fontSize: 12.5)),
-      const SizedBox(height: 8),
+    )),
+    const SizedBox(height: 10),
+    card([
+      quiet(tr('Wersja rozwojowa bez niezależnego audytu bezpieczeństwa. Testuj na plikach bez poufnych danych.',
+        'Development build without an independent security audit. Test with non-sensitive files.')),
       // Only after an update, like on Android; not when opened from About.
       if (!newsFromAbout) CheckboxListTile(
         key: const ValueKey('news-never'),
@@ -275,11 +272,12 @@ extension _News on MostHomeState {
         onChanged: (value) => update(() => newsNever = value ?? false),
         title: Text(tr('Nie pokazuj ponownie dla tej wersji', "Don't show again for this version")),
       ),
-      const SizedBox(height: 6),
+      const SizedBox(height: 12),
       Align(alignment: Alignment.centerRight, child: FilledButton(
         key: const ValueKey('news-close'),
         onPressed: closeNews,
         child: Text(tr('Zamknij', 'Close')),
       )),
-    ])));
+    ]),
+  ]);
 }

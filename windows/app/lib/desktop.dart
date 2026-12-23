@@ -29,7 +29,7 @@ class _WindowLayout {
   }
 }
 
-extension _DesktopActions on MostHomeState {
+extension DesktopActions on MostHomeState {
   // Free bytes for the current user on the volume of [path], or null.
   static Future<int?> freeSpace(String path) async {
     if (!Platform.isWindows) return null;
@@ -70,21 +70,14 @@ extension _DesktopActions on MostHomeState {
     }
   }
 
-  // Quick drop opens over the app, like the code prompt. The window keeps
-  // its size; dropping files on a device starts the usual verified session.
-  Future<void> toggleQuick() async {
-    top();
-    update(() { quick = !quick; tab = 1; });
-  }
-
-  // Files dropped in quick drop, checked like files chosen in the picker.
+  // Dropped files and folders, checked like files chosen in the picker.
   Future<List<PlatformFile>?> _dropped(DropDoneDetails details) async {
     try {
       final selection = <PlatformFile>[];
       for (final item in details.files) {
         if (await FileSystemEntity.type(item.path) == FileSystemEntityType.directory) {
-          // A folder travels as one ZIP.
-          final zip = await _Folders(this).addFolder(item.path);
+          // A folder travels as one ZIP, like on Android.
+          final zip = await addFolder(item.path);
           if (zip == null) return null;
           selection.add(zip);
           continue;
@@ -105,45 +98,37 @@ extension _DesktopActions on MostHomeState {
     }
   }
 
-  // Dropped on a device that is not connected yet: choose it and connect.
-  // Sending still waits for the code check on both screens.
-  Future<void> quickDrop(String id, DropDoneDetails details) async {
-    update(() => hoverPeer = null);
-    final target = peers[id];
-    if (target == null || connection != null || connecting || !quick || details.files.isEmpty) return;
-    if (files.isNotEmpty) {
-      error(tr('Wyślij lub wyczyść bieżącą listę przed nowym zrzutem.',
-          'Send or clear the current selection before dropping more files.'));
-      return;
-    }
-    final selection = await _dropped(details);
-    if (selection == null || !mounted || !quick || connecting || connection != null ||
-        files.isNotEmpty || peers[id]?.$2 != target.$2) {
-      return;
-    }
-    addFiles(selection);
-    update(() => selectedPeer = id);
-    await connectPeer();
-  }
-
-  // Dropped while a verified session is open: send to that device. The
-  // recipient still accepts or declines the files.
-  Future<void> quickSend(DropDoneDetails details) async {
-    update(() => dragging = false);
-    final link = connection;
-    if (link == null || !quick || details.files.isEmpty) return;
-    if (!verified) {
-      error(tr('Najpierw porównaj kod na obu ekranach.', 'Compare the code on both screens first.'));
-      return;
-    }
+  // On the start tile the files wait for a device. On the tile of a device
+  // they go to it: a connection first, with the code or key check as always.
+  // On the open device they go at once. The recipient still accepts or
+  // declines them.
+  Future<void> dropped(DropDoneDetails details, {String? peer, bool session = false}) async {
+    update(() {
+      dragging = false;
+      hoverPeer = null;
+    });
+    if (details.files.isEmpty || pickerBusy || decisionPending || connecting) return;
+    if (transferPhase == 'done') prepareNext();
     if (transferPhase != 'idle') {
       error(tr('Poczekaj, aż skończy się bieżący transfer.', 'Wait until the current transfer ends.'));
       return;
     }
+    // Files that already wait were chosen for something else.
+    if ((peer != null || session) && files.isNotEmpty) {
+      error(tr('Wyślij lub wyczyść bieżącą listę przed nowym zrzutem.',
+          'Send or clear the current selection before dropping more files.'));
+      return;
+    }
+    final link = connection, target = peers[peer]?.$2;
     final selection = await _dropped(details);
-    if (selection == null || !mounted || !identical(connection, link) || transferPhase != 'idle') return;
+    if (selection == null || selection.isEmpty || !mounted) return;
     addFiles(selection);
-    await offerFile();
+    if (session) {
+      // A lost session leaves them waiting on the start screen.
+      if (link != null && identical(connection, link) && verified) await offerFile();
+    } else if (peer != null && target != null && peers[peer]?.$2 == target) {
+      await openDevice(peer);
+    }
   }
 
   static const _channel = MethodChannel('pl.majestic.most/desktop');

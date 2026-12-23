@@ -205,8 +205,8 @@ extension _Updates on MostHomeState {
     final next = updates.release!;
     ScaffoldMessenger.of(context).showSnackBar(mostToast(context,
       tr('Dostępna aktualizacja ${next.version}', 'Update ${next.version} is available'),
-      light: light, accent: accent, kind: ToastKind.info,
-      actionLabel: tr('Ustawienia', 'Settings'), onAction: () => update(() { tab = 2; page = ''; })));
+      look: look, kind: ToastKind.info,
+      actionLabel: tr('Ustawienia', 'Settings'), onAction: () => openPage('settings')));
   }
 
   String updateText(UpdateController u) {
@@ -234,21 +234,20 @@ extension _Updates on MostHomeState {
     };
   }
 
-  Widget updatesCard() => card(ListenableBuilder(listenable: updates, builder: (context, _) {
+  Widget updatesCard() => card([ListenableBuilder(listenable: updates, builder: (context, _) {
     final u = updates;
     final next = u.release;
     final canInstall = next != null && !u.busy &&
         (u.phase == UpdatePhase.available || u.phase == UpdatePhase.confirm || u.phase == UpdatePhase.failed);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(tr('Aktualizacje', 'Updates'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
-      const SizedBox(height: 4),
+      cardTitle(tr('Aktualizacje', 'Updates')),
       Text('${tr('Zainstalowana', 'Installed')}: $appVersion${u.installed > 0 ? ' (build ${u.installed})' : ''}',
-        style: TextStyle(color: muted)),
+        style: TextStyle(color: look.muted)),
       const SizedBox(height: 10),
       Text(updateText(u), style: const TextStyle(height: 1.35)),
       if (u.phase == UpdatePhase.failed && u.detail.isNotEmpty) ...[
         const SizedBox(height: 4),
-        SelectableText('${tr('Kod', 'Code')}: ${u.detail}', style: TextStyle(color: muted, fontSize: 12)),
+        SelectableText('${tr('Kod', 'Code')}: ${u.detail}', style: TextStyle(color: look.muted, fontSize: 13)),
       ],
       if (u.phase == UpdatePhase.downloading && next != null) ...[
         const SizedBox(height: 10),
@@ -265,5 +264,5 @@ extension _Updates on MostHomeState {
         hint: tr('Łączy się tylko z api.github.com. Flit nie wysyła przy tym danych o urządzeniu ani plikach.',
           'Contacts only api.github.com. Flit sends no device or file data.')),
     ]);
-  }));
+  })]);
 }

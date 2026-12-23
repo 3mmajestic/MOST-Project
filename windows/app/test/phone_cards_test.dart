@@ -5,6 +5,8 @@ import 'package:most/device_profile.dart';
 import 'package:most/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+final _phoneTiles = find.byWidgetPredicate((w) => w is LineIcon && w.glyph == Glyph.phone);
+
 void main() {
   test('QR format matches Android and excludes non-local destinations', () {
     for (final ip in ['192.168.1.4','10.1.2.3','172.31.0.4','169.254.1.2']) {
@@ -25,17 +27,17 @@ void main() {
       state.rememberPeer('d','Tablet','192.168.1.5',{'device':'android'});
     });
     await tester.pumpAndSettle();
-    expect(find.byType(PhoneIcon),findsNWidgets(3));
-    expect(find.text('Pixel 9'),findsOneWidget);
-    expect(find.text('Samsung SM-A35'),findsOneWidget);
-    expect(find.text('Android'),findsOneWidget);
+    expect(_phoneTiles,findsNWidgets(3));
+    expect(find.text('Nowe, Pixel 9'),findsOneWidget);
+    expect(find.text('Nowe, Samsung SM-A35'),findsOneWidget);
+    expect(find.text('Nowe'),findsNWidgets(2));
     expect(state.connection,isNull);
     state.update(() {
       state.rememberPeer('a','Phone','192.168.1.2',{'device':'android'});
       state.rememberPeer('b','Phone','192.168.1.3',{'device':'windows'});
     });
     await tester.pumpAndSettle();
-    expect(find.text('Pixel 9'),findsNothing);
+    expect(find.textContaining('Pixel 9'),findsNothing);
     expect(state.phones.containsKey('b'),isFalse);
     state.expirePeers(DateTime.now().add(const Duration(seconds:15)));
     expect(state.phones,isEmpty);
@@ -78,9 +80,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.containsKey('modelPictures'),isFalse);
     expect(store.getString('deviceName'),'Laptop');
-    expect(find.byType(PhoneIcon),findsOneWidget);
+    expect(_phoneTiles,findsOneWidget);
     expect(find.byIcon(Icons.add_a_photo_outlined),findsNothing);
-    expect(find.text('Xperia 10'),findsOneWidget);
+    expect(find.text('Nowe, Xperia 10'),findsOneWidget);
     final raw=utf8.decode(state.discoveryPacket('reply'));
     expect(jsonDecode(raw)['device'],'windows');
     expect(raw,isNot(contains('Xperia')));

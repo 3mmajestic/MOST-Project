@@ -24,8 +24,9 @@ void main() {
   testWidgets('MOST opens with file selection', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const MostApp());
-    expect(find.text('Wybierz pliki'), findsOneWidget);
-    await tester.tap(find.text('Ustawienia'));
+    expect(find.text('Co\nwysyłamy?'), findsOneWidget);
+    expect(find.byKey(const ValueKey('start-files')).hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('Ustawienia'));
     await tester.pumpAndSettle();
     expect(find.text('Nazwa urządzenia'), findsOneWidget);
   });
@@ -53,25 +54,14 @@ void main() {
     SharedPreferences.setMockInitialValues({'onboarded': false, 'language': 'pl'});
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(MostApp(preferences: prefs));
-    expect(find.text('Witaj we Flit.'), findsOneWidget);
-    final skip = find.text('Bez wykrywania');
+    expect(find.text('Witaj\nwe Flit'), findsOneWidget);
+    final skip = find.text('Na razie bez niej');
     await tester.ensureVisible(skip);
     await tester.tap(skip);
     await tester.pumpAndSettle();
     expect(prefs.getBool('onboarded'), isTrue);
     expect(prefs.getBool('autoDiscover'), isFalse);
-    expect(find.text('Wykrywanie wyłączone'), findsOneWidget);
-  });
-
-  testWidgets('Title bar persists the theme and has no language button', (tester) async {
-    SharedPreferences.setMockInitialValues({'language': 'pl', 'appearance': 'dark'});
-    final prefs = await SharedPreferences.getInstance();
-    await tester.pumpWidget(MostApp(preferences: prefs));
-    // Language lives in Settings only; the title bar keeps the theme toggle.
-    expect(find.text('EN'), findsNothing);
-    await tester.tap(find.byTooltip('Zmień motyw'));
-    await tester.pumpAndSettle();
-    expect(prefs.getString('appearance'), 'light');
+    expect(find.text('Niewidoczny'), findsOneWidget);
   });
 
   group('Session approval and ordering', () {

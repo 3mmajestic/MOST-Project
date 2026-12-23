@@ -381,6 +381,10 @@ class TrustStore extends ChangeNotifier {
     return null;
   }
 
+  // Only a hint for the list of nearby devices: names come from the network,
+  // and the key is checked when connecting.
+  bool knowsName(String name) => devices.any((d) => d.name.toLowerCase() == name.toLowerCase());
+
   // A trusted device with this name but another key: a warning sign.
   bool impersonates(String name, String key) =>
       devices.any((d) => d.key != key && d.name.toLowerCase() == name.toLowerCase());
@@ -555,14 +559,12 @@ Future<PeerIdentity?> exchangeIdentity({
   return PeerIdentity(base64Encode(peerKey), await identityFingerprint(peerKey));
 }
 
-// Shown in the code dialog under the code: whether the other device is
-// trusted, a warning for a known name with another key, or the choice to
-// remember the device after the code comparison.
+// Shown with the code to compare: that the other device is trusted, a
+// warning for a known name with another key, or the choice to remember it.
 class TrustNotice extends StatelessWidget {
-  const TrustNotice({super.key, required this.english, required this.light, required this.trusted,
-    required this.warning, required this.fingerprint, required this.remember, required this.onRemember,
-    this.enabled = true});
-  final bool english, light, trusted, warning, remember, enabled;
+  const TrustNotice({super.key, required this.english, required this.trusted, required this.warning,
+    required this.fingerprint, required this.remember, required this.onRemember});
+  final bool english, trusted, warning, remember;
   final String? fingerprint;
   final ValueChanged<bool> onRemember;
 
@@ -570,47 +572,42 @@ class TrustNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final good = light ? const Color(0xff1f7a4d) : const Color(0xff6fd6a1);
-    final bad = light ? const Color(0xffc4313a) : const Color(0xffff6b70);
-    final ink = Theme.of(context).colorScheme.onSurface;
-    Widget banner(Color tone, IconData icon, String title, String detail) => Container(
-      margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: tone.withValues(alpha: .10), borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: tone.withValues(alpha: .40))),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, color: tone, size: 22),
-        const SizedBox(width: 10),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: TextStyle(color: tone, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 2),
-          Text(detail, style: TextStyle(color: ink.withValues(alpha: .8), fontSize: 13, height: 1.35)),
-        ])),
-      ]),
-    );
+    final look = Look.of(context);
+    Widget words(IconData icon, String title, String detail) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(icon, size: 26),
+      const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+        const SizedBox(height: 2),
+        Text(detail, style: const TextStyle(fontSize: 14, height: 1.4)),
+      ])),
+    ]);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      if (warning) banner(bad, Icons.gpp_maybe_outlined, t('Uwaga: inny klucz', 'Warning: a different key'),
-        t('Urządzenie podaje nazwę zaufanego urządzenia, ale ma inny klucz. Porównaj kod bardzo uważnie albo odrzuć połączenie.',
-          'This device uses the name of a trusted device but has another key. Compare the code very carefully or reject the connection.')),
-      if (trusted) banner(good, Icons.verified_rounded, t('Zaufane urządzenie', 'Trusted device'),
-        t('Tożsamość potwierdzona podpisem${fingerprint == null ? '' : ' · $fingerprint'}. Jeśli drugie urządzenie prosi o kod, porównaj go tam.',
-          'Identity confirmed by its signature${fingerprint == null ? '' : ' · $fingerprint'}. If the other device asks for the code, compare it there.'))
-      else Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: InkWell(
-          key: const ValueKey('trust-remember'),
-          borderRadius: BorderRadius.circular(10),
-          onTap: enabled ? () => onRemember(!remember) : null,
-          child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [
-            SizedBox(width: 34, height: 34, child: Checkbox(value: remember,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onChanged: enabled ? (value) => onRemember(value ?? false) : null)),
-            const SizedBox(width: 6),
-            Expanded(child: Text(t('Zapamiętaj to urządzenie: następnym razem połączysz się bez porównywania kodu.',
-                'Remember this device: next time you connect without comparing the code.'),
-              style: TextStyle(color: ink.withValues(alpha: .85), fontSize: 13.5))),
+      if (warning) ...[
+        TileBox(color: riskRed, ink: Colors.white, padding: const EdgeInsets.all(16), child: words(
+          Icons.gpp_maybe_outlined, t('Uwaga: inny klucz', 'Warning: a different key'),
+          t('Urządzenie podaje nazwę zaufanego urządzenia, ale ma inny klucz. Porównaj kod bardzo uważnie albo odrzuć połączenie.',
+            'This device uses the name of a trusted device but has another key. Compare the code very carefully or reject the connection.'))),
+        const SizedBox(height: 10),
+      ],
+      if (trusted) PanelTile(padding: const EdgeInsets.all(16), child: words(
+        Icons.verified_rounded, t('Zaufane urządzenie', 'Trusted device'),
+        t('Tożsamość potwierdzona podpisem${fingerprint == null ? '' : ' ($fingerprint)'}. Jeśli drugie urządzenie prosi o kod, porównaj go tam.',
+          'Identity confirmed by its signature${fingerprint == null ? '' : ' ($fingerprint)'}. If the other device asks for the code, compare it there.')))
+      else PanelTile(
+        key: const ValueKey('trust-remember'),
+        padding: const EdgeInsets.fromLTRB(12, 10, 18, 10),
+        onTap: () => onRemember(!remember),
+        child: Row(children: [
+          Checkbox(value: remember, onChanged: (value) => onRemember(value ?? false)),
+          const SizedBox(width: 4),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t('Zapamiętaj to urządzenie', 'Remember this device'),
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+            Text(t('Następnym razem połączysz się bez kodu.', 'Next time you connect without the code.'),
+              style: TextStyle(color: look.muted, fontSize: 14, height: 1.35)),
           ])),
-        ),
+        ]),
       ),
     ]);
   }

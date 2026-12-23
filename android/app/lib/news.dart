@@ -230,156 +230,121 @@ extension _News on MostHomeState {
   }
 
   Widget _bullet(String text, {Color? dot}) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
+    padding: const EdgeInsets.only(bottom: 8),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(padding: const EdgeInsets.only(top: 7, right: 10),
-        child: Container(width: 6, height: 6,
-          decoration: BoxDecoration(color: dot ?? accent, shape: BoxShape.circle))),
-      Expanded(child: Text(text, style: const TextStyle(height: 1.35))),
+      Padding(padding: const EdgeInsets.only(top: 6, right: 12),
+        child: Container(width: 10, height: 10,
+          decoration: BoxDecoration(color: dot ?? brandOrange, borderRadius: BorderRadius.circular(3.5)))),
+      Expanded(child: Text(text, style: const TextStyle(height: 1.4))),
     ]),
   );
 
-  Widget _label(String text) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Text(text.toUpperCase(), style: TextStyle(color: accent, fontSize: 12,
-      fontWeight: FontWeight.w700, letterSpacing: 1.1)),
-  );
-
-  Widget _statusCard({bool onPage = false}) => Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: onPage ? panel : bg, borderRadius: BorderRadius.circular(onPage ? 18 : 16),
-        border: Border.all(color: line)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(Icons.construction_outlined, color: accent, size: 20),
-          const SizedBox(width: 8),
-          Expanded(child: Text(tr('Etap: bezpieczeństwo i testy', 'Stage: security and testing'),
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
-        ]),
-        const SizedBox(height: 8),
-        Text(tr('Flit jest w fazie testowej. W testach na urządzeniach autora transfer Windows ↔ Android osiąga ok. 48–66 MiB/s. Aplikacja nie przeszła niezależnego audytu bezpieczeństwa.',
-          'Flit is in testing. On the author\'s devices, Windows ↔ Android transfers reach about 48–66 MiB/s. The app has not had an independent security audit.'),
-          style: TextStyle(color: muted, height: 1.4)),
-        const SizedBox(height: 14),
-        _label(tr('Teraz', 'Now')),
-        for (final item in _now) _bullet(tr(item.$1, item.$2)),
-        const SizedBox(height: 8),
-        _label(tr('Następnie', 'Next')),
-        for (final item in _next) _bullet(tr(item.$1, item.$2), dot: muted),
-      ]),
-    );
+  Widget _statusCard() => card([
+    cardTitle(tr('Etap: bezpieczeństwo i testy', 'Stage: security and testing')),
+    quiet(tr('Flit jest w fazie testowej. W testach na urządzeniach autora transfer Windows ↔ Android osiąga ok. 48–66 MiB/s. Aplikacja nie przeszła niezależnego audytu bezpieczeństwa.',
+      'Flit is in testing. On the author\'s devices, Windows ↔ Android transfers reach about 48–66 MiB/s. The app has not had an independent security audit.')),
+    const SizedBox(height: 16),
+    Text(tr('Teraz', 'Now'), style: const TextStyle(fontWeight: FontWeight.w700)),
+    const SizedBox(height: 8),
+    for (final item in _now) _bullet(tr(item.$1, item.$2)),
+    const SizedBox(height: 8),
+    Text(tr('Następnie', 'Next'), style: const TextStyle(fontWeight: FontWeight.w700)),
+    const SizedBox(height: 8),
+    for (final item in _next) _bullet(tr(item.$1, item.$2), dot: look.muted),
+  ]);
 
   Widget _entry(ChangeEntry entry, {bool current = false}) => Padding(
-    padding: const EdgeInsets.only(top: 14),
+    padding: const EdgeInsets.only(top: 16),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text.rich(TextSpan(text: entry.version, style: TextStyle(fontWeight: FontWeight.w700,
-          color: current ? accent : null),
-        children: [TextSpan(text: '  ·  ${entry.date}', style: TextStyle(color: muted, fontWeight: FontWeight.w400))])),
-      const SizedBox(height: 6),
-      for (final item in entry.items) _bullet(tr(item.$1, item.$2), dot: current ? accent : muted),
+      Text.rich(TextSpan(text: entry.version, style: displayStyle(19, color: current ? look.accent : null),
+        children: [TextSpan(text: '   ${entry.date}', style: TextStyle(fontFamily: textFont, color: look.muted,
+          fontSize: 14, fontWeight: FontWeight.w400, letterSpacing: 0))])),
+      const SizedBox(height: 8),
+      for (final item in entry.items) _bullet(tr(item.$1, item.$2), dot: current ? null : look.muted),
     ]),
   );
 
   // Settings → About → Development stage and changelog: a normal page,
   // without the launch sheet's "don't show again" and "let's go".
-  List<Widget> changelogPage() => [
-    heading(tr('Etap rozwoju', 'Development stage'), '${tr('Wersja', 'Version')} $appVersion'),
-    _statusCard(onPage: true),
-    const SizedBox(height: 24),
-    Text(tr('Dziennik zmian', 'Changelog'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 19)),
-    const SizedBox(height: 4),
-    card(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+  Widget changelogPage() => listPage(tr('Etap rozwoju', 'Development stage'), [
+    _statusCard(),
+    card([
+      cardTitle(tr('Dziennik zmian', 'Changelog')),
       for (var i = 0; i < changelog.length; i++) _entry(changelog[i], current: i == 0),
-      const SizedBox(height: 2),
-    ])),
-  ];
+    ]),
+  ], subtitle: '${tr('Wersja', 'Version')} $appVersion', gap: 10);
 
   Widget _newsSheet() {
-    final animate = motion && !MediaQuery.disableAnimationsOf(context);
     final latest = changelog.first;
-    final log = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      for (final entry in changelog.skip(1)) _entry(entry),
-    ]);
     final sheet = Material(
       key: const ValueKey('news-sheet'),
-      color: panel,
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-        side: BorderSide(color: line)),
+      color: look.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(36))),
       clipBehavior: Clip.antiAlias,
       child: SafeArea(top: false, child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const SizedBox(height: 10),
-        Container(width: 42, height: 4, decoration: BoxDecoration(color: line, borderRadius: BorderRadius.circular(2))),
         Flexible(child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(22, 18, 22, 8),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              const BrandMark(46),
-              const SizedBox(width: 14),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(tr('Co nowego we Flit', 'What\'s new in Flit'),
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -.5)),
-                const SizedBox(height: 2),
-                Text('${tr('Wersja', 'Version')} $appVersion · ${latest.date}', style: TextStyle(color: muted)),
-              ])),
+            SizedBox(height: 180, child: TileBox(color: brandOrange, radius: 28, padding: const EdgeInsets.all(22),
+              art: const [Positioned(right: -26, top: -24, child: WingArt(size: 190, color: orangeShade))],
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(child: Align(alignment: Alignment.bottomLeft,
+                  child: BigTitle(tr('Co nowego\nwe Flit', 'What\'s new\nin Flit'), size: 46))),
+                const SizedBox(height: 8),
+                Text('${tr('Wersja', 'Version')} $appVersion, ${latest.date}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w500)),
+              ]))),
+            const SizedBox(height: 10),
+            card([
+              cardTitle(tr('W tej wersji', 'In this version')),
+              const SizedBox(height: 4),
+              for (final item in latest.items) _bullet(tr(item.$1, item.$2)),
             ]),
-            const SizedBox(height: 20),
-            _label(tr('W tej wersji', 'In this version')),
-            for (final item in latest.items) _bullet(tr(item.$1, item.$2)),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
             _statusCard(),
-            const SizedBox(height: 16),
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                key: const ValueKey('news-log-toggle'),
-                borderRadius: BorderRadius.circular(12),
-                onTap: () { pulse(); update(() => newsLogOpen = !newsLogOpen); },
-                child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(children: [
-                  Icon(Icons.history_edu_outlined, color: accent, size: 20),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(tr('Dziennik zmian', 'Changelog'),
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
+            const SizedBox(height: 10),
+            PanelTile(key: const ValueKey('news-log-toggle'),
+              onTap: () { pulse(); update(() => newsLogOpen = !newsLogOpen); },
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  Expanded(child: Text(tr('Dziennik zmian', 'Changelog'), style: displayStyle(22))),
                   AnimatedRotation(turns: newsLogOpen ? .5 : 0,
                     duration: animate ? const Duration(milliseconds: 200) : Duration.zero,
-                    child: Icon(Icons.expand_more, color: muted)),
-                ])),
-              ),
-            ),
-            AnimatedSize(
-              duration: animate ? const Duration(milliseconds: 260) : Duration.zero,
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: newsLogOpen ? log : const SizedBox(width: double.infinity),
-            ),
+                    child: Icon(Icons.expand_more_rounded, color: look.muted, size: 28)),
+                ]),
+                AnimatedSize(
+                  duration: animate ? const Duration(milliseconds: 260) : Duration.zero,
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: newsLogOpen ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    for (final entry in changelog.skip(1)) _entry(entry),
+                  ]) : const SizedBox(width: double.infinity),
+                ),
+              ])),
           ]),
         )),
-        Divider(height: 1, color: line),
-        Padding(padding: const EdgeInsets.fromLTRB(14, 6, 18, 14), child: Column(
+        Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             CheckboxListTile(
               key: const ValueKey('news-never'),
-              contentPadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
               controlAffinity: ListTileControlAffinity.leading,
               value: newsNever,
               onChanged: (v) => update(() => newsNever = v ?? false),
               title: Text(tr('Nie pokazuj ponownie', 'Don\'t show again')),
-              subtitle: Text(tr('Wróci dopiero po kolejnej aktualizacji.', 'It returns only after the next update.'),
-                style: TextStyle(color: muted, fontSize: 12)),
+              subtitle: Text(tr('Wróci dopiero po kolejnej aktualizacji.', 'It returns only after the next update.')),
             ),
-            const SizedBox(height: 6),
-            Padding(padding: const EdgeInsets.only(left: 4),
-              child: FilledButton(key: const ValueKey('news-close'), onPressed: closeNews,
-                child: Text(tr('Zaczynajmy', 'Let\'s go')))),
+            ActionTile(key: const ValueKey('news-close'), color: brandOrange, glyph: Glyph.check,
+              label: tr('Zaczynajmy', 'Let\'s go'), onPressed: closeNews),
           ])),
       ])),
     );
     return Stack(fit: StackFit.expand, children: [
-      Positioned.fill(child: Veil(light: light, onDismiss: closeNews)),
+      Positioned.fill(child: Veil(onDismiss: closeNews)),
       SafeArea(bottom: false, child: Align(
         alignment: Alignment.bottomCenter,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: 560, maxHeight: MediaQuery.sizeOf(context).height * .9),
+          constraints: BoxConstraints(maxWidth: 600, maxHeight: MediaQuery.sizeOf(context).height * .92),
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: animate ? 1 : 0, end: 0),
             duration: const Duration(milliseconds: 320),

@@ -17,7 +17,8 @@ extension SendAgain on MostHomeState {
     sentFiles.removeWhere((old, _) => !recent.contains(old));
   }
 
-  Future<void> sendAgain(TransferEntry entry) async {
+  // [now]: from the screen of the connected device, straight to it.
+  Future<void> sendAgain(TransferEntry entry, {bool now = false}) async {
     final sent = sentFiles[entry], path = sent?.path;
     if (sent == null || path == null) return;
     int? size;
@@ -33,6 +34,10 @@ extension SendAgain on MostHomeState {
       return;
     }
     addFiles([PlatformFile(name: sent.name, path: path, size: size)]);
+    if (now && verified && sendFrame != null && transferPhase == 'idle') {
+      await offerFile();
+      return;
+    }
     update(showQueue);
     error('Dodano plik do kolejki');
   }

@@ -62,6 +62,10 @@ jobs:
         shell: bash
         run: |
           cp app/pubspec.yaml generated/pubspec.yaml
+          # The letters of the interface (shared/fonts).
+          cat ../shared/fonts/fonts.yaml >> generated/pubspec.yaml
+          mkdir -p generated/fonts
+          cp ../shared/fonts/*.ttf ../shared/fonts/*.txt generated/fonts/
           cp app/analysis_options.yaml generated/analysis_options.yaml
           cp app/lib/*.dart ../shared/lib/*.dart generated/lib/
           cp app/test/*.dart ../shared/test/*.dart generated/test/

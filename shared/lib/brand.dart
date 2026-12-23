@@ -11,54 +11,50 @@ part of 'main.dart';
 const appName = 'Flit';
 
 const brandOrange = Color(0xffff793d);
-const brandInk = Color(0xff1b1d25);
 
-// The wing. On a light background it sits on the dark tile of the app icon;
-// on a dark one it stands alone, because the tile would disappear.
+// The wing of the logo on a 64 x 64 grid.
+final wingPath = Path()
+  ..moveTo(12, 53)
+  ..cubicTo(10, 28, 26, 12, 54, 11)
+  ..cubicTo(52, 21, 45, 27, 35, 28.5)
+  ..cubicTo(40, 28.5, 43, 28, 46, 27)
+  ..cubicTo(43, 36, 36, 40.5, 27, 41.5)
+  ..cubicTo(31, 41.8, 33, 41.5, 36, 41)
+  ..cubicTo(32, 48.5, 22, 50, 12, 53)
+  ..close();
+
+// The wing alone, as large as its box: the logo, or a drawing on a tile.
+class WingArt extends StatelessWidget {
+  const WingArt({super.key, required this.size, required this.color});
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(size: Size.square(size), painter: _WingPainter(color));
+}
+
 class BrandMark extends StatelessWidget {
   const BrandMark(this.size, {super.key});
   final double size;
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-    size: Size.square(size),
-    painter: _WingPainter(tile: Theme.of(context).brightness == Brightness.light),
-  );
+  Widget build(BuildContext context) => WingArt(size: size, color: brandOrange);
 }
 
 class _WingPainter extends CustomPainter {
-  const _WingPainter({required this.tile});
-  final bool tile;
-
-  static final _wing = Path()
-    ..moveTo(12, 53)
-    ..cubicTo(10, 28, 26, 12, 54, 11)
-    ..cubicTo(52, 21, 45, 27, 35, 28.5)
-    ..cubicTo(40, 28.5, 43, 28, 46, 27)
-    ..cubicTo(43, 36, 36, 40.5, 27, 41.5)
-    ..cubicTo(31, 41.8, 33, 41.5, 36, 41)
-    ..cubicTo(32, 48.5, 22, 50, 12, 53)
-    ..close();
+  const _WingPainter(this.color);
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 64);
-    if (tile) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(const Rect.fromLTWH(0, 0, 64, 64), const Radius.circular(15)),
-        Paint()..color = brandInk,
-      );
-    }
-    // The wing is centred at 33, 32 and 42 wide.
     canvas
-      ..translate(32, 32)
-      ..scale(tile ? .92 : 1.36)
-      ..translate(-33, -32)
-      ..drawPath(_wing, Paint()..color = brandOrange);
+      ..scale(size.width / 46)
+      ..translate(-10, -9)
+      ..drawPath(wingPath, Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(_WingPainter old) => old.tile != tile;
+  bool shouldRepaint(_WingPainter old) => old.color != color;
 }
 
 // The name as drawn in the logo: DM Sans Bold outlines (SIL Open Font

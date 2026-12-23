@@ -1,9 +1,48 @@
+import 'dart:io';
+
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _Udp extends Fake implements RawDatagramSocket {
+  @override
+  void close() {}
+}
+
+class _Peer extends Fake implements Socket {
+  @override
+  InternetAddress get remoteAddress => InternetAddress('192.168.1.24');
+  @override
+  void destroy() {}
+}
+
+// Connects to a fake device instead of the network.
+class _Desk extends MostApp {
+  const _Desk({super.key});
+  @override
+  State<MostApp> createState() => _DeskState();
+}
+
+class _DeskState extends MostHomeState {
+  final sent = <String>[];
+  @override
+  Future<void> connectPeer() async => update(() {
+    connection = _Peer();
+    sendFrame = (message) async => sent.add(message['type'] as String);
+  });
+  void confirm() {
+    update(() => approval.local = approval.remote = true);
+    sessionReady();
+  }
+}
+
+DropDoneDetails _drop(List<String> paths) => DropDoneDetails(
+  files: [for (final path in paths) DropItemFile(path)],
+  localPosition: Offset.zero, globalPosition: Offset.zero);
 
 void main() {
   testWidgets('Find in history, combine direction and name, clear the query', (tester) async {
@@ -16,10 +55,11 @@ void main() {
     });
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(MostApp(preferences: prefs));
-    await tester.tap(find.text('History'));
+    await tester.ensureVisible(find.byKey(const ValueKey('open-history')));
+    await tester.tap(find.byKey(const ValueKey('open-history')));
     await tester.pumpAndSettle();
     final state = tester.state<MostHomeState>(find.byType(MostApp));
-    expect(state.tab, 2);
+    expect(state.shownPage, 'history');
     await tester.enterText(find.byType(TextField), ' łÓDŹ ');
     await tester.pumpAndSettle();
     expect(find.text('Łódź.txt'), findsOneWidget);
@@ -27,7 +67,7 @@ void main() {
     await tester.ensureVisible(find.text('Sent'));
     await tester.tap(find.text('Sent'));
     await tester.pumpAndSettle();
-    expect(find.text('No matching files'), findsOneWidget);
+    expect(find.text('No matching entries'), findsOneWidget);
     await tester.ensureVisible(find.byTooltip('Clear search'));
     await tester.tap(find.byTooltip('Clear search'));
     await tester.pumpAndSettle();
@@ -36,46 +76,51 @@ void main() {
     expect(prefs.getStringList('recent'), hasLength(2));
   });
 
-  testWidgets('Quick drop opens over the app and closes back to the workspace', (tester) async {
-    SharedPreferences.setMockInitialValues({'language': 'pl'});
-    final prefs = await SharedPreferences.getInstance();
-    await tester.pumpWidget(MostApp(preferences: prefs));
-    await tester.tap(find.text('Szybki zrzut'));
+  testWidgets('Dropped files wait on the start tile, or go straight to a device', (tester) async {
+    late Directory folder;
+    late String first, second;
+    await tester.runAsync(() async {
+      folder = await Directory.systemTemp.createTemp('most-drop-');
+      first = (await File('${folder.path}${Platform.pathSeparator}a.txt').writeAsBytes([1])).path;
+      second = (await File('${folder.path}${Platform.pathSeparator}b.txt').writeAsBytes([2, 3])).path;
+    });
+    addTearDown(() => folder.deleteSync(recursive: true));
+    await tester.pumpWidget(const _Desk());
+    final state = tester.state<_DeskState>(find.byType(_Desk));
+    state.update(() {
+      state.socket = _Udp();
+      state.rememberPeer('a', 'Laptop salon', '192.168.1.24', {});
+    });
+    // On the start tile they wait for a device.
+    await tester.runAsync(() => state.dropped(_drop([first])));
     await tester.pumpAndSettle();
-    final state = tester.state<MostHomeState>(find.byType(MostApp));
-    expect(state.quick, isTrue);
-    expect(find.byTooltip('Zamknij szybki zrzut'), findsOneWidget);
-    // A dialog over the dimmed workspace, which keeps its layout.
-    expect(find.byKey(const ValueKey('quick-barrier')), findsOneWidget);
-    expect(find.text('Wybierz pliki'), findsOneWidget);
-    await tester.tap(find.byTooltip('Zamknij szybki zrzut'));
+    expect(state.files.single.name, 'a.txt');
+    expect(state.connection, isNull);
+    expect(find.text('1 plik'), findsOneWidget);
+    // What already waits is never swept along with a drop on a device.
+    await tester.runAsync(() => state.dropped(_drop([second]), peer: 'a'));
     await tester.pumpAndSettle();
-    expect(state.quick, isFalse);
-    expect(find.byKey(const ValueKey('quick-barrier')), findsNothing);
-    // A click on the dimmed area closes it too.
-    await tester.tap(find.text('Szybki zrzut'));
+    expect(state.files.single.name, 'a.txt');
+    expect(state.connection, isNull);
+    // On a device: a connection, and the files only once it is confirmed.
+    state.update(state.files.clear);
+    await tester.runAsync(() => state.dropped(_drop([first, second]), peer: 'a'));
     await tester.pumpAndSettle();
-    expect(state.quick, isTrue);
-    await tester.tapAt(const Offset(12, 300));
-    await tester.pumpAndSettle();
-    expect(state.quick, isFalse);
-    // The veil covers the sidebar up to the top, with the logo in it, but
-    // never the title bar.
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1240, 900);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Szybki zrzut'));
-    await tester.pumpAndSettle();
-    final theme = state.appearance;
-    await tester.tap(find.byTooltip('Zmień motyw'));
-    await tester.pumpAndSettle();
-    expect(state.appearance, isNot(theme));
-    expect(state.quick, isTrue);
-    await tester.tapAt(const Offset(40, 20));
-    await tester.pumpAndSettle();
-    expect(state.quick, isFalse);
+    expect(state.shownPage, 'device');
+    expect(state.files, hasLength(2));
+    expect(state.sent, isEmpty);
+    await tester.runAsync(() async {
+      state.confirm();
+      for (var i = 0; i < 200 && state.sent.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    expect(state.sent, ['offer']);
+    // During a transfer nothing more is taken.
+    await tester.runAsync(() => state.dropped(_drop([first]), session: true));
+    expect(state.files, hasLength(2));
+    state.closeConnectionTransport();
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('Advanced settings hold diagnostics and the compatibility mode', (tester) async {
@@ -86,12 +131,12 @@ void main() {
     SharedPreferences.setMockInitialValues({'language': 'pl'});
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(MostApp(preferences: prefs));
-    await tester.tap(find.text('Ustawienia'));
+    await tester.tap(find.byTooltip('Ustawienia'));
     await tester.pumpAndSettle();
     expect(find.text('Skróty klawiaturowe'), findsNothing);
     expect(find.text('Diagnostyka transferu'), findsNothing);
-    await tester.ensureVisible(find.byKey(const ValueKey('advanced')));
-    await tester.tap(find.byKey(const ValueKey('advanced')));
+    await tester.ensureVisible(find.byKey(const ValueKey('open-advanced')));
+    await tester.tap(find.byKey(const ValueKey('open-advanced')));
     await tester.pumpAndSettle();
     expect(find.text('Diagnostyka transferu'), findsOneWidget);
     final state = tester.state<MostHomeState>(find.byType(MostApp));
@@ -100,7 +145,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.supportsBinaryChunks, isFalse);
     expect(prefs.getBool('legacyMode'), isTrue);
-    await tester.tap(find.byKey(const ValueKey('advanced-back')));
+    await tester.tap(find.byKey(const ValueKey('back')));
     await tester.pumpAndSettle();
     expect(find.text('Nazwa urządzenia'), findsOneWidget);
   });
@@ -113,7 +158,7 @@ void main() {
     SharedPreferences.setMockInitialValues({'language': 'pl'});
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(MostApp(preferences: prefs));
-    await tester.tap(find.text('Ustawienia'));
+    await tester.tap(find.byTooltip('Ustawienia'));
     await tester.pumpAndSettle();
     final state = tester.state<MostHomeState>(find.byType(MostApp));
     expect(state.partials.hours, 24);
@@ -137,12 +182,12 @@ void main() {
     SharedPreferences.setMockInitialValues({'language': 'pl'});
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(MostApp(preferences: prefs));
-    await tester.tap(find.text('Ustawienia'));
+    await tester.tap(find.byTooltip('Ustawienia'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('about-news')));
     await tester.tap(find.byKey(const ValueKey('about-news')));
     await tester.pumpAndSettle();
-    expect(find.text('Co nowego we Flit'), findsOneWidget);
+    expect(find.text('Co nowego\nwe Flit'), findsOneWidget);
     expect(find.textContaining(appVersion), findsWidgets);
     // From About: no "don't show again", and closing remembers nothing.
     expect(find.byKey(const ValueKey('news-never')), findsNothing);
@@ -150,7 +195,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('news-close')));
     await tester.tap(find.byKey(const ValueKey('news-close')));
     await tester.pumpAndSettle();
-    expect(find.text('Co nowego we Flit'), findsNothing);
+    expect(find.text('Co nowego\nwe Flit'), findsNothing);
     expect(prefs.getString('newsSeen'), isNull);
     // After an update the app opens it by itself, with the checkbox.
     final state = tester.state<MostHomeState>(find.byType(MostApp));
@@ -162,7 +207,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('news-close')));
     await tester.tap(find.byKey(const ValueKey('news-close')));
     await tester.pumpAndSettle();
-    expect(find.text('Co nowego we Flit'), findsNothing);
+    expect(find.text('Co nowego\nwe Flit'), findsNothing);
     expect(prefs.getString('newsSeen'), appVersion);
   });
 
@@ -172,7 +217,7 @@ void main() {
     await tester.pumpWidget(MostApp(preferences: prefs));
     final state = tester.state<MostHomeState>(find.byType(MostApp));
     expect(state.notices || state.toTray, isFalse);
-    await tester.tap(find.text('Ustawienia'));
+    await tester.tap(find.byTooltip('Ustawienia'));
     await tester.pumpAndSettle();
     for (final label in ['Zamykaj do zasobnika', 'Powiadomienia Windows', 'Zamykaj do zasobnika']) {
       final item = find.text(label);
@@ -197,7 +242,7 @@ void main() {
     await tester.pumpWidget(const MostApp());
     final state = tester.state<MostHomeState>(find.byType(MostApp));
     state.addresses = ['192.0.2.1', '192.0.2.2'];
-    state.navigate(0);
+    state.openPage('link');
     await tester.pumpAndSettle();
     final button = find.byTooltip('Kopiuj adres IP').last;
     await tester.ensureVisible(button);
@@ -216,7 +261,10 @@ void main() {
     state.addFiles([for (final name in ['a.txt', 'b.txt', 'a.txt'])
       PlatformFile(name: name, path: name, size: 12)]);
     await tester.pumpAndSettle();
-    expect(find.text('Kolejka · 2'), findsOneWidget);
+    expect(find.text('2 pliki'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('start-list')));
+    await tester.pumpAndSettle();
+    expect(find.text('2 pliki, 24 B'), findsOneWidget);
     final remove = find.byTooltip('Usuń z listy').first;
     await tester.ensureVisible(remove);
     await tester.tap(remove);

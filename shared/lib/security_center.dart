@@ -199,11 +199,9 @@ bool _selfTestEnglish = false;
 String tr2(String pl, String en) => _selfTestEnglish ? en : pl;
 
 class SecurityCenter extends StatefulWidget {
-  const SecurityCenter({super.key, required this.english, required this.accent, required this.light,
-    required this.protections, required this.session, this.extraTests = const [],
-    this.trust, this.ownFingerprint, this.onNewIdentity});
-  final bool english, light;
-  final Color accent;
+  const SecurityCenter({super.key, required this.english, required this.protections, required this.session,
+    this.extraTests = const [], this.trust, this.ownFingerprint, this.onNewIdentity});
+  final bool english;
   final List<SecurityItem> protections;
   // Label and value rows about the current connection; empty without one.
   final List<(String, String)> session;
@@ -245,18 +243,17 @@ class _SecurityCenterState extends State<SecurityCenter> {
     }
     return Container(
       margin: const EdgeInsets.only(top: 4, bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: warn.withValues(alpha: .10), borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: warn.withValues(alpha: .35))),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: look.inner, borderRadius: BorderRadius.circular(18)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(t('Nowy klucz zmieni odcisk tego urządzenia, zapomni wszystkie zaufane urządzenia i przerwie bieżące połączenie. Inne urządzenia przy następnym połączeniu poproszą o porównanie kodu. Zrób to np. przed sprzedażą albo oddaniem tego urządzenia.',
             'A new key changes this device\'s fingerprint, forgets all trusted devices and ends the current connection. Other devices ask to compare the code at the next connection. Do it, for example, before you sell or give away this device.'),
-          style: const TextStyle(fontSize: 13)),
-        const SizedBox(height: 8),
+          style: const TextStyle(fontSize: 14, height: 1.4)),
+        const SizedBox(height: 10),
         Wrap(spacing: 8, runSpacing: 6, children: [
           FilledButton(
             key: const ValueKey('identity-renew-confirm'),
-            style: FilledButton.styleFrom(backgroundColor: bad, foregroundColor: Colors.white),
+            style: FilledButton.styleFrom(backgroundColor: riskRed, foregroundColor: Colors.white),
             onPressed: renewing ? null : renewIdentity,
             child: Text(renewing ? t('Tworzenie…', 'Creating…') : t('Utwórz nowy klucz', 'Create a new key'))),
           TextButton(
@@ -269,9 +266,10 @@ class _SecurityCenterState extends State<SecurityCenter> {
 
   String t(String pl, String en) => widget.english ? en : pl;
 
-  Color get good => widget.light ? const Color(0xff1f7a4d) : const Color(0xff6fd6a1);
-  Color get warn => widget.light ? const Color(0xffa15c00) : const Color(0xffffc46b);
-  Color get bad => widget.light ? const Color(0xffc4313a) : const Color(0xffff6b70);
+  Look get look => Look.of(context);
+  Color get good => look.good;
+  Color get warn => look.warn;
+  Color get bad => look.bad;
 
   Future<void> runTests() async {
     if (running) return;
@@ -296,29 +294,18 @@ class _SecurityCenterState extends State<SecurityCenter> {
     if (mounted) setState(() => running = false);
   }
 
-  Widget panel(List<Widget> children) {
-    final ink = Theme.of(context).colorScheme.onSurface;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: widget.light ? Colors.white : const Color(0xff1b1d22),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: ink.withValues(alpha: .09)),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-    );
-  }
+  Widget panel(List<Widget> children) => Padding(padding: const EdgeInsets.only(bottom: 14), child: PanelTile(
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)));
 
   Widget title(String value, [String? hint]) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(value, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-      if (hint != null) Text(hint, style: TextStyle(color: muted, fontSize: 12.5)),
+      Text(value, style: displayStyle(22)),
+      if (hint != null) ...[const SizedBox(height: 4), Text(hint, style: TextStyle(color: muted, fontSize: 14, height: 1.4))],
     ]),
   );
 
-  Color get muted => Theme.of(context).colorScheme.onSurface.withValues(alpha: .62);
+  Color get muted => look.muted;
 
   Widget dot(Color color, IconData icon) => Container(
     width: 30, height: 30,
@@ -382,34 +369,23 @@ class _SecurityCenterState extends State<SecurityCenter> {
         builder: (context, _) {
       final blocked = securityLog.count(SecurityLevel.blocked);
       final testsFailed = results?.any((r) => !r.passed) ?? false;
-      final tone = testsFailed ? bad : good;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         // Summary
-        Container(
+        Padding(padding: const EdgeInsets.only(bottom: 14), child: TileBox(
           key: const ValueKey('security-summary'),
-          margin: const EdgeInsets.only(bottom: 14),
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(22),
-            gradient: LinearGradient(colors: [tone.withValues(alpha: .20), tone.withValues(alpha: .05)],
-              begin: Alignment.topLeft, end: Alignment.bottomRight),
-            border: Border.all(color: tone.withValues(alpha: .35)),
-          ),
-          child: Row(children: [
-            Container(width: 56, height: 56,
-              decoration: BoxDecoration(color: tone.withValues(alpha: .18), shape: BoxShape.circle),
-              child: Icon(testsFailed ? Icons.gpp_bad_outlined : Icons.verified_user_outlined, color: tone, size: 30)),
-            const SizedBox(width: 16),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(testsFailed ? t('Test wykrył problem', 'The self-test found a problem') : t('Ochrona aktywna', 'Protection active'),
-                style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -.3)),
-              const SizedBox(height: 2),
-              Text(t('$active z $total zabezpieczeń włączonych · zablokowano w tej sesji: $blocked',
-                  '$active of $total protections on · blocked this session: $blocked'),
-                style: TextStyle(color: muted)),
-            ])),
+          color: testsFailed ? riskRed : deviceTones.first.tile, ink: testsFailed ? Colors.white : tileInk,
+          radius: 32, padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
+          art: [if (!testsFailed) Positioned(right: -26, top: -14,
+            child: LineIcon(Glyph.shield, size: 170, color: deviceTones.first.shade, weight: 1.6))],
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(testsFailed ? t('Test wykrył problem', 'The self-test found a problem') : t('Ochrona aktywna', 'Protection active'),
+              style: displayStyle(34, weight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            Text(t('$active z $total zabezpieczeń włączonych. Zablokowano w tej sesji: $blocked.',
+                '$active of $total protections on. Blocked this session: $blocked.'),
+              style: const TextStyle(fontSize: 15.5, height: 1.4, fontWeight: FontWeight.w500)),
           ]),
-        ),
+        )),
         // Protections
         panel([
           title(t('Zabezpieczenia', 'Protections'), t('Działają przy każdym połączeniu.', 'Active for every connection.')),
@@ -420,11 +396,11 @@ class _SecurityCenterState extends State<SecurityCenter> {
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Icon(item.icon, size: 16, color: widget.accent),
+                  Icon(item.icon, size: 16, color: look.accent),
                   const SizedBox(width: 6),
                   Expanded(child: Text(item.title, style: const TextStyle(fontWeight: FontWeight.w700))),
                 ]),
-                Text(item.detail, style: TextStyle(color: muted, fontSize: 13, height: 1.35)),
+                Text(item.detail, style: TextStyle(color: muted, fontSize: 14, height: 1.4)),
               ])),
             ]),
           ),
@@ -500,7 +476,7 @@ class _SecurityCenterState extends State<SecurityCenter> {
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 dot(switch (e.level) {
                   SecurityLevel.ok => good,
-                  SecurityLevel.info => widget.accent,
+                  SecurityLevel.info => look.accent,
                   SecurityLevel.warning => warn,
                   SecurityLevel.blocked => bad,
                 }, switch (e.level) {
@@ -537,7 +513,7 @@ class _SecurityCenterState extends State<SecurityCenter> {
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Padding(padding: const EdgeInsets.only(top: 6, right: 10),
-                child: Container(width: 6, height: 6, decoration: BoxDecoration(color: widget.accent, shape: BoxShape.circle))),
+                child: Container(width: 6, height: 6, decoration: BoxDecoration(color: look.accent, shape: BoxShape.circle))),
               Expanded(child: Text(t(pl, en), style: const TextStyle(height: 1.4))),
             ]),
           ),
