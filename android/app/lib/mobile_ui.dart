@@ -36,11 +36,9 @@ extension _Mobile on MostHomeState {
       ))));
   }
 
-  Widget _splash() => Scaffold(body: Center(child: TweenAnimationBuilder<double>(
-    tween: Tween(begin: .6, end: 1.0),
-    duration: animate ? const Duration(milliseconds: 540) : Duration.zero, curve: Curves.easeOutBack,
-    builder: (_, v, child) => Transform.scale(scale: v, child: Transform.rotate(angle: (v - 1) * .5, child: child)),
-    child: const BrandMark(110))));
+  // The same picture as Android shows before the app draws itself
+  // (res/drawable/launch_background.xml), so nothing jumps.
+  Widget _splash() => const Scaffold(body: Center(child: BrandMark(110)));
 
   bool get _asked => asksCode || asksOffer;
   bool get _texting => !_asked && (incomingText != null || composingText);

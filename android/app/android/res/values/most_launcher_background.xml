@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="most_launcher_background">#1B1D25</color>
+    <color name="most_launcher_background">#141210</color>
+    <!-- Look.night.bg in look.dart. -->
+    <color name="most_window">#0C0B0A</color>
 </resources>
