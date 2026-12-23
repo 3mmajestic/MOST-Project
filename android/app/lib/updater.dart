@@ -1,11 +1,11 @@
 part of 'main.dart';
 
 // Development updates are published as pre-releases of the public
-// MOST-Website repository. MOST asks GitHub for the release list only when
+// MOST-Project repository (until 0.1.28 / 0.3.30: MOST-Website). MOST asks GitHub for the release list only when
 // the user checks for updates or enables the startup check. Android installs
 // an update only if the APK carries the same signing key as this app.
-const updateFeed = 'https://api.github.com/repos/3mmajestic/MOST-Website/releases?per_page=30';
-const updateDownloads = 'https://github.com/3mmajestic/MOST-Website/releases/download/';
+const updateFeed = 'https://api.github.com/repos/3mmajestic/MOST-Project/releases?per_page=30';
+const updateDownloads = 'https://github.com/3mmajestic/MOST-Project/releases/download/';
 const maxUpdateBytes = 300 * 1024 * 1024;
 final _updateTag = RegExp(r'^android-(\d{1,3}\.\d{1,3}\.\d{1,3}(?:-[a-z0-9]{1,12})?)-b(\d{1,9})$');
 
@@ -214,7 +214,7 @@ extension _Updates on MostHomeState {
     final size = next == null ? '' : sizeLabel(next.size);
     final label = next == null ? '' : '${next.version} (build ${next.build})';
     return switch (u.phase) {
-      UpdatePhase.idle => tr('Wersje testowe z GitHuba (MOST-Website).', 'Test builds from GitHub (MOST-Website).'),
+      UpdatePhase.idle => tr('Wersje testowe z GitHuba (MOST-Project).', 'Test builds from GitHub (MOST-Project).'),
       UpdatePhase.checking => tr('Sprawdzanie…', 'Checking…'),
       UpdatePhase.current => tr('Masz najnowszą wersję.', 'You have the latest version.'),
       UpdatePhase.available => tr('Dostępna $label · $size', '$label is available · $size'),

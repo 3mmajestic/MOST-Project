@@ -30,7 +30,7 @@ The version history of each build is in the app under **Settings → About → C
 
 ## Build and test
 
-GitHub Actions runs Flutter analysis and tests, then builds a release-mode APK signed with the stable Flit key from the repository secrets and publishes it as a pre-release in [MOST-Website](https://github.com/3mmajestic/MOST-Website/releases). Without those secrets the APK is signed with a debug key and is only for local testing.
+GitHub Actions runs Flutter analysis and tests, then builds a release-mode APK signed with the stable Flit key from the repository secrets and publishes it as a pre-release in [Releases](https://github.com/3mmajestic/MOST-Project/releases). Without those secrets the APK is signed with a debug key and is only for local testing.
 
 Run the workflow from **Actions → Flit Android · CI and release build → Run workflow** and download the `MOST-Android-build` artifact.
 

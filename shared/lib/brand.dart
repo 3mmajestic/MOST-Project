@@ -7,7 +7,7 @@ part of 'main.dart';
 // versions depend on them: the package and channel ids (pl.majestic.most),
 // the protocol texts (MOST3-, MOST-...-v3, most://, most-discovery-1), the
 // settings and MOST-xxxx folders, most.exe, and the release feed with its
-// file names (MOST-Website, MOST-Windows-..., MOST-Android-...).
+// file names (MOST-Project, MOST-Windows-..., MOST-Android-...).
 const appName = 'Flit';
 
 const brandOrange = Color(0xffff793d);

@@ -37,7 +37,7 @@ Flit for Windows: direct, encrypted file sharing with Android and other computer
 
 ## Build and test
 
-Every push to `main` that changes `windows/` or `shared/` runs the [Windows workflow](https://github.com/3mmajestic/MOST-Project/actions/workflows/windows.yml): Flutter analysis, all tests, a Windows build and a signed package published as a pre-release in [MOST-Website](https://github.com/3mmajestic/MOST-Website/releases). Running it by hand with `snapshots` set also renders screen snapshots.
+Every push to `main` that changes `windows/` or `shared/` runs the [Windows workflow](https://github.com/3mmajestic/MOST-Project/actions/workflows/windows.yml): Flutter analysis, all tests, a Windows build and a signed package published as a pre-release in [Releases](https://github.com/3mmajestic/MOST-Project/releases). Running it by hand with `snapshots` set also renders screen snapshots.
 
 For local builds, work in the `windows` folder of MOST-Project (the code shared with Android is in `../shared`) and use Flutter 3.32.8 and Visual Studio with Desktop development with C++:
 

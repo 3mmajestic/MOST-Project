@@ -27,6 +27,8 @@ const changelog = <ChangeEntry>[
       'While a file moves, the screen fills with the colour of the device. “Add more” adds files on the way, and the transfer goes on when you return to the start screen.'),
     ('Historia zapamiętuje też nazwę drugiego urządzenia. Nadal tylko na tym urządzeniu i tylko wtedy, gdy ją włączysz. „Wyślij ponownie” wysyła jeszcze raz plik wysłany od uruchomienia aplikacji.',
       'The history also remembers the name of the other device. Still only on this device, and only if you turn it on. “Send again” sends a file once more if it was sent since the app was started.'),
+    ('Aktualizacje przychodzą teraz z repozytorium MOST-Project, obok kodu źródłowego. Tę wersję trzeba było zainstalować ręcznie, następne znów pobierzesz w Ustawienia → Aktualizacje.',
+      'Updates now come from the MOST-Project repository, next to the source code. This version had to be installed by hand; the next ones are again in Settings → Updates.'),
     ('Nowy klucz tożsamości w Ustawienia → Bezpieczeństwo, np. przed sprzedażą albo oddaniem urządzenia: zmienia odcisk, zapomina zaufane urządzenia, a inne urządzenia poproszą o porównanie kodu. Wymaga drugiego potwierdzenia.',
       'A new identity key in Settings → Security, for example before selling or giving away a device: it changes the fingerprint and forgets trusted devices, and other devices ask to compare the code. It needs a second confirmation.'),
     ('Zaufane urządzenie nieużywane przez 90 dni jest zapominane i przy następnym połączeniu znów porównasz kod.',

@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
 import 'package:webcrypto/webcrypto.dart' as native;
 
-const _base = 'https://github.com/3mmajestic/MOST-Website/releases/download/';
+const _base = 'https://github.com/3mmajestic/MOST-Project/releases/download/';
 
 Map<String, Object?> release(String tag, {bool draft = false, bool signature = true, bool manifest = true, String? zip,
     int size = 15000000, String base = _base}) {

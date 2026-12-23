@@ -24,10 +24,10 @@ The files in `shared/` are `part of 'main.dart'` in both apps. The workflows cop
 
 ## Build and releases
 
-A push to `main` runs Flutter analysis and all tests, then builds the app. A signed development build is published as a pre-release in [MOST-Website](https://github.com/3mmajestic/MOST-Website/releases), from where the apps update themselves. Publishing needs these repository secrets:
+A push to `main` runs Flutter analysis and all tests, then builds the app. A signed development build is published as a pre-release in [Releases](https://github.com/3mmajestic/MOST-Project/releases), from where the apps update themselves. Publishing needs these repository secrets:
 
-- Windows: `UPDATE_KEYSTORE_BASE64`, `UPDATE_KEYSTORE_PASSWORD`, `MOST_RELEASES_TOKEN`
-- Android: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `MOST_RELEASES_TOKEN`
+- Windows: `UPDATE_KEYSTORE_BASE64`, `UPDATE_KEYSTORE_PASSWORD`
+- Android: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
 
 Without them the apps are still analysed, tested and built, but not published.
 

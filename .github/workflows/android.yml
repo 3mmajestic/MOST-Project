@@ -27,6 +27,12 @@ jobs:
     # e.g. ["self-hosted","Linux","X64"] for a runner in WSL), or GitHub's own.
     runs-on: ${{ fromJSON(vars.ANDROID_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 45
+    outputs:
+      signed: ${{ steps.package.outputs.signed }}
+      name: ${{ steps.package.outputs.name }}
+      tag: ${{ steps.package.outputs.tag }}
+      version: ${{ steps.package.outputs.version }}
+      build: ${{ steps.package.outputs.build }}
     # The Android app lives in android/; the code shared with Windows in shared/.
     defaults:
       run:
@@ -174,7 +180,7 @@ jobs:
             exit 0
           fi
 
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > generated/android/app/most-upload-key.jks
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > generated/android/app/most-upload-key.jks
 
           python3 - <<'PY'
           from pathlib import Path
@@ -183,12 +189,13 @@ jobs:
           path = Path("generated/android/app/build.gradle.kts")
           gradle = path.read_text(encoding="utf-8")
 
+          # A pasted secret can end with a line break; none of these values does.
           signing = """    signingConfigs {
                   create("release") {
                       storeFile = file("most-upload-key.jks")
-                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.trim()
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")?.trim()
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.trim()
                   }
               }
 
@@ -253,38 +260,77 @@ jobs:
           echo "apksigner: $signer"
           "$signer" verify --print-certs generated/build/app/outputs/flutter-apk/app-release.apk 2>&1 | head -20
 
-      # Development updates for the in-app updater. Needs MOST_RELEASES_TOKEN:
-      # a fine-grained token with Contents read and write on MOST-Website only.
-      - name: Publish development update to MOST-Website
-        if: steps.signing.outputs.ready == 'true' && github.ref == 'refs/heads/main'
+      # The update has to carry the key of the installed app, or Android refuses
+      # it. The fingerprint is public: anyone can read it from an APK.
+      - name: Check the key and prepare the update
+        id: package
+        if: steps.signing.outputs.ready == 'true'
         shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.MOST_RELEASES_TOKEN }}
         run: |
-          if [[ -z "$GH_TOKEN" ]]; then
-            echo "::notice::MOST_RELEASES_TOKEN is not configured. Skipping the update release."
-            exit 0
+          expected="8c2597d06b5c87acbce681aa70bc5d3a2ba76880cbc6fb12fb1faa1869cf122c"
+          built="generated/build/app/outputs/flutter-apk/app-release.apk"
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          "$signer" verify --print-certs "$built" > certs.txt
+          if ! grep -qi "certificate SHA-256 digest: $expected" certs.txt; then
+            echo "::error::The APK is not signed with the Flit key. Check the ANDROID_ secrets."
+            exit 1
           fi
-          full="$(sed -n 's/^version: *//p' app/pubspec.yaml)"
+          full="$(sed -n 's/^version: *//p' app/pubspec.yaml | tr -d '\r')"
           version="${full%%+*}"
           build="${full##*+}"
-          tag="android-${version}-b${build}"
-          repo="3mmajestic/MOST-Website"
-          if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
-            echo "::notice::$tag already exists. Bump the version to publish an update."
+          name="MOST-Android-${version}-b${build}.apk"
+          cp "$built" "$name"
+          sha256sum "$name" > "$name.sha256"
+          {
+            echo "name=$name"
+            echo "tag=android-${version}-b${build}"
+            echo "version=$version"
+            echo "build=$build"
+            echo "signed=true"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Keep the signed APK for the release
+        if: steps.package.outputs.signed == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: MOST-Android-release
+          path: android/${{ steps.package.outputs.name }}*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Publishes the signed APK here, in MOST-Project. A job of its own: it runs
+  # no other code, and only it may write to the repository.
+  publish:
+    needs: build
+    if: needs.build.outputs.signed == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Publish the update
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NAME: ${{ needs.build.outputs.name }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+          BUILD: ${{ needs.build.outputs.build }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::notice::$TAG already exists. Bump the version to publish an update."
             exit 0
           fi
-          apk="MOST-Android-${version}-b${build}.apk"
-          cp generated/build/app/outputs/flutter-apk/app-release.apk "$apk"
-          sha256sum "$apk" > "$apk.sha256"
-          gh release create "$tag" "$apk" "$apk.sha256" -R "$repo" --prerelease --target main \
-            --title "Flit Android ${version} (build ${build})" \
-            --notes "Wersja testowa Flit (dawniej MOST) Android ${version} (build ${build}), commit ${GITHUB_SHA::7}. Bez niezależnego audytu bezpieczeństwa. Instalacja przez aktualizator w aplikacji albo ręcznie z pliku APK."
-          # Keep the five newest Android development releases. Sort by the build
-          # number in the tag: createdAt is the date of the tagged commit, the
-          # same for every release that targets the website's main branch.
-          gh release list -R "$repo" --limit 100 --json tagName \
+          gh run download "$GITHUB_RUN_ID" -n MOST-Android-release
+          sha256sum -c "$NAME.sha256"
+          gh release create "$TAG" "$NAME" "$NAME.sha256" --prerelease --target "$GITHUB_SHA" \
+            --title "Flit Android ${VERSION} (build ${BUILD})" \
+            --notes "Wersja testowa Flit (dawniej MOST) Android ${VERSION} (build ${BUILD}), commit ${GITHUB_SHA::7}. Bez niezależnego audytu bezpieczeństwa. Instalacja przez aktualizator w aplikacji albo ręcznie z pliku APK."
+          # Keep the five newest Android development releases, by build number.
+          gh release list --limit 100 --json tagName \
             --jq '[.[] | select(.tagName | test("^android-.+-b[0-9]+$"))] | sort_by(.tagName | capture("-b(?<b>[0-9]+)$").b | tonumber) | reverse | .[5:] | .[].tagName' |
           while read -r old; do
-            gh release delete "$old" -R "$repo" --yes --cleanup-tag
+            gh release delete "$old" --yes --cleanup-tag
           done

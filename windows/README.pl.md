@@ -37,7 +37,7 @@ Flit dla Windows: bezpośrednie, szyfrowane przesyłanie plików z Androidem i i
 
 ## Budowanie i testy
 
-Każdy push do `main`, który zmienia `windows/` albo `shared/`, uruchamia [workflow Windows](https://github.com/3mmajestic/MOST-Project/actions/workflows/windows.yml): analizę Fluttera, wszystkie testy, kompilację Windows i podpisaną paczkę publikowaną jako wersja testowa w [MOST-Website](https://github.com/3mmajestic/MOST-Website/releases). Uruchomiony ręcznie z opcją `snapshots` robi też zrzuty ekranów.
+Każdy push do `main`, który zmienia `windows/` albo `shared/`, uruchamia [workflow Windows](https://github.com/3mmajestic/MOST-Project/actions/workflows/windows.yml): analizę Fluttera, wszystkie testy, kompilację Windows i podpisaną paczkę publikowaną jako wersja testowa w [Releases](https://github.com/3mmajestic/MOST-Project/releases). Uruchomiony ręcznie z opcją `snapshots` robi też zrzuty ekranów.
 
 Kompilację lokalną robi się w folderze `windows` repozytorium MOST-Project (kod wspólny z Androidem jest w `../shared`). Potrzebny jest Flutter 3.32.8 i Visual Studio z „Desktop development with C++”:
 

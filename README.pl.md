@@ -24,10 +24,10 @@ Pliki z `shared/` są `part of 'main.dart'` w obu aplikacjach. Workflowy kopiuj�
 
 ## Kompilacja i wydania
 
-Push do `main` uruchamia analizę Fluttera i wszystkie testy, a potem buduje aplikację. Podpisana wersja testowa trafia jako pre-release do [MOST-Website](https://github.com/3mmajestic/MOST-Website/releases), skąd aplikacje same się aktualizują. Publikacja wymaga sekretów repozytorium:
+Push do `main` uruchamia analizę Fluttera i wszystkie testy, a potem buduje aplikację. Podpisana wersja testowa trafia jako pre-release do [Releases](https://github.com/3mmajestic/MOST-Project/releases), skąd aplikacje same się aktualizują. Publikacja wymaga sekretów repozytorium:
 
-- Windows: `UPDATE_KEYSTORE_BASE64`, `UPDATE_KEYSTORE_PASSWORD`, `MOST_RELEASES_TOKEN`
-- Android: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `MOST_RELEASES_TOKEN`
+- Windows: `UPDATE_KEYSTORE_BASE64`, `UPDATE_KEYSTORE_PASSWORD`
+- Android: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
 
 Bez nich aplikacje są analizowane, testowane i budowane, ale nie publikowane.
 

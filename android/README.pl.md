@@ -30,7 +30,7 @@ Historia zmian każdej wersji jest w aplikacji: **Ustawienia → O aplikacji →
 
 ## Budowanie i testowanie
 
-GitHub Actions uruchamia analizę i testy Flutter, buduje APK w trybie release podpisany stałym kluczem Flit z sekretów repozytorium i publikuje go jako wersję testową w [MOST-Website](https://github.com/3mmajestic/MOST-Website/releases). Bez tych sekretów APK jest podpisany kluczem debug i służy tylko do testów lokalnych.
+GitHub Actions uruchamia analizę i testy Flutter, buduje APK w trybie release podpisany stałym kluczem Flit z sekretów repozytorium i publikuje go jako wersję testową w [Releases](https://github.com/3mmajestic/MOST-Project/releases). Bez tych sekretów APK jest podpisany kluczem debug i służy tylko do testów lokalnych.
 
 Uruchom workflow w **Actions → Flit Android · CI and release build → Run workflow** i pobierz artefakt `MOST-Android-build`.
 

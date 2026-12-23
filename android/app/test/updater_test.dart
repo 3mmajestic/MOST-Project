@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
 
 Map<String, Object?> release(String tag, {bool draft = false, String? apk, String? sum,
-    int size = 30000000, String repo = 'https://github.com/3mmajestic/MOST-Website/releases/download/'}) {
+    int size = 30000000, String repo = 'https://github.com/3mmajestic/MOST-Project/releases/download/'}) {
   final match = RegExp(r'^android-(.+)-b(\d+)$').firstMatch(tag);
   final name = apk ?? (match == null ? 'x.apk' : 'MOST-Android-${match.group(1)}-b${match.group(2)}.apk');
   return {
@@ -25,7 +25,7 @@ void main() {
     expect(picked.build, 23);
     expect(picked.version, '0.3.11-dev');
     expect(picked.apk.toString(),
-      'https://github.com/3mmajestic/MOST-Website/releases/download/android-0.3.11-dev-b23/MOST-Android-0.3.11-dev-b23.apk');
+      'https://github.com/3mmajestic/MOST-Project/releases/download/android-0.3.11-dev-b23/MOST-Android-0.3.11-dev-b23.apk');
     expect(picked.checksum.path, endsWith('.apk.sha256'));
   });
 
@@ -45,7 +45,7 @@ void main() {
       release('android-0.3.9-dev-b25', size: 0),
       release('android-0.3.9-dev-b25', size: maxUpdateBytes + 1),
       release('android-0.3.9-dev-b25', repo: 'https://github.com/someone/fork/releases/download/'),
-      release('android-0.3.9-dev-b25', repo: 'http://github.com/3mmajestic/MOST-Website/releases/download/'),
+      release('android-0.3.9-dev-b25', repo: 'http://github.com/3mmajestic/MOST-Project/releases/download/'),
       release('android-../../x-b25'),
     ]) {
       expect(pickUpdate([bad], 1), isNull, reason: '$bad');

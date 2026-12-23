@@ -1,15 +1,15 @@
 part of 'main.dart';
 
 // Development updates are published as pre-releases of the public
-// MOST-Website repository. Every package is signed in CI with the MOST
+// MOST-Project repository (until 0.1.28 / 0.3.30: MOST-Website). Every package is signed in CI with the MOST
 // upload key (RSA, PKCS#1 v1.5, SHA-256). The app installs a package only
 // when the signature matches the public key below and the SHA-256 matches
 // the published checksum. A signed release manifest (.release) binds the
 // package to its version and build, so an older signed package can never be
 // offered as a newer one. The check runs only on request or, if enabled,
 // once at startup, and contacts only GitHub.
-const updateFeed = 'https://api.github.com/repos/3mmajestic/MOST-Website/releases?per_page=30';
-const updateDownloads = 'https://github.com/3mmajestic/MOST-Website/releases/download/';
+const updateFeed = 'https://api.github.com/repos/3mmajestic/MOST-Project/releases?per_page=30';
+const updateDownloads = 'https://github.com/3mmajestic/MOST-Project/releases/download/';
 const maxUpdateBytes = 300 * 1024 * 1024;
 // SubjectPublicKeyInfo (DER, hex) of the update signing key. CI refuses to
 // publish a package that this key cannot verify.
@@ -596,8 +596,8 @@ extension _Updates on MostHomeState {
       return tr('Aktualizacje będą dostępne w kolejnej wersji.', 'Updates will be available in a later version.');
     }
     return switch (u.phase) {
-      UpdatePhase.idle => tr('Wersje testowe z GitHuba (MOST-Website), podpisane kluczem Flit.',
-        'Test builds from GitHub (MOST-Website), signed with the Flit key.'),
+      UpdatePhase.idle => tr('Wersje testowe z GitHuba (MOST-Project), podpisane kluczem Flit.',
+        'Test builds from GitHub (MOST-Project), signed with the Flit key.'),
       UpdatePhase.checking => tr('Sprawdzanie…', 'Checking…'),
       UpdatePhase.current => tr('Masz najnowszą wersję.', 'You have the latest version.'),
       UpdatePhase.available => u.problem == 'cancelled'

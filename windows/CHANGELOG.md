@@ -12,6 +12,7 @@
 - Historia zapisuje też nazwę drugiego urządzenia (piąte pole wpisu); starsze wpisy nadal się czytają.
 - Czcionki Bricolage Grotesque i DM Sans (SIL OFL 1.1) w `shared/fonts`, dołączane przez workflowy.
 - Szyfrowanie, parowanie i protokół transferu bez zmian.
+- Wydania i aktualizacje w MOST-Project zamiast MOST-Website (`updateFeed`, `updateDownloads`); publikuje osobne zadanie `publish` z tokenem GitHuba na czas jednego uruchomienia, bez `MOST_RELEASES_TOKEN`. Wersje do 0.1.28 szukają aktualizacji w starym miejscu, więc 0.1.29 instaluje się ręcznie.
 - Nowa nazwa: Flit (dawniej MOST) i nowe logo (`brand.dart`, wspólny). Zmieniło się tylko to, co widać. Bez zmian: `pl.majestic.most`, `most://`, teksty protokołu, foldery `MOST-xxxx` i ustawień, `most.exe`, nazwy plików wydań i adres aktualizacji.
 - Jedno repozytorium MOST-Project: `windows/`, `android/` i `shared/` (wspólny kod i testy w jednej kopii). Workflow kopiuje `shared/` obok plików aplikacji przed analizą, testami i kompilacją.
 - `session_flow.dart` (wspólny): cały przebieg sesji jako rozszerzenie `SessionFlow` na `MostHomeState`: wymiana kluczy, tożsamość, zaufane urządzenia, QR, zatwierdzenie, pętla ramek, wysyłanie tekstu. Różnica platform tylko w `sessionReachedCode`.
