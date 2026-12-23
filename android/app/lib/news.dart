@@ -14,6 +14,10 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.3.34-dev', '23.12.2026', [
+    ('Do urządzenia idzie tylko to, co czekało, gdy go dotykasz albo skanujesz jego kod QR. Plik albo tekst dodany później, także przed potwierdzeniem połączenia, zostaje na ekranie startowym i czeka na osobne dotknięcie.',
+      'A device gets only what was waiting when you tapped it or scanned its QR code. A file or a text added later, also before the connection is confirmed, stays on the start screen and waits for a tap of its own.'),
+  ]),
   ChangeEntry('0.3.33-dev', '23.12.2026', [
     ('Link albo tekst z innej aplikacji: w przeglądarce dotknij Udostępnij i wybierz Flit, a potem urządzenie.',
       'A link or a text from another app: tap Share in the browser and choose Flit, then a device.'),
