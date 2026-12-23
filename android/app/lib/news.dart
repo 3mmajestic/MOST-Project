@@ -14,6 +14,10 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.3.37-dev', '24.12.2026', [
+    ('Odbieranie dużych plików: Flit zapisuje dane na dysk większymi porcjami, więc robi to rzadziej. Sprawdzanie, czy plik dotarł w całości, jest takie samo. Ile zyskasz, zależy od sieci i urządzeń.',
+      'Receiving large files: Flit writes data to storage in larger portions, so it does so less often. The check that a file arrived complete stays the same. How much you gain depends on the network and the devices.'),
+  ]),
   ChangeEntry('0.3.36-dev', '23.12.2026', [
     ('Duże foldery: z telefonu wyślesz folder, który ma do 65 000 plików i folderów. Wcześniej limit wynosił 1000.',
       'Large folders: the phone can send a folder with up to 65,000 files and folders. The limit used to be 1,000.'),

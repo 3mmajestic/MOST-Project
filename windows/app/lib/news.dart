@@ -14,6 +14,10 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.1.35-dev', '24.12.2026', [
+    ('Odbieranie dużych plików: Flit zapisuje dane na dysk większymi porcjami, więc robi to rzadziej. Sprawdzanie, czy plik dotarł w całości, jest takie samo. Ile zyskasz, zależy od sieci i urządzeń.',
+      'Receiving large files: Flit writes data to storage in larger portions, so it does so less often. The check that a file arrived complete stays the same. How much you gain depends on the network and the devices.'),
+  ]),
   ChangeEntry('0.1.34-dev', '23.12.2026', [
     ('Wysyłanie całego dysku, na przykład D:, pakuje teraz na pewno ten dysk. Wcześniej mógł spakować się inny folder z tego dysku.',
       'Sending a whole drive, such as D:, now always packs that drive. Before, another folder of that drive could be packed.'),
