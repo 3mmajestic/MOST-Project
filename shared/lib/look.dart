@@ -208,6 +208,48 @@ class _LinePainter extends CustomPainter {
       old.glyph != glyph || old.color != color || old.weight != weight;
 }
 
+// A large drawing in the free part of a tile: as big as fits there, running
+// [over] pixels past the right edge. It asks for no room of its own.
+class GlyphArt extends StatelessWidget {
+  const GlyphArt(this.glyph, {super.key, required this.color, this.limit = 460, this.over = 0});
+  final Glyph glyph;
+  final Color color;
+  // Size of the whole 24 × 24 grid.
+  final double limit, over;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(painter: _ArtPainter(glyph, color, limit, over));
+}
+
+class _ArtPainter extends CustomPainter {
+  const _ArtPainter(this.glyph, this.color, this.limit, this.over);
+  final Glyph glyph;
+  final Color color;
+  final double limit, over;
+  static const weight = 1.6;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = parseLine(glyph.data);
+    final box = path.getBounds().inflate(weight / 2);
+    final scale = min(limit / 24, size.height / box.height);
+    // Too little room: a tile without a drawing looks better.
+    if (scale < 4) return;
+    canvas.translate(size.width + over - box.right * scale, -box.top * scale);
+    canvas.scale(scale);
+    canvas.drawPath(path, Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = weight
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round);
+  }
+
+  @override
+  bool shouldRepaint(_ArtPainter old) =>
+      old.glyph != glyph || old.color != color || old.limit != limit || old.over != over;
+}
+
 ThemeData flitTheme(Look look) {
   final scheme = ColorScheme.fromSeed(seedColor: brandOrange,
     brightness: look.light ? Brightness.light : Brightness.dark).copyWith(

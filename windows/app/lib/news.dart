@@ -14,9 +14,19 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
-  ChangeEntry('0.1.29-dev', '19.12.2026', [
+  ChangeEntry('0.1.29-dev', '23.12.2026', [
     ('MOST nazywa się teraz Flit i ma nowe logo: skrzydło. To ta sama aplikacja: ustawienia, zaufane urządzenia i historia zostają, a połączenie z urządzeniem, które ma jeszcze MOST 0.1.27 / 0.3.29 lub nowszy, działa jak dotąd.',
       'MOST is now called Flit and has a new logo: a wing. It is the same app: settings, trusted devices and history stay, and connecting to a device that still has MOST 0.1.27 / 0.3.29 or newer works as before.'),
+    ('GUI 3.0: całkiem nowy wygląd z kolorowych kafli, ten sam na Windows i Androidzie. Każde urządzenie ma swój kolor i swój ekran: stamtąd wysyłasz pliki, foldery i tekst, i tam widzisz, co ostatnio wymieniliście.',
+      'GUI 3.0: a completely new look made of colourful tiles, the same on Windows and Android. Every device has its own colour and its own screen: from there you send files, folders and text, and there you see what you exchanged last.'),
+    ('Najpierw pliki, potem urządzenie: wybierz, co wysyłasz, i kliknij urządzenie. Pliki ruszą, gdy oba urządzenia potwierdzą połączenie, a odbiorca nadal decyduje, czy je przyjąć.',
+      'Files first, then the device: choose what to send and click a device. The files go once both devices confirm the connection, and the recipient still decides whether to take them.'),
+    ('Pliki upuścisz na ekran startowy, na wybrane urządzenie albo na otwarte połączenie. Zastępuje to okno „Szybki zrzut”.',
+      'Drop files on the start screen, on a device or on an open connection. This replaces the “Quick drop” window.'),
+    ('Podczas przesyłania ekran wypełnia się kolorem urządzenia. „Dorzuć” dodaje kolejne pliki w trakcie, a po powrocie na start transfer działa dalej.',
+      'While a file moves, the screen fills with the colour of the device. “Add more” adds files on the way, and the transfer goes on when you return to the start screen.'),
+    ('Historia zapamiętuje też nazwę drugiego urządzenia. Nadal tylko na tym urządzeniu i tylko wtedy, gdy ją włączysz. „Wyślij ponownie” wysyła jeszcze raz plik wysłany od uruchomienia aplikacji.',
+      'The history also remembers the name of the other device. Still only on this device, and only if you turn it on. “Send again” sends a file once more if it was sent since the app was started.'),
     ('Nowy klucz tożsamości w Ustawienia → Bezpieczeństwo, np. przed sprzedażą albo oddaniem urządzenia: zmienia odcisk, zapomina zaufane urządzenia, a inne urządzenia poproszą o porównanie kodu. Wymaga drugiego potwierdzenia.',
       'A new identity key in Settings → Security, for example before selling or giving away a device: it changes the fingerprint and forgets trusted devices, and other devices ask to compare the code. It needs a second confirmation.'),
     ('Zaufane urządzenie nieużywane przez 90 dni jest zapominane i przy następnym połączeniu znów porównasz kod.',
@@ -25,18 +35,8 @@ const changelog = <ChangeEntry>[
       'Failed attempt limit: after 5 failed connection attempts within 10 minutes (a wrong key, a forged confirmation, a QR code that does not match) the address is blocked for 10 minutes and logged.'),
     ('Wysyłanie tekstu: kolejne teksty czekają na swoją kolej zamiast zastępować nieprzeczytany, a to, co piszesz, nie znika, gdy przyjdzie tekst, prośba o plik albo zerwie się połączenie.',
       'Text sharing: more texts wait their turn instead of replacing an unread one, and what you are typing stays when a text or a file request arrives or the connection drops.'),
-    ('Poprawki: chwilowy błąd sejfu systemu nie zastępuje już klucza tożsamości nowym, kod QR na ekranie zawsze jest aktualny, a zaufane urządzenie łączy się bez powiadomienia o porównaniu kodu.',
-      'Fixes: a passing failure of the system vault no longer replaces the identity key, the QR code on screen is always current, and a trusted device connects without a notice to compare the code.'),
-    ('Cały przebieg połączenia (klucze, tożsamość, QR, potwierdzenie, ramki) jest teraz jednym wspólnym kodem z Androidem; kod Windows i Androida jest w jednym repozytorium.',
-      'The whole connection flow (keys, identity, QR, approval, frames) is now one piece of code shared with Android; the Windows and Android code is in one repository.'),
-    ('„Wyślij ponownie” w historii: plik wysłany od uruchomienia aplikacji wraca do kolejki jednym kliknięciem. Historia nadal nie zapisuje ścieżek ani kopii plików.',
-      '“Send again” in the history: a file sent since the app was started goes back to the queue with one click. The history still stores no paths and no copies of files.'),
-    ('Wysyłanie i odbieranie plików to teraz ten sam kod co na Androidzie. Plik zapisany tuż przed zerwaniem połączenia trafia do historii.',
-      'Sending and receiving files is now the same code as on Android. A file saved just before the connection dropped appears in the history.'),
-    ('Nowe testy z wrogim urządzeniem: błędne nazwy, rozmiary, dane i ramki zawsze kończą połączenie i nie zostawiają żadnego pliku.',
-      'New tests with a hostile device: wrong names, sizes, data and frames always end the connection and leave no file behind.'),
-    ('Okna nad aplikacją przyciemniają cały pasek boczny, więc logo nie jest już przecięte w połowie.',
-      'Windows over the app dim the whole sidebar, so the logo is no longer cut in half.'),
+    ('Poprawki: chwilowy błąd sejfu systemu nie zastępuje już klucza tożsamości nowym, kod QR na ekranie zawsze jest aktualny, a plik zapisany tuż przed zerwaniem połączenia trafia do historii. Pod spodem: wspólny kod z Androidem i nowe testy z wrogim urządzeniem.',
+      'Fixes: a passing failure of the system vault no longer replaces the identity key, the QR code on screen is always current, and a file saved just before the connection dropped appears in the history. Under the hood: code shared with Android and new tests with a hostile device.'),
   ]),
   ChangeEntry('0.1.28-dev', '18.12.2026', [
     ('Parowanie przez QR bez kodu: zeskanuj telefonem kod QR z komputera (albo odwrotnie) i gotowe. Kod niesie klucz urządzenia i jednorazowy token ważny 10 minut; jeśli po drugiej stronie odezwie się inny klucz, połączenie jest przerywane. Urządzenia od razu się zapamiętują.',
@@ -191,7 +191,6 @@ const changelog = <ChangeEntry>[
 ];
 
 const _now = <NewsLine>[
-  ('MOST nazywa się teraz Flit. To ta sama aplikacja: ustawienia i zaufane urządzenia zostają', 'MOST is now called Flit. It is the same app: settings and trusted devices stay'),
   ('Bezpieczeństwo: zaufane urządzenia, parowanie przez QR, klucz w sejfie systemu', 'Security: trusted devices, QR pairing, the key in the system vault'),
   ('Testy na prawdziwych urządzeniach i poprawki', 'Tests on real devices and fixes'),
 ];
@@ -216,8 +215,9 @@ extension _News on MostHomeState {
     ]),
   );
 
-  List<Widget> changelogEntries({int? limit}) => [
-    for (final entry in changelog.take(limit ?? changelog.length)) ...[
+  // The versions before this one.
+  List<Widget> _earlier(int limit) => [
+    for (final entry in changelog.skip(1).take(limit)) ...[
       Text('${entry.version}, ${entry.date}', style: displayStyle(18, color: look.accent)),
       const SizedBox(height: 8),
       for (final line in entry.items) _bullet(tr(line.$1, line.$2), look.muted),
@@ -234,6 +234,12 @@ extension _News on MostHomeState {
         const SizedBox(height: 8),
         Text('${tr("Wersja", "Version")} $appVersion, build $appBuild', style: const TextStyle(fontWeight: FontWeight.w500)),
       ]))),
+    const SizedBox(height: 10),
+    card([
+      cardTitle(tr('W tej wersji', 'In this version')),
+      const SizedBox(height: 4),
+      for (final item in changelog.first.items) _bullet(tr(item.$1, item.$2), brandOrange),
+    ]),
     const SizedBox(height: 10),
     card([
       cardTitle(tr('Teraz', 'Now')),
@@ -254,9 +260,9 @@ extension _News on MostHomeState {
         onExpansionChanged: (open) => newsLogOpen = open,
         iconColor: look.muted,
         collapsedIconColor: look.muted,
-        title: Text(tr('Dziennik zmian', 'Changelog'), style: displayStyle(22, color: look.ink)),
+        title: Text(tr('Wcześniejsze wersje', 'Earlier versions'), style: displayStyle(22, color: look.ink)),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-        children: changelogEntries(limit: 5),
+        children: _earlier(5),
       ),
     )),
     const SizedBox(height: 10),

@@ -10,37 +10,30 @@ Flit dla Windows: bezpośrednie, szyfrowane przesyłanie plików z Androidem i i
 
 ## Co już działa
 
+- GUI 3.0: kafle zamiast menu, te same ekrany co na Androidzie. Wybierz pliki, folder albo tekst, a potem urządzenie; każde ma swój kolor i swój ekran.
 - Wykrywanie urządzeń w pobliżu (UDP 45873), kod QR dla telefonu i łączenie adresem IP (TCP 45874).
 - Zaufane urządzenia: po pierwszym porównaniu kodu zapamiętane urządzenie łączy się bez kodu, potwierdzając się podpisem Ed25519 nad każdą sesją.
 - Wysyłanie tekstu: linki, notatki i schowek, szyfrowane jak pliki.
-- Foldery pakowane do jednego ZIP-a (Dodaj folder albo przeciągnięcie).
+- Foldery pakowane do jednego ZIP-a (przycisk Folder albo upuszczenie).
+- Parowanie przez QR: kod niesie klucz urządzenia i jednorazowy token, więc zeskanowanie zastępuje porównanie kodu; inny klucz przerywa połączenie.
+- Klucz tożsamości zapieczętowany przez Windows DPAPI; lista zaufanych urządzeń chroniona HMAC-SHA256.
 - Wzajemna weryfikacja: uzgadnianie kluczy X25519 (wersja 3, z zobowiązaniem klucza i podpisaną tożsamością urządzenia), HKDF-SHA256, AES-256-GCM i 16-znakowy kod porównywany na obu ekranach.
 - Transfer strumieniowy w szyfrowanych blokach 64 KiB i kolejki plików; suma SHA-256 całego pliku liczy się natywnie w tle i jest sprawdzana przed zapisem.
 - Wznawianie: przerwany transfer rusza od miejsca przerwania, także po awarii. Części są trzymane 1 lub 24 godziny (domyślnie) albo wcale.
-- Szybki zrzut: okno nad przyciemnioną aplikacją; upuść pliki na urządzenie albo, przy połączeniu, w dowolne miejsce.
-- Kontrola wolnego miejsca przed odbiorem, jasne komunikaty i powiadomienia w stylu Flit.
-- Typ pliku pokazany ikoną, rodzajem i rozszerzeniem w kolejce, prośbach, sesji i historii.
-- Zasobnik systemowy, powiadomienia Windows bez nazw plików i kodów, skróty klawiszowe.
+- Upuszczanie plików na ekran startowy, na urządzenie albo na otwarte połączenie. „Dorzuć” dodaje pliki, gdy inne są w drodze.
+- Kontrola wolnego miejsca przed odbiorem, jasne komunikaty i powiadomienia.
+- Typ pliku pokazany ikoną, rodzajem i rozszerzeniem na liście i w prośbach; osobne ostrzeżenie przy plikach, które mogą uruchomić kod.
+- Zasobnik systemowy i powiadomienia Windows bez nazw plików i kodów.
 - Ustawienia → Bezpieczeństwo: aktywne zabezpieczenia, test kryptografii i dziennik bezpieczeństwa tylko w pamięci.
-- Opcjonalna historia lokalna (nazwy, rozmiary, daty; nigdy treść plików) i diagnostyka transferu.
+- Opcjonalna historia lokalna (nazwy plików i urządzeń, rozmiary, daty; nigdy treść plików) i diagnostyka transferu.
 - Aktualizacje z wersji testowych podpisanych RSA (Ustawienia → Aktualizacje).
 
 ## Wysyłanie wielu plików
 
-1. Dodaj pliki na ekranie Wyślij, przeciągnij je do okna albo użyj Szybkiego zrzutu.
-2. Porównaj wszystkie 16 znaków na obu urządzeniach, zatwierdź po obu stronach i wyślij kolejkę.
+1. Wybierz pliki na ekranie startowym albo je tam upuść, a potem kliknij urządzenie. Pliki upuszczone na urządzenie lecą do niego od razu.
+2. Z nowym urządzeniem porównaj wszystkie 16 znaków na obu ekranach i zatwierdź po obu stronach. Pliki ruszą potem same.
 3. Odbiorca zatwierdza pojedyncze pliki albo całą listę. Po potwierdzonym zapisie idzie kolejny plik. Pliki o tych samych nazwach trafiają do osobnych podfolderów.
 4. Odrzucenie pliku zatrzymuje kolejkę. Gdy połączenie się zerwie, wyślij ten sam plik ponownie: ruszy od miejsca przerwania.
-
-## Skróty
-
-| Skrót | Działanie |
-| --- | --- |
-| Ctrl + 1 / 2 / 3 | Wyślij / Odbierz / Historia |
-| Ctrl + , | Ustawienia |
-| Ctrl + O | Dodaj pliki |
-| Ctrl + F | Szukaj w historii |
-| Ctrl + Shift + D | Szybki zrzut |
 
 ## Budowanie i testy
 
@@ -60,7 +53,7 @@ flutter test
 flutter run -d windows
 ```
 
-Testy obejmują transfery przez TCP na 127.0.0.1 (od 0 B do kilkudziesięciu MiB, kolejki, odrzucenia, jednoczesne oferty, zgubione potwierdzenia), testy stabilności (długie, wielokrotne, anulowane i wznowione transfery) oraz sprawdzenie, że pliki protokołu wspólne z Androidem są identyczne co do bajtu.
+Testy obejmują transfery przez TCP na 127.0.0.1 (od 0 B do kilkudziesięciu MiB, kolejki, odrzucenia, jednoczesne oferty, zgubione potwierdzenia), testy stabilności (długie, wielokrotne, anulowane i wznowione transfery) oraz testy z wrogim urządzeniem, które łamie protokół.
 
 Zezwól Flit na dostęp w Zaporze Windows tylko w sieciach prywatnych; nie wyłączaj zapory.
 
@@ -69,4 +62,3 @@ Zezwól Flit na dostęp w Zaporze Windows tylko w sieciach prywatnych; nie wył�
 - Gdy wykrywanie jest włączone, sieć lokalna widzi nazwę urządzenia, tymczasowy identyfikator i lokalny adres IP. Wykryte urządzenia nie są zaufane, dopóki nie porównasz kodu.
 - Pliki są zapisywane dopiero po sprawdzeniu SHA-256, w nowym podfolderze `MOST-…` wybranego folderu. Niedokończone części leżą w ukrytym folderze i znikają po wygaśnięciu.
 - Protokół jest eksperymentalny i nie przeszedł niezależnego audytu bezpieczeństwa.
-- Repozytorium aplikacji jest na razie prywatne; publiczny kod i ostateczna licencja są w planach.

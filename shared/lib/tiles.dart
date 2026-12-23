@@ -101,7 +101,8 @@ class ActionTile extends StatelessWidget {
 
   Widget _tall(Look look, Color fill, Color ink) {
     final icon = glyph;
-    final shade = color == null ? look.inner : Color.lerp(fill, Colors.black, .1)!;
+    final shade = color == null ? look.inner : color == brandOrange ? orangeShade
+        : deviceTones.where((tone) => tone.tile == color).firstOrNull?.shade ?? Color.lerp(fill, tileInk, .12)!;
     return FilledButton(
       onPressed: onPressed, clipBehavior: Clip.antiAlias,
       style: FilledButton.styleFrom(
@@ -230,6 +231,14 @@ class ScrollFill extends StatelessWidget {
     slivers: [SliverFillRemaining(hasScrollBody: false, child: child)],
   );
 }
+
+// How AnimatedSwitcher puts the page that comes over the one that goes. The
+// keys keep both as they are: the old page is not built again, so it does not
+// jump to its top or show the next state while it fades.
+Widget stackedPages(Widget? current, List<Widget> previous) => Stack(fit: StackFit.expand, children: [
+  for (final page in previous) IgnorePointer(key: page.key, child: page),
+  if (current != null) IgnorePointer(key: current.key, ignoring: false, child: current),
+]);
 
 double tileGap(bool wide) => wide ? 14 : 10;
 

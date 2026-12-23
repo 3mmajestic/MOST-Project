@@ -10,6 +10,7 @@ Flit Android is the Android edition of Flit: direct, encrypted file sharing with
 
 ## What works today
 
+- GUI 3.0: tiles instead of menus, the same screens as on Windows. Choose files, a folder or a text, then a device; every device has its own colour and screen. “Add more” adds files while others are on their way.
 - Discovery of nearby devices (UDP 45873) and connection by QR code or IP address.
 - Trusted devices: after the first code comparison a remembered device connects without the code, proving itself with an Ed25519 signature over each session.
 - QR pairing: the QR code carries the device key and a one-time token, so scanning it replaces the code comparison; a different key stops the connection.
@@ -18,11 +19,11 @@ Flit Android is the Android edition of Flit: direct, encrypted file sharing with
 - Mutual verification: X25519 key exchange (version 3, with a key commitment and signed device identity), HKDF-SHA256, AES-256-GCM and a 16-character code compared on both screens.
 - Streaming transfers in encrypted 64 KiB blocks, file queues and folders as ZIP archives, with SHA-256 of the whole file checked before saving.
 - Resuming: an interrupted transfer continues where it stopped, also after the app was closed or crashed. Parts are kept for 1 or 24 hours (default) or not at all.
-- Free space check before receiving, clear status messages and MOST-style notices.
-- File types shown by icon, kind and extension in the queue, requests and history.
+- Free space check before receiving, clear status messages and notices.
+- File types shown by icon, kind and extension on the list and in requests; a separate warning for files that can run code.
 - Background connection with a foreground service and generic lock-screen notifications.
 - Settings → Security: active protections, a cryptography self-test and a memory-only security log.
-- Optional local history (names, sizes, dates; never file contents) and transfer diagnostics.
+- Optional local history (file and device names, sizes, dates; never file contents) and transfer diagnostics.
 - Self-updates from signed test builds (Settings → Updates).
 
 The version history of each build is in the app under **Settings → About → Changelog**.
@@ -38,6 +39,8 @@ Work in the `android` folder of MOST-Project (the code shared with Windows is in
 ```bash
 flutter create --platforms=android --project-name most --org pl.majestic --no-pub generated
 cp app/pubspec.yaml generated/pubspec.yaml
+cat ../shared/fonts/fonts.yaml >> generated/pubspec.yaml
+mkdir -p generated/fonts && cp ../shared/fonts/*.ttf ../shared/fonts/*.txt generated/fonts/
 cp app/analysis_options.yaml generated/analysis_options.yaml
 cp app/lib/*.dart ../shared/lib/*.dart generated/lib/
 cp app/test/*.dart ../shared/test/*.dart generated/test/

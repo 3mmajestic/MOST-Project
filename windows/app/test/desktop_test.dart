@@ -196,7 +196,7 @@ void main() {
     expect(find.textContaining(appVersion), findsWidgets);
     // From About: no "don't show again", and closing remembers nothing.
     expect(find.byKey(const ValueKey('news-never')), findsNothing);
-    expect(find.text('Dziennik zmian'), findsOneWidget);
+    expect(find.text('Wcześniejsze wersje'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('news-close')));
     await tester.tap(find.byKey(const ValueKey('news-close')));
     await tester.pumpAndSettle();
@@ -310,13 +310,13 @@ void main() {
       state.page = 'transfer';
     });
     await tester.pumpAndSettle();
-    expect(tester.getSize(find.byKey(const ValueKey('transfer'))).width, 1240);
+    expect(tester.getSize(find.byType(LevelTile)).width, 1240);
     for (final name in ['a.txt', 'c.txt']) {
       expect(find.text(name), findsOneWidget);
     }
     expect(find.text('b.txt'), findsNWidgets(2));
     expect(tester.getTopLeft(find.byKey(const ValueKey('transfer-stop'))).dy,
-        greaterThan(tester.getBottomLeft(find.byKey(const ValueKey('transfer'))).dy));
+        greaterThan(tester.getBottomLeft(find.byType(LevelTile)).dy));
     state.closeConnectionTransport();
     await tester.pumpWidget(const SizedBox.shrink());
   });

@@ -22,10 +22,7 @@ extension _Interface on MostHomeState {
           ExcludeFocus(excluding: covered, child: ExcludeSemantics(excluding: covered, child: IgnorePointer(
             ignoring: covered, child: Padding(padding: whole ? inset : inset.copyWith(bottom: 0), child: AnimatedSwitcher(
               duration: speed,
-              layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [
-                for (final item in previous) IgnorePointer(child: item),
-                if (current != null) current,
-              ]),
+              layoutBuilder: stackedPages,
               child: KeyedSubtree(key: ValueKey(shownPage), child: _page(edge)),
             ))))),
           if (_texting) OverlayWindow(

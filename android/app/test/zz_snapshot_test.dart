@@ -216,6 +216,7 @@ void main() {
       s.transferTotal = 50331648;
       s.transferBytes = 32505856;
     }),
+    '37_side_device': (const Size(860, 400), (s) { _linked(s); s.page = 'device'; }),
     '32_transferdiag': (const Size(412, 1300), (s) {
       s.page = 'transferdiag';
       s.transferDiag.records.add(TransferRecord(sent: false, size: 1326291000, at: DateTime(2026, 12, 17))

@@ -28,10 +28,7 @@ extension _Mobile on MostHomeState {
           child: AnimatedSwitcher(
             duration: animate ? const Duration(milliseconds: 220) : Duration.zero,
             switchInCurve: Curves.easeOutCubic,
-            layoutBuilder: (active, old) => Stack(fit: StackFit.expand, children: [
-              for (final item in old) IgnorePointer(child: item),
-              if (active != null) active,
-            ]),
+            layoutBuilder: stackedPages,
             transitionBuilder: (child, a) => FadeTransition(opacity: a, child: SlideTransition(
               position: Tween(begin: const Offset(.03, 0), end: Offset.zero).animate(a), child: child)),
             child: KeyedSubtree(key: ValueKey(shownPage), child: _page()),

@@ -14,11 +14,11 @@ Do wersji 0.1.28 (Windows) i 0.3.30 (Android), czyli ostatnich opublikowanych, F
 
 | Folder | Co zawiera |
 | --- | --- |
-| [`windows/`](windows/README.pl.md) | Aplikacja Windows (Flutter): własne ekrany, integracja z powłoką Windows, DPAPI i aktualizator. |
-| [`android/`](android/README.pl.md) | Aplikacja Android (Flutter + Kotlin): własne ekrany, usługa pierwszoplanowa, Android Keystore i aktualizator. |
+| [`windows/`](windows/README.pl.md) | Aplikacja Windows (Flutter): okno i jego ustawienia, upuszczanie plików, integracja z powłoką Windows, DPAPI i aktualizator. |
+| [`android/`](android/README.pl.md) | Aplikacja Android (Flutter + Kotlin): ustawienia, skaner QR, usługa pierwszoplanowa, Android Keystore i aktualizator. |
 | [`ios/`](ios/README.md) | Aplikacja na iPhone'a (prototyp): aplikacja mobilna z `android/` z własną częścią natywną w Swifcie. |
-| `shared/` | Kod używany przez obie aplikacje, w jednej kopii: protokół i szyfrowanie sesji, zaufane urządzenia, parowanie QR, wznawianie, komunikaty, centrum bezpieczeństwa i ich testy. |
-| `.github/workflows/` | `windows.yml`, `android.yml` i `ios.yml`. Każdy rusza, gdy zmieni się jego aplikacja albo `shared/`. |
+| `shared/` | Kod używany przez obie aplikacje, w jednej kopii: protokół i szyfrowanie sesji, zaufane urządzenia, parowanie QR, wznawianie, ekrany (`look.dart`, `tiles.dart`, `screens.dart`), komunikaty, centrum bezpieczeństwa, czcionki i testy. |
+| `.github/workflows/` | `windows.yml` i `android.yml` budują aplikację, gdy zmieni się ona albo `shared/` na `main`; `check.yml` analizuje i testuje obie na innych gałęziach; `ios.yml` rusza ręcznie. |
 
 Pliki z `shared/` są `part of 'main.dart'` w obu aplikacjach. Workflowy kopiują je obok plików danej aplikacji przed analizą, testami i kompilacją, więc zmiana w `shared/` jest sprawdzana na obu platformach.
 
@@ -31,4 +31,4 @@ Push do `main` uruchamia analizę Fluttera i wszystkie testy, a potem buduje apl
 
 Bez nich aplikacje są analizowane, testowane i budowane, ale nie publikowane.
 
-Flit jest udostępniony na [licencji MIT](LICENSE).
+Flit jest udostępniony na [licencji MIT](LICENSE). Czcionki w `shared/fonts`, Bricolage Grotesque i DM Sans, są na licencji SIL Open Font License 1.1; jej tekst leży obok nich i jest w aplikacjach.

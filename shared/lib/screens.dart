@@ -96,7 +96,7 @@ extension Screens on MostHomeState {
   Future<void> openDevice(String id) async {
     final target = peers[id];
     if (target == null || connecting || starting) return;
-    final waiting = files.isNotEmpty || waitingText != null;
+    final waiting = waitingFiles.isNotEmpty || waitingText != null;
     if (connection != null && linkedAddress == target.$2) {
       if (waiting) putAway();
       // An older version ends the session with each file.
@@ -172,6 +172,10 @@ extension Screens on MostHomeState {
     if (next.isNotEmpty) await offerFile(only: next);
   }
 
+  // The list without what is on its way or follows it.
+  List<PlatformFile> get waitingFiles => [for (final file in files)
+    if (!batch.any((item) => identical(item, file)) && !following.any((item) => identical(item, file))) file];
+
   // A finished transfer blocks nothing: it is put away when something new
   // is chosen.
   bool get transferBusy => transferPhase != 'idle' && !transferDone;
@@ -194,7 +198,7 @@ extension Screens on MostHomeState {
   // [edge]: the margin under the last tile.
   Widget startScreen(double edge) {
     final shown = [for (final entry in peers.entries) (entry.key, entry.value.$1, entry.value.$2)];
-    final moving = transferPhase != 'idle';
+    final moving = transferPhase != 'idle' && !asksOffer;
     final problem = discoveryProblem;
     return LayoutBuilder(builder: (context, box) {
       final wide = isWide(box);
@@ -239,14 +243,15 @@ extension Screens on MostHomeState {
 
   // What is to be sent: nothing yet, or files and a text waiting for a device.
   Widget _startTile(bool wide, double height) {
-    final waiting = files.isNotEmpty || waitingText != null;
+    final list = waitingFiles;
+    final waiting = list.isNotEmpty || waitingText != null;
     final idle = !transferBusy;
     final free = idle && !pickerBusy;
-    final title = files.isEmpty
+    final title = list.isEmpty
         ? waitingText == null ? tr('Co\nwysyłamy?', 'What are\nwe sending?') : tr('Tekst\ngotowy', 'Text\nready')
-        : waitingText == null ? filesWord(files.length, english)
-        : '${filesWord(files.length, english)}\n${tr('i tekst', 'and a text')}';
-    final line = files.isNotEmpty ? '${shortSize(_queueBytes, english)}: ${_queueNames()}'
+        : waitingText == null ? filesWord(list.length, english)
+        : '${filesWord(list.length, english)}\n${tr('i tekst', 'and a text')}';
+    final line = list.isNotEmpty ? '${shortSize(_bytesOf(list), english)}: ${_namesOf(list)}'
         : waitingText != null ? tr('Teraz wybierz urządzenie.', 'Now choose a device.')
         : dropHint;
     final lineStyle = TextStyle(fontSize: wide ? 19 : 15.5, height: 1.35, fontWeight: FontWeight.w500);
@@ -256,18 +261,18 @@ extension Screens on MostHomeState {
       key: const ValueKey('start-tile'),
       color: brandOrange, radius: wide ? 40 : 32, padding: EdgeInsets.all(wide ? 36 : 22),
       outline: dragging ? tilePaper : null,
-      onTap: !free ? null : files.isNotEmpty ? () => openPage('queue') : _pickFiles,
+      onTap: !free ? null : list.isNotEmpty ? () => openPage('queue') : _pickFiles,
       art: [Positioned(right: -wing * .14, top: -wing * .12, child: WingArt(size: wing, color: orangeShade))],
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(child: Align(alignment: Alignment.bottomLeft, child: BigTitle(title, size: wide ? 104 : 56))),
         SizedBox(height: wide ? 16 : 8),
-        if (wide || files.isNotEmpty) Text(line, maxLines: wide ? 2 : 1, overflow: TextOverflow.ellipsis, style: lineStyle)
+        if (wide || list.isNotEmpty) Text(line, maxLines: wide ? 2 : 1, overflow: TextOverflow.ellipsis, style: lineStyle)
         else OneLine(line, style: lineStyle),
         SizedBox(height: wide ? 20 : 12),
         PillRow(children: waiting ? [
           Pill(tr('Dodaj', 'Add'), key: const ValueKey('start-add'), glyph: Glyph.plus,
             onPressed: free ? _pickFiles : null),
-          if (files.isNotEmpty) Pill(tr('Lista', 'List'), key: const ValueKey('start-list'), glyph: Glyph.file,
+          if (list.isNotEmpty) Pill(tr('Lista', 'List'), key: const ValueKey('start-list'), glyph: Glyph.file,
             fill: orangeShade, ink: tileInk, onPressed: () => openPage('queue')),
           Pill(tr('Wyczyść', 'Clear'), key: const ValueKey('start-clear'), glyph: Glyph.close,
             fill: orangeShade, ink: tileInk, onPressed: !idle ? null : () => update(() {
@@ -290,12 +295,12 @@ extension Screens on MostHomeState {
     ));
   }
 
-  int get _queueBytes => files.fold<int>(0, (sum, file) => sum + file.size);
+  int _bytesOf(List<PlatformFile> list) => list.fold<int>(0, (sum, file) => sum + file.size);
 
   // "a.zip, b.pdf i 3 inne"
-  String _queueNames() {
-    final names = [for (final file in files.take(2)) file.name];
-    final more = files.length - names.length;
+  String _namesOf(List<PlatformFile> list) {
+    final names = [for (final file in list.take(2)) file.name];
+    final more = list.length - names.length;
     final tail = more == 0 ? '' : tr(' i $more ${more == 1 ? 'inny' : 'inne'}', ' and $more more');
     return names.join(', ') + tail;
   }
@@ -423,7 +428,8 @@ extension Screens on MostHomeState {
     final peer = sessionPeer;
     final ready = connection != null && verified && sendFrame != null;
     final free = ready && !transferBusy && !pickerBusy;
-    final waiting = files.isNotEmpty;
+    final sending = ready && transferBusy && incomingName == null;
+    final waiting = waitingFiles.length;
     final address = linkedAddress;
     final state = !ready ? tr('Łączenie…', 'Connecting…')
         : peerTrusted ? tr('Zaufane, połączenie szyfrowane', 'Trusted, encrypted connection')
@@ -440,8 +446,10 @@ extension Screens on MostHomeState {
           color: peer.tone.tile, radius: wide ? 40 : 32,
           padding: wide ? const EdgeInsets.fromLTRB(36, 24, 24, 34) : const EdgeInsets.fromLTRB(24, 14, 14, 20),
           outline: dragging && ready ? brandOrange : null,
-          art: [Positioned(right: wide ? -70 : -30, top: wide ? 30 : 34,
-            child: LineIcon(peer.glyph, size: wide ? 500 : 210, color: peer.tone.shade, weight: 1.6))],
+          // Beside the name on a phone, above it in a wide window.
+          art: [if (wide) Positioned(left: 0, right: 0, top: 84, height: max(box.maxHeight - 396, box.maxHeight * .4),
+              child: GlyphArt(peer.glyph, color: peer.tone.shade, limit: 500, over: 50))
+            else Positioned(right: -30, top: 34, child: LineIcon(peer.glyph, size: 210, color: peer.tone.shade, weight: 1.6))],
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
               Transform.translate(offset: Offset(wide ? -14 : -10, 0), child: RoundButton(Glyph.back,
@@ -466,15 +474,18 @@ extension Screens on MostHomeState {
           ]),
         )),
         answers: [
-          if (transferPhase != 'idle') _movingTile(),
-          waiting
+          if (transferPhase != 'idle' && !asksOffer) _movingTile(),
+          sending
+              ? ActionTile(key: const ValueKey('device-more'), big: true, color: brandOrange, glyph: Glyph.plus,
+                  label: tr('Dorzuć', 'Add more'), onPressed: pickerBusy ? null : () => unawaited(addMore()))
+              : waiting > 0
               ? ActionTile(key: const ValueKey('device-send'), big: true, color: brandOrange, glyph: Glyph.sent,
-                  label: tr('Wyślij ${filesWord(files.length, false)}', 'Send ${filesWord(files.length, true)}'),
+                  label: tr('Wyślij ${filesWord(waiting, false)}', 'Send ${filesWord(waiting, true)}'),
                   onPressed: free ? _sendList : null)
               : ActionTile(key: const ValueKey('device-files'), big: true, color: brandOrange, glyph: Glyph.file, chevron: true,
                   label: tr('Wyślij pliki', 'Send files'), onPressed: free ? () => sendChosen(pick) : null),
           Row(children: [
-            Expanded(child: waiting
+            Expanded(child: waiting > 0
                 ? ActionTile(glyph: Glyph.file, label: tr('Lista', 'List'), onPressed: () => openPage('queue'))
                 : ActionTile(key: const ValueKey('device-folder'), glyph: folderGlyph, label: folderWord,
                     onPressed: free ? () => sendChosen(pickFolder) : null)),
@@ -753,34 +764,39 @@ extension Screens on MostHomeState {
     final address = linkedAddress ?? '';
     final groups = [for (var i = 0; i + 4 <= code.length; i += 4) code.substring(i, i + 4)];
     bool current() => mounted && identical(approval, owner) && !verified && verificationCode == code;
-    Widget cell(String text, bool wide) => Expanded(child: Container(
-      height: wide ? 104 : 78, alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 6),
+    Widget cell(String text, {required bool wide, required bool low}) => Expanded(child: Container(
+      height: low ? 62 : wide ? 104 : 78, alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(color: tilePaper, borderRadius: BorderRadius.circular(22)),
       child: OneLine(text, alignment: Alignment.center,
-        style: displayStyle(wide ? 46 : 36).copyWith(letterSpacing: 1.5))));
+        style: displayStyle(wide && !low ? 46 : 36).copyWith(letterSpacing: 1.5))));
     return LayoutBuilder(builder: (context, box) {
       final wide = isWide(box);
+      // A phone on its side: everything has to fit in half the height.
+      final low = box.maxHeight < 480;
       return TileScreen(
         tall: identityWarning && !waiting ? 1 : 0,
         main: TileBox(key: const ValueKey('code'), color: peer.tone.tile, radius: wide ? 40 : 32,
-          padding: EdgeInsets.fromLTRB(wide ? 36 : 22, 20, wide ? 36 : 22, wide ? 32 : 20),
+          padding: EdgeInsets.fromLTRB(wide ? 36 : 22, low ? 14 : 20, wide ? 36 : 22, low ? 14 : wide ? 32 : 20),
           child: ScrollFill(fromEnd: true, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _questionHeader(peer, address, Text('$secondsLeft s', style: displayStyle(18))),
-            const SizedBox(height: 14),
+            SizedBox(height: low ? 6 : 14),
             const Spacer(),
-            Align(alignment: Alignment.bottomLeft, child: BigTitle(tr('Ten sam\nkod?', 'The same\ncode?'), size: wide ? 92 : 54)),
-            SizedBox(height: wide ? 16 : 10),
+            Align(alignment: Alignment.bottomLeft, child: low
+                ? BigTitle(tr('Ten sam kod?', 'The same code?'), size: 40)
+                : BigTitle(tr('Ten sam\nkod?', 'The same\ncode?'), size: wide ? 92 : 54)),
+            SizedBox(height: low ? 6 : wide ? 16 : 10),
             Text(tr('Spójrz na drugie urządzenie. Wszystkie 16 znaków musi być identyczne.',
                 'Look at the other device. All 16 characters must be identical.'),
-              style: TextStyle(fontSize: wide ? 19 : 16, height: 1.4, fontWeight: FontWeight.w500)),
-            SizedBox(height: wide ? 20 : 14),
+              style: TextStyle(fontSize: low ? 15 : wide ? 19 : 16, height: 1.4, fontWeight: FontWeight.w500)),
+            SizedBox(height: low ? 10 : wide ? 20 : 14),
             Semantics(label: code.split('').join(' '), excludeSemantics: true, child: Column(children: [
               for (var i = 0; i + 1 < groups.length; i += 2) ...[
                 if (i > 0) const SizedBox(height: 8),
-                Row(children: [cell(groups[i], wide), const SizedBox(width: 8), cell(groups[i + 1], wide)]),
+                Row(children: [cell(groups[i], wide: wide, low: low), const SizedBox(width: 8),
+                  cell(groups[i + 1], wide: wide, low: low)]),
               ],
             ])),
-            const SizedBox(height: 12),
+            SizedBox(height: low ? 8 : 12),
             Row(children: [
               Expanded(child: _approvalMark(thisDevice, localApproved)),
               const SizedBox(width: 8),
@@ -850,12 +866,11 @@ extension Screens on MostHomeState {
         tall: reviewExtension(name) == null ? 0 : 1,
         main: TileBox(key: const ValueKey('offer'), color: peer.tone.tile, radius: wide ? 40 : 32,
           padding: EdgeInsets.fromLTRB(wide ? 36 : 22, 20, wide ? 36 : 22, wide ? 32 : 22),
-          art: [Positioned(right: wide ? -90 : -70, top: wide ? 30 : 40,
-            child: LineIcon(peer.glyph, size: wide ? 460 : 290, color: peer.tone.shade, weight: 1.6))],
           child: ScrollFill(fromEnd: true, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _questionHeader(peer, peerTrusted ? tr('Zaufane urządzenie', 'Trusted device') : tr('Kod potwierdzony', 'Code confirmed')),
             const SizedBox(height: 14),
-            const Spacer(),
+            Expanded(child: GlyphArt(peer.glyph, color: peer.tone.shade, limit: wide ? 480 : 330, over: wide ? 86 : 60)),
+            const SizedBox(height: 14),
             Align(alignment: Alignment.bottomLeft, child: BigTitle(title, size: wide ? 92 : 54)),
             SizedBox(height: wide ? 20 : 14),
             Container(
@@ -945,7 +960,7 @@ extension Screens on MostHomeState {
     final idle = !transferBusy;
     final free = idle && !pickerBusy;
     final look = Look.mode(light);
-    final rows = List.of(files);
+    final rows = waitingFiles;
     final text = waitingText;
     return listPage(tr('Do wysłania', 'To send'), [
       if (rows.isEmpty && text == null) PanelTile(child: Text(tr('Lista jest pusta.', 'The list is empty.'),
@@ -959,7 +974,7 @@ extension Screens on MostHomeState {
       ])),
       if (rows.isNotEmpty) PanelTile(padding: const EdgeInsets.fromLTRB(20, 14, 12, 10), child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('${filesWord(rows.length, english)}, ${shortSize(_queueBytes, english)}', style: displayStyle(20)),
+          Text('${filesWord(rows.length, english)}, ${shortSize(_bytesOf(rows), english)}', style: displayStyle(20)),
           const SizedBox(height: 4),
           for (final file in rows) FileRow(name: file.name,
             detail: validTransferSize(file.size) && validTransferName(file.name)

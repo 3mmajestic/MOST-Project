@@ -10,17 +10,20 @@ Flit Android to wersja Flit na Androida: bezpośrednie, szyfrowane przesyłanie 
 
 ## Co już działa
 
+- GUI 3.0: kafle zamiast menu, te same ekrany co na Windows. Wybierz pliki, folder albo tekst, a potem urządzenie; każde ma swój kolor i swój ekran. „Dorzuć” dodaje pliki, gdy inne są w drodze.
+- Parowanie przez QR: kod niesie klucz urządzenia i jednorazowy token, więc zeskanowanie zastępuje porównanie kodu; inny klucz przerywa połączenie.
+- Klucz tożsamości zapieczętowany przez Android Keystore; lista zaufanych urządzeń chroniona HMAC-SHA256.
 - Wykrywanie urządzeń w pobliżu (UDP 45873) oraz łączenie kodem QR lub adresem IP.
 - Zaufane urządzenia: po pierwszym porównaniu kodu zapamiętane urządzenie łączy się bez kodu, potwierdzając się podpisem Ed25519 nad każdą sesją.
 - Wysyłanie tekstu: linki, notatki i schowek, szyfrowane jak pliki.
 - Wzajemna weryfikacja: uzgadnianie kluczy X25519 (wersja 3, z zobowiązaniem klucza i podpisaną tożsamością urządzenia), HKDF-SHA256, AES-256-GCM i 16-znakowy kod porównywany na obu ekranach.
 - Transfer strumieniowy w szyfrowanych blokach 64 KiB, kolejki plików i foldery jako ZIP; przed zapisem sprawdzana jest suma SHA-256 całego pliku.
 - Wznawianie: przerwany transfer rusza od miejsca przerwania, także po zamknięciu lub awarii aplikacji. Części są trzymane 1 lub 24 godziny (domyślnie) albo wcale.
-- Kontrola wolnego miejsca przed odbiorem, jasne komunikaty i powiadomienia w stylu Flit.
-- Typ pliku pokazany ikoną, rodzajem i rozszerzeniem w kolejce, prośbach i historii.
+- Kontrola wolnego miejsca przed odbiorem, jasne komunikaty i powiadomienia.
+- Typ pliku pokazany ikoną, rodzajem i rozszerzeniem na liście i w prośbach; osobne ostrzeżenie przy plikach, które mogą uruchomić kod.
 - Połączenie w tle (usługa pierwszoplanowa) i ogólne powiadomienia na ekranie blokady.
 - Ustawienia → Bezpieczeństwo: aktywne zabezpieczenia, test kryptografii i dziennik bezpieczeństwa tylko w pamięci.
-- Opcjonalna historia lokalna (nazwy, rozmiary, daty; nigdy treść plików) i diagnostyka transferu.
+- Opcjonalna historia lokalna (nazwy plików i urządzeń, rozmiary, daty; nigdy treść plików) i diagnostyka transferu.
 - Aktualizacje z podpisanych wersji testowych (Ustawienia → Aktualizacje).
 
 Historia zmian każdej wersji jest w aplikacji: **Ustawienia → O aplikacji → Dziennik zmian**.
@@ -36,6 +39,8 @@ Pracuj w folderze `android` repozytorium MOST-Project (kod wspólny z Windows je
 ```bash
 flutter create --platforms=android --project-name most --org pl.majestic --no-pub generated
 cp app/pubspec.yaml generated/pubspec.yaml
+cat ../shared/fonts/fonts.yaml >> generated/pubspec.yaml
+mkdir -p generated/fonts && cp ../shared/fonts/*.ttf ../shared/fonts/*.txt generated/fonts/
 cp app/analysis_options.yaml generated/analysis_options.yaml
 cp app/lib/*.dart ../shared/lib/*.dart generated/lib/
 cp app/test/*.dart ../shared/test/*.dart generated/test/

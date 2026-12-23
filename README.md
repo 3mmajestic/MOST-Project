@@ -14,11 +14,11 @@ Flit was called MOST until versions 0.1.28 (Windows) and 0.3.30 (Android), the l
 
 | Folder | What it holds |
 | --- | --- |
-| [`windows/`](windows/README.md) | The Windows app (Flutter): its own screens, the Windows shell integration, DPAPI and the updater. |
-| [`android/`](android/README.md) | The Android app (Flutter + Kotlin): its own screens, the foreground service, Android Keystore and the updater. |
+| [`windows/`](windows/README.md) | The Windows app (Flutter): the window and its settings, dropping files, the Windows shell integration, DPAPI and the updater. |
+| [`android/`](android/README.md) | The Android app (Flutter + Kotlin): its settings, the QR scanner, the foreground service, Android Keystore and the updater. |
 | [`ios/`](ios/README.md) | The iPhone app (prototype): the mobile app of `android/` with its own native side in Swift. |
-| `shared/` | Code both apps use, one copy: the protocol and session encryption, trusted devices, QR pairing, resuming, messages, the security centre and their tests. |
-| `.github/workflows/` | `windows.yml`, `android.yml` and `ios.yml`. Each runs when its app or `shared/` changes. |
+| `shared/` | Code both apps use, one copy: the protocol and session encryption, trusted devices, QR pairing, resuming, the screens (`look.dart`, `tiles.dart`, `screens.dart`), messages, the security centre, the fonts and the tests. |
+| `.github/workflows/` | `windows.yml` and `android.yml` build an app when it or `shared/` changes on `main`; `check.yml` analyses and tests both on other branches; `ios.yml` starts by hand. |
 
 The files in `shared/` are `part of 'main.dart'` in both apps. The workflows copy them next to each app's own files before analysis, tests and the build, so a change in `shared/` is checked on both platforms.
 
@@ -31,4 +31,4 @@ A push to `main` runs Flutter analysis and all tests, then builds the app. A sig
 
 Without them the apps are still analysed, tested and built, but not published.
 
-Flit is released under the [MIT licence](LICENSE).
+Flit is released under the [MIT licence](LICENSE). The fonts in `shared/fonts`, Bricolage Grotesque and DM Sans, are under the SIL Open Font License 1.1; its text is next to them and inside the apps.

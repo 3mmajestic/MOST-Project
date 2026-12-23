@@ -1,9 +1,19 @@
 # Historia zmian MOST
 
-## 0.1.29-dev · v44 · 19.12.2026
+## 0.1.29-dev · v44 · 23.12.2026
 
+- GUI 3.0: nowy wygląd z kafli. Ekrany są teraz wspólne dla obu aplikacji (`look.dart`: kolory, czcionki, ikony kreskowe, motyw; `tiles.dart`: kafle i przyciski; `screens.dart`: start, urządzenie, transfer, kod, prośba o odbiór, lista do wysłania). W `interface.dart` zostały pasek okna, ustawienia i bezpieczeństwo. Zniknęły `transfers.dart`, `artwork.dart`, dolna i boczna nawigacja, fale i wykres prędkości.
+- Każde urządzenie ma stały kolor w sesji (`ToneBook`, z nazwy). To ozdoba: o tożsamości nadal decyduje kod albo klucz.
+- Najpierw pliki albo tekst, potem urządzenie (`openDevice`, `sendWaiting`): to, co czeka na starcie, rusza po obustronnym potwierdzeniu i tylko w połączeniu, które zaczął użytkownik. Połączenie przychodzące niczego nie wysyła.
+- „Dorzuć” (`following`): pliki dodane w trakcie idą jako kolejny transfer. Pliki, które trafiły na listę inaczej, czekają na osobne kliknięcie.
+- Upuszczanie na start, na urządzenie i na otwarte połączenie zamiast okna Szybki zrzut.
+- Pytanie o kod pojawia się dopiero wtedy, gdy jest co porównać: zaufane urządzenie i QR mają chwilę, żeby potwierdzić się same (`codeHeld`).
+- W szerokim oknie plik, który może uruchomić kod, ma duży przycisk „Odrzuć” zamiast „Odbierz”; tak samo „Różni się, rozłącz” przy ostrzeżeniu o innym kluczu.
+- Historia zapisuje też nazwę drugiego urządzenia (piąte pole wpisu); starsze wpisy nadal się czytają.
+- Czcionki Bricolage Grotesque i DM Sans (SIL OFL 1.1) w `shared/fonts`, dołączane przez workflowy.
+- Szyfrowanie, parowanie i protokół transferu bez zmian.
 - Nowa nazwa: Flit (dawniej MOST) i nowe logo (`brand.dart`, wspólny). Zmieniło się tylko to, co widać. Bez zmian: `pl.majestic.most`, `most://`, teksty protokołu, foldery `MOST-xxxx` i ustawień, `most.exe`, nazwy plików wydań i adres aktualizacji.
-- Jedno repozytorium MOST-App: `windows/`, `android/` i `shared/` (26 plików kodu i 16 testów w jednej kopii). Workflow kopiuje `shared/` obok plików aplikacji przed analizą, testami i kompilacją.
+- Jedno repozytorium MOST-Project: `windows/`, `android/` i `shared/` (wspólny kod i testy w jednej kopii). Workflow kopiuje `shared/` obok plików aplikacji przed analizą, testami i kompilacją.
 - `session_flow.dart` (wspólny): cały przebieg sesji jako rozszerzenie `SessionFlow` na `MostHomeState`: wymiana kluczy, tożsamość, zaufane urządzenia, QR, zatwierdzenie, pętla ramek, wysyłanie tekstu. Różnica platform tylko w `sessionReachedCode`.
 - Nowy klucz tożsamości (`IdentityStore.renew`, `TrustStore.restart`): nowe ziarno zapieczętowane jak poprzednie, nowy klucz HMAC listy, lista zaufanych pusta; bez sejfu stara zapieczętowana kopia jest usuwana. W Centrum bezpieczeństwa z drugim potwierdzeniem.
 - `TrustStore.prune`: urządzenia nieużywane przez 90 dni są zapominane przy starcie (wpis w dzienniku).
@@ -14,7 +24,6 @@
 - Testy wznawiania przecinają połączenie przez przekaźnik po dokładnej liczbie bajtów zamiast odpytywać licznik (plik 16 MiB mógł dojść w całości przed zerwaniem).
 - `transfer_flow.dart` (wspólny): cały przebieg transferu jako rozszerzenie `TransferFlow` na `MostHomeState`; różnice platform (zapis, powiadomienia, usługa Androida) w bloku „Platform side of transfers” każdego `main.dart`. Niepotwierdzony plik jest liczony (SHA-256) od nowa; plik zapisany mimo zerwanego połączenia trafia do historii.
 - `send_again.dart` (wspólny): „Wyślij ponownie” w historii. Położenie wysłanego pliku tylko w pamięci (`sentFiles`), do zamknięcia aplikacji.
-- `Veil.titleBar`: przyciemnienie obejmuje cały pasek boczny, a pasek tytułu zostaje dostępny.
 - Testy z wrogim urządzeniem (`attacker.dart`, `hostile_test.dart`, `hostile_app_test.dart`): prawdziwy protokół, 23 błędne wiadomości i 13 rodzajów błędnych danych po zgodzie; zawsze rozłączenie i zero plików.
 
 ## 0.1.28-dev · v43 · 18.12.2026
