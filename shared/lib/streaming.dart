@@ -187,7 +187,7 @@ class _PartialFile {
     try {
       if (!active() || _cleanup != null) throw const FormatException('Cancelled');
       // Another program wrote to the reserved file: it is not ours any more.
-      if (!await _untouched(result)) {
+      while (!await _untouched(result!)) {
         result = beside ? await _reserve(name, into!) : null;
         if (result == null) throw const FileSystemException('Name taken');
       }

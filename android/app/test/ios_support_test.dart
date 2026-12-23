@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/device_profile.dart';
@@ -224,6 +226,40 @@ void main() {
       expect(state.picking, isFalse);
       expect(state.files, hasLength(1));
       expect(asked, [true, false]);
+    });
+  });
+
+  testWidgets('The share menu holds one group from one device', (tester) async {
+    await _onIphone(tester, {}, (state, calls) async {
+      final root = (await tester.runAsync(() => Directory.systemTemp.createTemp('flit-test-')))!;
+      final data = Uint8List.fromList([1, 2, 3]);
+      final digest = (await tester.runAsync(() =>
+          TransferSource(PlatformFile(name: 'x', size: 3, bytes: data)).prepare((_) {})))!;
+      Future<List<String>> receive(Socket client, int index, int count, String name) async {
+        state.connection = client;
+        state.destination = root.path;
+        state.incomingHash = digest;
+        state.transferTotal = 3;
+        state.incomingIndex = index;
+        state.incomingCount = count;
+        await tester.runAsync(() => state.saveIncoming(
+            IncomingFile(3)..append(0, data), client, name, (path, {bool marked = false}) async {}));
+        return [for (final path in state.receivedPaths) path.split(Platform.pathSeparator).last];
+      }
+      final one = _Peer(), two = _Peer();
+      expect(await receive(one, 1, 3, 'a'), ['a']);
+      expect(await receive(one, 2, 3, 'b'), ['a', 'b']);
+      // The next group of the same session, also when it does not say 1.
+      expect(await receive(one, 1, 2, 'c'), ['c']);
+      expect(await receive(one, 2, 2, 'd'), ['c', 'd']);
+      expect(await receive(one, 2, 2, 'e'), ['e']);
+      expect(await receive(one, 0, 0, 'f'), ['f']);
+      expect(await receive(one, 0, 0, 'g'), ['g']);
+      expect(await receive(one, 1, 2, 'h'), ['h']);
+      // Another device.
+      expect(await receive(two, 2, 2, 'i'), ['i']);
+      state.connection = null;
+      await tester.runAsync(() => root.delete(recursive: true));
     });
   });
 

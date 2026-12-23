@@ -324,9 +324,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   // Only on iPhone (ios_support.dart).
   int iosBeat = 0;
   bool iosResume = false, iosRestarting = false, iosAsking = false;
-  // The last received file or group, for the share menu, and its session.
+  // The last received file or group, for the share menu, and the place of
+  // the last file in it.
   final receivedPaths = <String>[];
-  Socket? receivedFrom;
+  ({Socket client, int index, int count})? receivedLast;
   // Changes for each validated offer, including retries with the same name.
   int offerSerial = 0;
   ServerSocket? connectionServer;
@@ -608,7 +609,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     bool active() => mounted && identical(connection, client);
     final hash = incomingHash!, size = transferTotal;
     if (!androidTransfers) {
-      final first = incomingIndex <= 1;
+      final index = incomingIndex, count = incomingCount;
       await buffer.save(
         destination: Directory(destination!),
         name: name,
@@ -618,9 +619,14 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
         flat: onIphone,
         onSaved: (file) {
           if (onIphone) {
-            // Never together with files from another device.
-            if (first || !identical(receivedFrom, client)) receivedPaths.clear();
-            receivedFrom = client;
+            // Together only with earlier files of the same group: another
+            // device or a new group starts the list anew.
+            final last = receivedLast;
+            if (last == null || !identical(last.client, client) || last.count != count ||
+                index <= last.index) {
+              receivedPaths.clear();
+            }
+            receivedLast = (client: client, index: index, count: count);
             receivedPaths.add(file.path);
           }
           return saved(file.path);
