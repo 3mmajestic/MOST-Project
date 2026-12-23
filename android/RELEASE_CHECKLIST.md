@@ -19,7 +19,7 @@
 
 - [ ] Pair Windows and Android from both sides with Settings scrolled down, landscape orientation and large text. Decline a code and a file, then retry. Verify both decisions stay accessible.
 - [ ] Watch the Windows device list while entering a name, leaving without saving and then saving. Only the saved name should appear.
-- [ ] On two Android devices, scan a Flit QR code, deny camera permission and try manual IP entry. A scanned QR code connects without a code comparison; compare the codes after manual IP entry.
+- [ ] On two Android devices that do not trust each other yet, deny camera permission, connect by manual IP entry and compare the codes. Then forget the device on both sides and scan a Flit QR code: it replaces the code comparison and saves the trust.
 - [ ] Send a queue to Windows and between two Android devices. Check per-file decisions, full-list approval, changed second offer, pause, disconnect and retry.
 - [ ] Test sharing from another app with Flit closed and open. Try a nested folder, duplicate names, and a file and a folder larger than the free space.
 - [ ] Confirm destination persistence, revoked folder access, cancelled save and insufficient space. Check the original file survives any name conflict.
@@ -60,6 +60,6 @@ The CI workflow creates a signed APK and Android App Bundle only when all four s
 ## Known items not yet production-ready
 
 - Android foreground-service support with a persistent user-visible notification is implemented. Background reliability, screen-lock behavior and wake-lock release still need verification on physical devices and multiple Android versions.
-- Transfers stream to disk in encrypted 64 KiB blocks, and the whole file is checked with SHA-256 before it is saved. There is no fixed size limit in practice; free space is the limit. The phone needs room for about twice the file size, because the checked file is then copied to the chosen place. Behavior with very large files and nearly full storage still needs verification on more devices.
+- Files travel in encrypted blocks of up to 64 KiB (16 KiB with older versions). They are decrypted on arrival: files up to 64 KiB stay in memory, larger ones are written to a private part file. The whole file is checked with SHA-256 before it is saved. There is no fixed size limit in practice; free space is the limit. A new transfer to the phone needs twice the file size plus 16 MiB, because the checked file is then copied to the chosen place; a resumed one needs less by the part already kept. Behavior with very large files and nearly full storage still needs verification on more devices.
 - The cryptographic protocol has not received an independent security audit.
 - The current CI APK without upload-key secrets is not suitable for Play Store publication.
