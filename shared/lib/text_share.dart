@@ -124,7 +124,7 @@ class _TextComposerState extends State<TextComposer> {
       const SizedBox(height: 14),
       Wrap(alignment: WrapAlignment.end, spacing: 10, runSpacing: 8, children: [
         TextButton.icon(onPressed: sending ? null : paste, icon: const Icon(Icons.content_paste_rounded, size: 19),
-          label: Text(t('Wklej ze schowka', 'Paste from clipboard'))),
+          label: Text(t('Wklej', 'Paste'))),
         OutlinedButton(onPressed: sending ? null : widget.onClose, child: Text(t('Anuluj', 'Cancel'))),
         FilledButton(
           key: const ValueKey('text-send'),

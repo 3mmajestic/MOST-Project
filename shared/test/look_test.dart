@@ -12,12 +12,16 @@ double _contrast(Color a, Color b) {
 void main() {
   test('Every icon is valid and stays on its grid', () {
     for (final glyph in Glyph.values) {
-      final bounds = parseLine(glyph.data).getBounds();
-      expect(bounds.isEmpty && bounds.longestSide == 0, isFalse, reason: glyph.name);
-      expect(bounds.left, greaterThanOrEqualTo(1), reason: glyph.name);
-      expect(bounds.top, greaterThanOrEqualTo(1), reason: glyph.name);
-      expect(bounds.right, lessThanOrEqualTo(23), reason: glyph.name);
-      expect(bounds.bottom, lessThanOrEqualTo(23), reason: glyph.name);
+      var length = 0.0;
+      for (final line in parseLine(glyph.data).computeMetrics()) {
+        length += line.length;
+        for (var at = 0.0; at <= line.length; at += .5) {
+          final point = line.getTangentForOffset(at)!.position;
+          expect(point.dx, inInclusiveRange(1.5, 22.5), reason: glyph.name);
+          expect(point.dy, inInclusiveRange(1.5, 22.5), reason: glyph.name);
+        }
+      }
+      expect(length, greaterThan(12), reason: glyph.name);
     }
     expect(() => parseLine('M1 1Q2 2 3 3'), throwsFormatException);
   });

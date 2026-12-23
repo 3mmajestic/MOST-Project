@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:most/device_profile.dart';
 import 'package:most/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

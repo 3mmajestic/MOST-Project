@@ -254,11 +254,14 @@ extension _Updates on MostHomeState {
         LinearProgressIndicator(value: next.size == 0 ? null : u.received / next.size),
       ],
       const SizedBox(height: 12),
-      if (canInstall)
-        FilledButton(onPressed: () { pulse(); unawaited(u.install()); },
-          child: Text(tr('Pobierz i zainstaluj', 'Download and install'))),
-      TextButton(onPressed: u.busy ? null : () { pulse(); unawaited(u.check()); },
-        child: Text(tr('Sprawdź aktualizacje', 'Check for updates'))),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        if (canInstall)
+          FilledButton(onPressed: () { pulse(); unawaited(u.install()); },
+            child: Text(tr('Pobierz i zainstaluj', 'Download and install'))),
+        OutlinedButton(onPressed: u.busy ? null : () { pulse(); unawaited(u.check()); },
+          child: Text(tr('Sprawdź aktualizacje', 'Check for updates'))),
+      ]),
+      const SizedBox(height: 8),
       toggle(tr('Sprawdzaj przy uruchomieniu', 'Check on startup'), updateCheck,
         (v) => change('updateCheck', v, () => updateCheck = v),
         hint: tr('Łączy się tylko z api.github.com. Flit nie wysyła przy tym danych o urządzeniu ani plikach.',

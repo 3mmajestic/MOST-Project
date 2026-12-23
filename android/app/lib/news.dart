@@ -282,8 +282,8 @@ extension _News on MostHomeState {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(36))),
       clipBehavior: Clip.antiAlias,
       child: SafeArea(top: false, child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Flexible(child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+        Flexible(child: Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 4), child: ClipRRect(
+          borderRadius: BorderRadius.circular(28), child: SingleChildScrollView(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SizedBox(height: 180, child: TileBox(color: brandOrange, radius: 28, padding: const EdgeInsets.all(22),
               art: const [Positioned(right: -26, top: -24, child: WingArt(size: 190, color: orangeShade))],
@@ -322,7 +322,7 @@ extension _News on MostHomeState {
                 ),
               ])),
           ]),
-        )),
+        )))),
         Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             CheckboxListTile(

@@ -13,14 +13,18 @@ extension _Mobile on MostHomeState {
       systemNavigationBarColor: look.bg,
       systemNavigationBarIconBrightness: light ? Brightness.dark : Brightness.light,
     );
+    // What was on screen when the back button was pressed: closing a window
+    // must not also leave the page under it.
+    final covered = _covered;
     return AnnotatedRegion<SystemUiOverlayStyle>(value: bars, child: Theme(data: flitTheme(look),
       child: booting ? _splash() : _windows(PopScope(
         canPop: shownPage.isEmpty || welcome,
         onPopInvokedWithResult: (popped, _) {
-          if (!popped && !_covered) goBack();
+          if (!popped && !covered) goBack();
         },
+        // Lists run to the bottom edge; whole-screen pages keep a margin.
         child: Scaffold(body: SafeArea(child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
           child: AnimatedSwitcher(
             duration: animate ? const Duration(milliseconds: 220) : Duration.zero,
             switchInCurve: Curves.easeOutCubic,
@@ -90,12 +94,12 @@ extension _Mobile on MostHomeState {
   }
 
   Widget _page() => switch (shownPage) {
-    'welcome' => welcomeScreen(),
-    'device' => deviceScreen(),
-    'transfer' => transferScreen(),
+    'welcome' => _whole(welcomeScreen()),
+    'device' => _whole(deviceScreen()),
+    'transfer' => _whole(transferScreen()),
     'queue' => queuePage(),
     'link' => _linkPage(),
-    'scan' => _scanPage(),
+    'scan' => _whole(_scanPage()),
     'history' => _historyPage(),
     'settings' => _settingsPage(),
     'security' => _securityPage(),
@@ -112,6 +116,8 @@ extension _Mobile on MostHomeState {
       Expanded(child: startScreen()),
     ]),
   };
+
+  Widget _whole(Widget page) => Padding(padding: const EdgeInsets.only(bottom: 12), child: page);
 
   // ------------------------------------------------------- Pieces of a page
 
@@ -172,7 +178,7 @@ extension _Mobile on MostHomeState {
           if (socket == null || own.isEmpty) ...[
             quiet(socket == null
               ? tr('Włącz widoczność, a pokażę kod do zeskanowania drugim telefonem.', 'Turn visibility on to show a code the other phone can scan.')
-              : tr('Brak adresu w sieci lokalnej. Połącz telefon z Wi-Fi.', 'No local network address. Connect the phone to Wi-Fi.')),
+              : tr('Brak adresu w sieci lokalnej. Połącz telefon z Wi\u2011Fi.', 'No local network address. Connect the phone to Wi\u2011Fi.')),
             if (socket == null) Align(alignment: Alignment.centerLeft, child: TextButton(
               onPressed: () => setVisible(true), child: Text(tr('Włącz widoczność', 'Turn visibility on')))),
           ] else for (final address in own) Padding(padding: const EdgeInsets.only(top: 10), child: Column(children: [
@@ -250,8 +256,11 @@ extension _Mobile on MostHomeState {
     card([
       cardTitle(tr('Ten telefon', 'This phone')),
       const SizedBox(height: 4),
-      TextField(controller: name, maxLength: 64, enabled: !savingName, onSubmitted: (_) => save(),
-        decoration: InputDecoration(labelText: tr('Nazwa urządzenia', 'Device name'))),
+      Text(tr('Nazwa urządzenia', 'Device name'), style: const TextStyle(fontWeight: FontWeight.w500)),
+      const SizedBox(height: 8),
+      Semantics(label: tr('Nazwa urządzenia', 'Device name'), child: TextField(controller: name, maxLength: 64,
+        enabled: !savingName, onSubmitted: (_) => save(), decoration: const InputDecoration(counterText: ''))),
+      const SizedBox(height: 10),
       FilledButton(onPressed: savingName ? null : save, child: Text(tr('Zapisz nazwę', 'Save name'))),
       ListTile(contentPadding: EdgeInsets.zero, onTap: () => openPage('profile'),
         title: Text(tr('Model telefonu', 'Phone model')), trailing: LineIcon(Glyph.next, color: look.muted),

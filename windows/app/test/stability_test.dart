@@ -456,7 +456,8 @@ void main() {
         await pair.waitFor('offer', () => receiver.transferPhase == 'incoming');
         await receiver.answerOffer(true);
         await pair.waitFor('a quarter', () => receiver.transferBytes > size ~/ 4, limit: const Duration(minutes: 1));
-        (who == 'receiver' ? receiver : sender).cancelTransfer();
+        final quitter = who == 'receiver' ? receiver : sender;
+        quitter.stopTransfer(quitter.transferPhase);
         await pair.waitFor('both closed', () => sender.connection == null && receiver.connection == null,
             disconnecting: true);
         // The other side learns it was a cancellation, not a broken link.
@@ -741,7 +742,7 @@ void main() {
         await pair.waitFor('offer 2', () => receiver.transferPhase == 'incoming');
         await receiver.answerOffer(true);
         await pair.waitFor('a quarter', () => receiver.transferBytes > size ~/ 4, limit: const Duration(minutes: 1));
-        sender.cancelTransfer();
+        sender.stopTransfer(sender.transferPhase);
         await pair.waitFor('closed', () => sender.connection == null && receiver.connection == null,
             disconnecting: true);
         expect(receiver.connectionStatus, isNot('Niepoprawny komunikat protokołu'));

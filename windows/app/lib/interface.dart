@@ -15,10 +15,12 @@ extension _Interface on MostHomeState {
       // can always be moved and closed.
       Expanded(child: LayoutBuilder(builder: (context, box) {
         final edge = box.maxWidth < 660 ? 12.0 : 20.0;
+        // Lists run to the bottom edge; whole-screen pages keep a margin.
         final inset = EdgeInsets.fromLTRB(edge, 0, edge, edge);
+        final whole = const {'', 'welcome', 'device', 'transfer'}.contains(shownPage);
         return Stack(fit: StackFit.expand, children: [
           ExcludeFocus(excluding: covered, child: ExcludeSemantics(excluding: covered, child: IgnorePointer(
-            ignoring: covered, child: Padding(padding: inset, child: AnimatedSwitcher(
+            ignoring: covered, child: Padding(padding: whole ? inset : inset.copyWith(bottom: 0), child: AnimatedSwitcher(
               duration: speed,
               layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [
                 for (final item in previous) IgnorePointer(child: item),
@@ -166,9 +168,11 @@ extension _Interface on MostHomeState {
     card([
       cardTitle(tr('Ten komputer', 'This computer')),
       const SizedBox(height: 4),
-      TextField(controller: name, maxLength: 64,
-        decoration: InputDecoration(labelText: tr('Nazwa urządzenia', 'Device name')),
-        onSubmitted: (_) => saveName()),
+      Text(tr('Nazwa urządzenia', 'Device name'), style: const TextStyle(fontWeight: FontWeight.w500)),
+      const SizedBox(height: 8),
+      Semantics(label: tr('Nazwa urządzenia', 'Device name'), child: TextField(controller: name, maxLength: 64,
+        decoration: const InputDecoration(counterText: ''), onSubmitted: (_) => saveName())),
+      const SizedBox(height: 10),
       Align(alignment: Alignment.centerLeft,
         child: FilledButton(onPressed: saveName, child: Text(tr('Zapisz nazwę', 'Save name')))),
     ]),

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Udp extends Fake implements RawDatagramSocket {
@@ -22,7 +23,7 @@ class _Peer extends Fake implements Socket {
 
 // Connects to a fake device instead of the network.
 class _Desk extends MostApp {
-  const _Desk({super.key});
+  const _Desk();
   @override
   State<MostApp> createState() => _DeskState();
 }
@@ -250,6 +251,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(copied, '192.0.2.2');
   });
+
+  for (final size in [const Size(1200, 800), const Size(440, 500)]) {
+    testWidgets('The pairing page shows the code of the chosen address at $size', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const MostApp());
+      final state = tester.state<MostHomeState>(find.byType(MostApp));
+      state.update(() {
+        state.socket = _Udp();
+        state.addresses = ['192.168.1.5', '10.0.0.5'];
+      });
+      state.openPage('link');
+      await tester.pumpAndSettle();
+      expect(find.byType(QrImageView), findsOneWidget);
+      await tester.ensureVisible(find.text('Pokaż kod'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pokaż kod'));
+      await tester.pumpAndSettle();
+      expect(state.shownQr, '10.0.0.5');
+      expect(find.text('Pokazany'), findsOneWidget);
+    });
+  }
 
   testWidgets('File queue supports multiple items and removal in a narrow window', (tester) async {
     tester.view.devicePixelRatio = 1;

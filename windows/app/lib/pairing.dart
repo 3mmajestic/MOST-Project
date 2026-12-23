@@ -38,8 +38,9 @@ extension PairingPage on MostHomeState {
           : Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
-              child: QrImageView(data: code, size: 230, padding: EdgeInsets.zero, backgroundColor: Colors.white,
-                semanticsLabel: tr('Kod QR tego komputera', 'QR code of this computer')))));
+              // The fixed box: the row above asks for its height.
+              child: SizedBox.square(dimension: 230, child: QrImageView(data: code, size: 230, padding: EdgeInsets.zero,
+                backgroundColor: Colors.white, semanticsLabel: tr('Kod QR tego komputera', 'QR code of this computer'))))));
         final words = PanelTile(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(tr('Zeskanuj telefonem', 'Scan with a phone'), style: displayStyle(24)),
           const SizedBox(height: 8),

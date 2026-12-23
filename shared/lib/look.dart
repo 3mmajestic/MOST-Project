@@ -79,7 +79,7 @@ final toneBook = ToneBook();
 
 TextStyle displayStyle(double size, {FontWeight weight = FontWeight.w700, Color? color}) => TextStyle(
   fontFamily: displayFont, fontSize: size, fontWeight: weight, color: color,
-  height: size >= 40 ? .98 : 1.15, letterSpacing: size * (size >= 40 ? -.038 : -.015));
+  height: size >= 40 ? .98 : 1.15, letterSpacing: size * (size >= 40 ? -.022 : -.01));
 
 // Icons drawn with one line on a 24 × 24 grid, so they can also be the big
 // drawings on the tiles. The text is SVG path data (parseLine).

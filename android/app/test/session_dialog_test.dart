@@ -284,6 +284,21 @@ void main() {
     });
   }
 
+  testWidgets('Back closes a window without leaving the page under it', (tester) async {
+    final state = await _mount(tester);
+    state.connect(approved: true);
+    state.openPage('device');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('text-open')));
+    await tester.pumpAndSettle();
+    expect(find.text('Wyślij tekst'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(state.composingText, isFalse);
+    expect(state.shownPage, 'device');
+    state.closeConnectionTransport();
+  });
+
   testWidgets('A tap on a device sends what waits there, and only after a tap', (tester) async {
     final state = await _mount(tester);
     state.socket = _Udp();

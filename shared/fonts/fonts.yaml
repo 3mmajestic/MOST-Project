@@ -1,4 +1,7 @@
   # Appended to the "flutter:" section of both apps' pubspec.yaml by the builds.
+  # Static cuts of the variable fonts from google/fonts (commit ba5b6e5), only
+  # Latin and Latin Extended. In DM Sans the non-breaking hyphen (U+2011) uses
+  # the shape of the hyphen.
   assets:
     - fonts/OFL-BricolageGrotesque.txt
     - fonts/OFL-DMSans.txt

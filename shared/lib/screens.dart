@@ -163,11 +163,11 @@ extension Screens on MostHomeState {
       final hero = wide ? 0.0 : (box.maxHeight * .34).clamp(200.0, 270.0).toDouble();
       final others = (odd ? 0 : 72 + gap) + (moving ? 118 + gap : 0) + 72 + 64;
       final room = (box.maxHeight - hero - others - gap * (rows + 1)) / rows;
-      final height = room.clamp(150.0, wide ? 320.0 : 230.0).toDouble();
+      final height = room.clamp(156.0, wide ? 320.0 : 230.0).toDouble();
       Widget cell(int i) => Expanded(child: i < shown.length
           ? deviceTile(shown[i].$1, shown[i].$2, shown[i].$3, big: wide) : _addTile(wide));
       final list = <Widget>[
-        if (shown.isEmpty) SizedBox(height: height, child: _nobodyTile())
+        if (shown.isEmpty) _nobodyTile(height)
         else for (var row = 0; row < rows; row++) SizedBox(height: height, child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             cell(row * 2), SizedBox(width: gap), cell(row * 2 + 1),
@@ -180,21 +180,21 @@ extension Screens on MostHomeState {
       ];
       if (wide) {
         return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(flex: 13, child: _startTile(true)),
+          Expanded(flex: 13, child: _startTile(true, box.maxHeight)),
           SizedBox(width: gap),
           Expanded(flex: 12, child: SingleChildScrollView(primary: false, child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch, children: spaced(list, gap)))),
         ]);
       }
-      return SingleChildScrollView(key: const ValueKey('start'), child: Column(
+      return SingleChildScrollView(key: const ValueKey('start'), padding: const EdgeInsets.only(bottom: 8), child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch, children: spaced([
-          SizedBox(height: hero, child: _startTile(false)), ...list,
+          SizedBox(height: hero, child: _startTile(false, hero)), ...list,
         ], gap)));
     });
   }
 
   // What is to be sent: nothing yet, or files and a text waiting for a device.
-  Widget _startTile(bool wide) {
+  Widget _startTile(bool wide, double height) {
     final waiting = files.isNotEmpty || waitingText != null;
     final idle = transferPhase == 'idle';
     final free = idle && !pickerBusy;
@@ -205,18 +205,20 @@ extension Screens on MostHomeState {
     final line = files.isNotEmpty ? '${shortSize(_queueBytes, english)}: ${_queueNames()}'
         : waitingText != null ? tr('Teraz wybierz urządzenie.', 'Now choose a device.')
         : dropHint;
+    final lineStyle = TextStyle(fontSize: wide ? 19 : 15.5, height: 1.35, fontWeight: FontWeight.w500);
+    // The wing ends above the buttons, whatever the height.
+    final wing = wide ? min(540.0, height * .78) : height * .85;
     return dropZone(child: TileBox(
       key: const ValueKey('start-tile'),
       color: brandOrange, radius: wide ? 40 : 32, padding: EdgeInsets.all(wide ? 36 : 22),
       outline: dragging ? tilePaper : null,
       onTap: !free ? null : files.isNotEmpty ? () => openPage('queue') : () => unawaited(pick()),
-      art: [Positioned(right: wide ? -70 : -34, top: wide ? -60 : -30,
-        child: WingArt(size: wide ? 540 : 230, color: orangeShade))],
+      art: [Positioned(right: -wing * .14, top: -wing * .12, child: WingArt(size: wing, color: orangeShade))],
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(child: Align(alignment: Alignment.bottomLeft, child: BigTitle(title, size: wide ? 104 : 56))),
         SizedBox(height: wide ? 16 : 8),
-        Text(line, maxLines: wide ? 2 : 1, overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: wide ? 19 : 15.5, height: 1.35, fontWeight: FontWeight.w500)),
+        if (wide || files.isNotEmpty) Text(line, maxLines: wide ? 2 : 1, overflow: TextOverflow.ellipsis, style: lineStyle)
+        else OneLine(line, style: lineStyle),
         SizedBox(height: wide ? 20 : 12),
         PillRow(children: waiting ? [
           Pill(tr('Dodaj', 'Add'), key: const ValueKey('start-add'), glyph: Glyph.plus,
@@ -254,6 +256,8 @@ extension Screens on MostHomeState {
     return names.join(', ') + tail;
   }
 
+  static const _cellPadding = EdgeInsets.fromLTRB(20, 18, 20, 16);
+
   Widget deviceTile(String id, String label, String address, {required bool big}) {
     final look = _lookOf(id, label);
     final linked = connection != null && linkedAddress == address;
@@ -265,7 +269,7 @@ extension Screens on MostHomeState {
     final over = hoverPeer == id;
     return dropZone(peer: id, child: TileBox(
       key: ValueKey('peer-$id'),
-      color: look.tone.tile, outline: over ? brandOrange : null,
+      color: look.tone.tile, outline: over ? brandOrange : null, padding: _cellPadding,
       onTap: connecting ? null : () => unawaited(openDevice(id)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SizedBox(height: 40, child: Row(children: [
@@ -285,7 +289,7 @@ extension Screens on MostHomeState {
 
   Widget _addTile(bool big) => PanelTile(
     key: const ValueKey('open-link'),
-    onTap: () => openPage('link'),
+    onTap: () => openPage('link'), padding: _cellPadding,
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Align(alignment: Alignment.topLeft, child: LineIcon(Glyph.qr, size: 40, weight: 1.8)),
       Expanded(child: Align(alignment: Alignment.bottomLeft, child: BigTitle(
@@ -293,13 +297,15 @@ extension Screens on MostHomeState {
     ]),
   );
 
-  Widget _nobodyTile() {
+  // At least [height]; more when the letters are large.
+  Widget _nobodyTile(double height) {
     final off = socket == null;
-    return PanelTile(key: const ValueKey('nobody'), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Expanded(child: Align(alignment: Alignment.bottomLeft, child: BigTitle(
-          off ? tr('Nikogo nie widać', 'Nobody in sight') : tr('Rozglądam się…', 'Looking around…'),
-          size: 28, weight: FontWeight.w700))),
+    return PanelTile(key: const ValueKey('nobody'), child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: height - 40), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisAlignment: MainAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min, children: [
+        BigTitle(off ? tr('Nikogo nie widać', 'Nobody in sight') : tr('Rozglądam się…', 'Looking around…'),
+          size: 28, weight: FontWeight.w700),
         const SizedBox(height: 6),
         Text(off ? tr('Włącz widoczność na obu urządzeniach.', 'Turn visibility on on both devices.')
             : tr('Otwórz Flit na drugim urządzeniu w tej samej sieci.', 'Open Flit on the other device, on the same network.'),
@@ -308,7 +314,7 @@ extension Screens on MostHomeState {
         if (off) PillRow(children: [Pill(tr('Włącz', 'Turn on'), key: const ValueKey('visible-on'),
           fill: brandOrange, ink: tileInk, onPressed: starting ? null : () => setVisible(true))])
         else if (widget.live && animate) const LinearProgressIndicator(minHeight: 4),
-      ]));
+      ])));
   }
 
   // A transfer that goes on while the user is on the start screen.
@@ -422,7 +428,7 @@ extension Screens on MostHomeState {
                   label: tr('Wyślij pliki', 'Send files'), onPressed: free ? () => sendChosen(pick) : null),
           Row(children: [
             Expanded(child: waiting
-                ? ActionTile(glyph: Glyph.file, label: shortSize(_queueBytes, english), onPressed: () => openPage('queue'))
+                ? ActionTile(glyph: Glyph.file, label: tr('Lista', 'List'), onPressed: () => openPage('queue'))
                 : ActionTile(key: const ValueKey('device-folder'), glyph: folderGlyph, label: folderWord,
                     onPressed: free ? () => sendChosen(pickFolder) : null)),
             SizedBox(width: gap),
@@ -890,8 +896,8 @@ extension Screens on MostHomeState {
         Text(tr('Pliki prosto z urządzenia na urządzenie, bez chmury i kont.', 'Files straight from device to device, without cloud or accounts.'),
           style: const TextStyle(fontSize: 17, height: 1.4, fontWeight: FontWeight.w500)),
       ])),
-    notes: [PanelTile(child: Text(tr('Połącz oba urządzenia z tą samą, zaufaną siecią Wi-Fi. Widoczność pokazuje w niej nazwę i adres IP tego urządzenia. Zmienisz to w każdej chwili.',
-      'Connect both devices to the same, trusted Wi-Fi network. Visibility shows this device\'s name and IP address on it. You can change this at any time.'),
+    notes: [PanelTile(child: Text(tr('Połącz oba urządzenia z tą samą, zaufaną siecią Wi\u2011Fi. Widoczność pokazuje w niej nazwę i adres IP tego urządzenia. Zmienisz to w każdej chwili.',
+      'Connect both devices to the same, trusted Wi\u2011Fi network. Visibility shows this device\'s name and IP address on it. You can change this at any time.'),
       style: const TextStyle(height: 1.45)))],
     answers: [
       ActionTile(key: const ValueKey('welcome-on'), big: true, color: deviceTones.first.tile, glyph: Glyph.check,

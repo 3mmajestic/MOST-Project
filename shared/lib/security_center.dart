@@ -375,8 +375,8 @@ class _SecurityCenterState extends State<SecurityCenter> {
           key: const ValueKey('security-summary'),
           color: testsFailed ? riskRed : deviceTones.first.tile, ink: testsFailed ? Colors.white : tileInk,
           radius: 32, padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
-          art: [if (!testsFailed) Positioned(right: -26, top: -14,
-            child: LineIcon(Glyph.shield, size: 170, color: deviceTones.first.shade, weight: 1.6))],
+          art: [if (!testsFailed) Positioned(right: -36, top: -10,
+            child: LineIcon(Glyph.shield, size: 160, color: deviceTones.first.shade, weight: 1.6))],
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(testsFailed ? t('Test wykrył problem', 'The self-test found a problem') : t('Ochrona aktywna', 'Protection active'),
               style: displayStyle(34, weight: FontWeight.w800)),
