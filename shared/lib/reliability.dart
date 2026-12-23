@@ -262,6 +262,38 @@ bool connectionStillLocal(Socket link, Set<String> current) {
   }
 }
 
+// A device that vanished without a goodbye (out of range, battery, sleep)
+// leaves its socket open: an idle session would then look connected for
+// hours, and MOST refuses new connections while one is open. The system
+// probes such a link itself, below the encrypted frames, so the other side
+// needs no support for it. About 90 s without any answer ends the session,
+// sooner than the 2 minutes a transfer waits, but a short loss of Wi-Fi does
+// not end it.
+const linkIdleSeconds = 30, linkProbeSeconds = 10, linkProbes = 6;
+
+// (level, option) of SO_KEEPALIVE, TCP_KEEPIDLE, TCP_KEEPINTVL, TCP_KEEPCNT.
+List<(int, int)>? _linkOptions() {
+  if (Platform.isAndroid || Platform.isLinux) return const [(1, 9), (6, 4), (6, 5), (6, 6)];
+  if (Platform.isWindows) return const [(0xffff, 8), (6, 3), (6, 17), (6, 16)];
+  if (Platform.isIOS || Platform.isMacOS) return const [(0xffff, 8), (6, 0x10), (6, 0x101), (6, 0x102)];
+  return null;
+}
+
+// False when the system refused; the session then works as without it.
+bool watchLink(Socket link) {
+  final options = _linkOptions();
+  if (options == null) return false;
+  const values = [1, linkIdleSeconds, linkProbeSeconds, linkProbes];
+  try {
+    for (final (i, (level, option)) in options.indexed) {
+      link.setRawOption(RawSocketOption.fromInt(level, option, values[i]));
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 // Staging folders left behind by a crash or a forced close: a MOST-xxxx
 // folder in [root] that holds nothing but MOST's own .most-part file and is
 // not a kept part. Only run at startup, when no transfer can be writing.

@@ -33,6 +33,7 @@ extension SessionFlow on MostHomeState {
 
   Future<void> runSessionHandshake(Socket client, bool initiator) async {
     bool active() => mounted && identical(connection, client);
+    watchLink(client);
     final reader = StreamIterator<TransferFrame>(transferFrames(client));
     final session = approval;
     final peerAddress = () {

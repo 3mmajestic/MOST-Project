@@ -320,6 +320,30 @@ void main() {
     expect(sameAddresses({'192.168.1.5'}, <String>{}), isFalse);
   });
 
+  test('The system checks an open link, so a vanished device is noticed', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final accepted = server.first;
+    final link = await Socket.connect(server.address, server.port);
+    final other = await accepted;
+    int read(int level, int option) => ByteData.sublistView(
+        link.getRawOption(RawSocketOption(level, option, Uint8List(4)))).getInt32(0, Endian.host);
+    try {
+      expect(watchLink(link), isTrue);
+      if (Platform.isLinux) {
+        expect([read(1, 9), read(6, 4), read(6, 5), read(6, 6)],
+            [1, linkIdleSeconds, linkProbeSeconds, linkProbes]);
+      }
+      // Longer than a short loss of Wi-Fi, shorter than the transfer timeout.
+      expect(linkIdleSeconds + linkProbeSeconds * linkProbes, inInclusiveRange(60, 119));
+    } finally {
+      link.destroy();
+      other.destroy();
+      await server.close();
+    }
+    // A link that is already closed must not stop the session code.
+    expect(watchLink(link), isFalse);
+  });
+
   test('The speed of a resumed transfer counts only new bytes', () {
     final meter = TransferMeter()..start(50 * 1024 * 1024);
     meter.sample(1000, 50 * 1024 * 1024 + 10 * 1024 * 1024);
