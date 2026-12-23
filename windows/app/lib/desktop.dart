@@ -5,7 +5,7 @@ Future<bool> _prepareWindow() async {
   try {
     await windowManager.ensureInitialized();
     await windowManager.waitUntilReadyToShow(const WindowOptions(
-      minimumSize: Size(440, 420),
+      minimumSize: Size(440, 560),
       title: 'Flit',
     ));
     await windowManager.setTitleBarStyle(TitleBarStyle.hidden, windowButtonVisibility: false);

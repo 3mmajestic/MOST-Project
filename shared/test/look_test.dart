@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
 
@@ -75,6 +77,19 @@ void main() {
     expect(dayWord(DateTime(2026, 12, 22, 23, 59), now, true), 'yesterday');
     expect(dayWord(DateTime(2026, 12, 20), now, false), '20 grudnia');
     expect(dayWord(DateTime(2025, 5, 1), now, false), '1 maja 2025');
+  });
+
+  test('The fonts and their licence are built into the app', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final families = {
+      for (final family in jsonDecode(await rootBundle.loadString('FontManifest.json')) as List)
+        (family as Map)['family']: (family['fonts'] as List).length,
+    };
+    expect(families[displayFont], 2);
+    expect(families[textFont], 3);
+    for (final file in ['fonts/OFL-BricolageGrotesque.txt', 'fonts/OFL-DMSans.txt']) {
+      expect(await rootBundle.loadString(file), contains('SIL Open Font License'));
+    }
   });
 
   testWidgets('The level tile takes any level', (tester) async {

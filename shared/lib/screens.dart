@@ -775,8 +775,8 @@ extension Screens on MostHomeState {
         style: displayStyle(wide && !low ? 46 : 36).copyWith(letterSpacing: 1.5))));
     return LayoutBuilder(builder: (context, box) {
       final wide = isWide(box);
-      // A phone on its side: everything has to fit in half the height.
-      final low = box.maxHeight < 480;
+      // A phone on its side or a small window: the code has to stay in sight.
+      final low = box.maxHeight < (wide ? 480 : 620);
       // A known name with another key: disconnecting is the large answer
       // and comes first.
       final careful = identityWarning && !waiting;

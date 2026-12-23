@@ -217,6 +217,26 @@ void main() {
       s.transferBytes = 32505856;
     }),
     '37_side_device': (const Size(860, 400), (s) { _linked(s); s.page = 'device'; }),
+    '38_toast': (phone, (s) { _nearby(s); s.error('Skopiowano do schowka'); }),
+    '39_toast_error': (phone, (s) {
+      _linked(s);
+      s.page = 'device';
+      s.error('Nie udało się połączyć. Otwórz Flit na drugim urządzeniu i sprawdź, czy oba są w tej samej sieci.');
+    }),
+    '40_model': (phone, (s) { s.profile = const PhoneProfile('Google Pixel 9'); s.shareModel = true; s.page = 'profile'; }),
+    '41_changelog': (phone, (s) => s.page = 'changelog'),
+    '42_advanced': (phone, (s) => s.page = 'advanced'),
+    '43_history_off': (phone, (s) => s.page = 'history'),
+    '44_queue_empty': (phone, (s) => s.page = 'queue'),
+    '45_small_code': (const Size(320, 568), (s) {
+      _nearby(s);
+      s.connection = _Peer();
+      s.verificationCode = '4F2A91C7D03E7B58';
+      s.approveSession = () async {};
+      s.peerIdentity = PeerIdentity('AAAA', 'A1B2 C3D4 E5F6 0718 9A0B');
+    }),
+    '46_english': (phone, (s) { _nearby(s); _files(s); s.language = 'en'; }),
+    '47_text_waits': (phone, (s) { _nearby(s); s.waitingText = 'https://example.com'; }),
     '32_transferdiag': (const Size(412, 1300), (s) {
       s.page = 'transferdiag';
       s.transferDiag.records.add(TransferRecord(sent: false, size: 1326291000, at: DateTime(2026, 12, 17))

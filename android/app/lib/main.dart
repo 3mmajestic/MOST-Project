@@ -10,7 +10,6 @@ import 'package:flutter/services.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:webcrypto/webcrypto.dart' as native;
 import 'package:file_picker/file_picker.dart';
-import 'package:desktop_drop/desktop_drop.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
@@ -1023,7 +1022,6 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     setState(() { peers.clear(); phones.clear(); selectedPeer = null; discoveryStatus = 'Wyłączone'; });
   }
   bool picking = false, dragging = false;
-  bool get supportsDesktopDrop => Platform.isWindows || Platform.isMacOS || Platform.isLinux;
   final files = <PlatformFile>[];
   final name = TextEditingController(text: Platform.localHostname);
   List<String> addresses = [];
@@ -1194,19 +1192,6 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       if (result != null) addFiles(result.files);
     } catch (_) { if (mounted) error('Nie udało się wybrać plików.'); }
     finally { if (mounted) setState(() => picking = false); }
-  }
-  Future<void> drop(DropDoneDetails details) async {
-    setState(() => dragging = false);
-    final incoming = <PlatformFile>[];
-    bool skipped = false;
-    for (final f in details.files) {
-      try {
-        if (await FileSystemEntity.type(f.path) != FileSystemEntityType.file) { skipped = true; continue; }
-        incoming.add(PlatformFile(name: f.name, path: f.path, size: await f.length()));
-      } catch (_) { skipped = true; }
-    }
-    addFiles(incoming);
-    if (skipped && mounted) error('Pominięto foldery lub niedostępne pliki.');
   }
   @override
   Widget build(BuildContext context) => _Mobile(this).screen();

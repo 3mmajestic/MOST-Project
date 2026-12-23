@@ -44,9 +44,11 @@ class _ProfileEditorState extends State<_ProfileEditor> {
           style: TextStyle(color: Look.of(context).muted, height: 1.4, fontSize: 14.5)),
         if (enabled) ...[
           const SizedBox(height: 16),
-          TextField(controller: model, maxLength: 64, onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(labelText: tr('Nazwa modelu', 'Model name'),
-              errorText: title.isEmpty ? tr('Wpisz model', 'Enter a model') : null)),
+          Text(tr('Nazwa modelu', 'Model name'), style: const TextStyle(fontWeight: FontWeight.w500)),
+          const SizedBox(height: 8),
+          Semantics(label: tr('Nazwa modelu', 'Model name'), child: TextField(controller: model, maxLength: 64,
+            onChanged: (_) => setState(() {}), decoration: InputDecoration(counterText: '',
+              errorText: title.isEmpty ? tr('Wpisz model', 'Enter a model') : null))),
           if (widget.hardware.isNotEmpty && title != widget.hardware) TextButton(
             onPressed: () => setState(() => model.text = widget.hardware),
             child: Text('${tr("Przywróć", "Restore")}: ${widget.hardware}')),
