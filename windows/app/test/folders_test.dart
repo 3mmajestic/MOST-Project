@@ -25,6 +25,35 @@ void main() {
     expect(folderZipName('D:\\faktura\u202Egpj.exe'), 'Folder.zip');
   });
 
+  test('Packing a drive passes its absolute root to the directory listing', () async {
+    final root = await Directory.systemTemp.createTemp('most-root-');
+    addTearDown(() => root.delete(recursive: true));
+    final script = File.fromUri(root.uri.resolve('pack.ps1'));
+    final zip = File.fromUri(root.uri.resolve('Folder.zip'));
+    await File.fromUri(root.uri.resolve('job.json')).writeAsString(jsonEncode({
+      'source': r'D:\', 'target': zip.path, 'base': 'Folder',
+    }));
+    // Stub both filesystem commands. Never enumerate a real drive, even
+    // when the script incorrectly turns the root into a drive-relative path.
+    await script.writeAsString(r"""
+function Get-Item([string]$LiteralPath, [switch]$Force) {
+  [pscustomobject]@{ FullName = $LiteralPath }
+}
+function Get-ChildItem([string]$LiteralPath, [switch]$Force) {
+  if ($LiteralPath -cne 'D:\') { throw "Wrong root: $LiteralPath" }
+}
+""" + folderPackScript);
+    final shell = Platform.isWindows
+        ? '${Platform.environment['SystemRoot']}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
+        : 'pwsh';
+    final result = await Process.run(shell, [
+      '-NoProfile', '-NonInteractive', if (Platform.isWindows) ...['-ExecutionPolicy', 'Bypass'],
+      '-File', script.path,
+    ]);
+    expect(result.exitCode, 0, reason: result.stderr.toString());
+    expect(_contains(await zip.readAsBytes(), utf8.encode('Folder/')), isTrue);
+  }, skip: !Platform.isWindows && Platform.environment['MOST_TEST_PWSH'] != '1');
+
   test('A folder is packed with forward slashes, empty folders kept', () async {
     if (!Platform.isWindows) return;
     final root = await Directory.systemTemp.createTemp('most-folder-');
