@@ -126,7 +126,7 @@ Future<bool> verifyUpdateSignature(List<int> spki, List<int> signature, List<int
 //    under a running MOST, and MOST cannot be started half way.
 // 3. Files the package replaces are copied to previous\, and plan.txt lists
 //    every change with its checksums. Only then does the folder change.
-// 4. New files are first written next to the old ones as *.flit-new. The
+// 4. New files are first written next to the old ones with a unique suffix. The
 //    replacement itself is then a series of quick renames.
 // 5. After an error the previous files come back and the added ones go.
 //    -Recover does the same after a power cut, as often as needed.
@@ -142,7 +142,8 @@ $log = Join-Path $work 'update.log'
 $plan = Join-Path $work 'plan.txt'
 $stage = Join-Path $work 'files'
 $backup = Join-Path $work 'previous'
-$suffix = '.flit-new'
+$suffix = '.flit-' + [Guid]::NewGuid().ToString('N')
+$prepared = @{}
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 try {
@@ -156,16 +157,18 @@ $word = if ($Recover) { 'recover' } else { 'started' }
 # Written to the disk itself before the name appears.
 function Write-Durable([string]$path, [string]$text) {
   $bytes = $utf8.GetBytes($text)
-  $stream = New-Object System.IO.FileStream("$path.tmp", 'Create', 'Write', 'None')
+  $temp = "$path." + [Guid]::NewGuid().ToString('N')
+  $stream = New-Object System.IO.FileStream($temp, 'CreateNew', 'Write', 'None')
   try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
-  [System.IO.File]::Move("$path.tmp", $path)
+  [System.IO.File]::Move($temp, $path)
 }
 
 function Copy-Durable([string]$source, [string]$copy) {
   $null = [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($copy))
   $reader = New-Object System.IO.FileStream($source, 'Open', 'Read', 'ReadWrite, Delete')
   try {
-    $writer = New-Object System.IO.FileStream($copy, 'Create', 'Write', 'None')
+    $writer = New-Object System.IO.FileStream($copy, 'CreateNew', 'Write', 'None')
+    $prepared[$copy] = $true
     try { $reader.CopyTo($writer); $writer.Flush($true) } finally { $writer.Dispose() }
   } finally { $reader.Dispose() }
 }
@@ -197,10 +200,15 @@ function Move-Over([string]$path) {
     if ($attributes -band [System.IO.FileAttributes]::ReadOnly) { [System.IO.File]::SetAttributes($path, 'Normal') }
   }
   [Microsoft.VisualBasic.FileIO.FileSystem]::MoveFile("$path$suffix", $path, $true)
+  $prepared.Remove("$path$suffix")
 }
 
 function Remove-Prepared([string]$path) {
-  if ([System.IO.File]::Exists("$path$suffix")) { [System.IO.File]::Delete("$path$suffix") }
+  $temp = "$path$suffix"
+  if ($prepared.ContainsKey($temp)) {
+    [System.IO.File]::Delete($temp)
+    $prepared.Remove($temp)
+  }
 }
 
 # Returns the files that could not be brought back.
@@ -217,8 +225,16 @@ function Restore-Previous($rows) {
           if ($now -ne $row.Old) {
             $copy = Join-Path $backup $row.Name
             if ((Get-Sum $copy) -ne $row.Old) { throw 'The saved copy is damaged.' }
-            Copy-Durable $copy "$path$suffix"
-            Move-Over $path
+            # A partial copy from a previous recovery has no verifiable
+            # owner. Keep it and use a free slot under the plan nonce.
+            $base = $suffix
+            for ($slot = 1; [IO.File]::Exists("$path$suffix"); $slot++) {
+              $suffix = "$base.$slot"
+            }
+            try {
+              Copy-Durable $copy "$path$suffix"
+              Move-Over $path
+            } finally { Remove-Prepared $path }
             if ((Get-Sum $path) -ne $row.Old) { throw 'The restored file differs.' }
           }
         } elseif ($now -and $now -eq $row.New) {
@@ -259,10 +275,24 @@ try {
   }
   $reason = 'error'
   if ($Recover) {
-    $rows = @(foreach ($line in [System.IO.File]::ReadAllLines($plan, $utf8)) {
+    $lines = [System.IO.File]::ReadAllLines($plan, $utf8)
+    # 0.1.31 had no nonce. Restore its backups, never assume a fixed
+    # .flit-new file belongs to us.
+    $nonce = $lines | Where-Object { $_ -cmatch '^suffix=\.flit-[0-9a-f]{32}$' } | Select-Object -First 1
+    if ($nonce) { $suffix = $nonce.Substring(7) }
+    $rows = @(foreach ($line in $lines) {
       $part = $line.Split('|')
       if ($part.Count -eq 4) { [pscustomobject]@{ Kind = $part[0]; Old = $part[1]; New = $part[2]; Name = $part[3] } }
     })
+    if ($nonce) {
+      foreach ($row in $rows) {
+        if ($row.Kind -eq 'file' -and $row.Old -ne $row.New) {
+          $temp = (Join-Path $Target $row.Name) + $suffix
+          $sum = Get-Sum $temp
+          if ($sum -and ($sum -eq $row.New -or $sum -eq $row.Old)) { $prepared[$temp] = $true }
+        }
+      }
+    }
     $left = @($rows | Where-Object { $_.Kind -eq 'file' -and (Get-Sum (Join-Path $Target $_.Name)) -ne $_.New })
     if ($left.Count -gt 0) { throw 'The update was interrupted.' }
     foreach ($row in $rows) { if ($row.Kind -eq 'file') { Remove-Prepared (Join-Path $Target $row.Name) } }
@@ -317,7 +347,7 @@ try {
       }
       $list += [pscustomobject]@{ Kind = 'file'; Old = $sum; New = (Get-Sum $file); Name = $name }
     }
-    $text = "flit-update 1`nfrom=$From`nto=$To`ntarget=$Target`n"
+    $text = "flit-update 1`nfrom=$From`nto=$To`ntarget=$Target`nsuffix=$suffix`n"
     foreach ($row in $list) { $text += "$($row.Kind)|$($row.Old)|$($row.New)|$($row.Name)`n" }
     Write-Durable $plan $text
     # From here on an error means: put everything back.
@@ -325,7 +355,7 @@ try {
     $files = @($rows | Where-Object { $_.Kind -eq 'file' -and $_.Old -ne $_.New })
     foreach ($row in $files) {
       $path = Join-Path $Target $row.Name
-      Invoke-Retry 10 { Copy-Durable (Join-Path $stage $row.Name) "$path$suffix" }
+      Invoke-Retry 10 { Remove-Prepared $path; Copy-Durable (Join-Path $stage $row.Name) "$path$suffix" }
     }
     foreach ($row in $files) {
       $path = Join-Path $Target $row.Name
@@ -378,7 +408,7 @@ String launcherScript({required String script, required int processId, required 
   final command = '"$shell" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden '
       '-File "${_commandPath(script)}" -ProcessId $processId -Package "${_commandPath(package)}" '
       '-Target "${_commandPath(target)}" -Exe "$exe" -From $from -To $to${recover ? ' -Recover' : ''}';
-  return '''
+  return '''\ufeff
 \$startup = New-CimInstance -CimClass (Get-CimClass -ClassName Win32_ProcessStartup) -ClientOnly -Property @{ ShowWindow = [uint16]0 }
 \$result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${quoted(command)}'; ProcessStartupInformation = \$startup }
 exit [int]\$result.ReturnValue
@@ -499,7 +529,7 @@ class UpdatePlan {
     }
     final from = int.tryParse(value('from') ?? ''), to = int.tryParse(value('to') ?? '');
     final target = value('target');
-    return from == null || to == null || target == null ? null : UpdatePlan(from, to, target);
+    return from == null || to == null || target == null || target.isEmpty ? null : UpdatePlan(from, to, target);
   }
 
   // Another copy of MOST, in another folder, is not this one's business.
@@ -617,14 +647,12 @@ class UpdateController extends ChangeNotifier {
       }
       final dir = folder;
       if (await scriptRunning(dir)) throw const FileSystemException('An update is still running');
-      final plan = await readPlan(dir);
-      if (plan != null && plan.isFor(File(Platform.resolvedExecutable).parent.path)
-          && !await File(_inside(dir, 'update.log')).exists()) {
-        // The saved files of an unfinished update are still needed.
-        showIncomplete();
+      final blocked = await prepareDownload(dir, File(Platform.resolvedExecutable).parent.path);
+      pendingTarget = blocked == 'pending' ? (await readPlan(dir))?.target : null;
+      if (blocked != null) {
+        _set(UpdatePhase.failed, problem: blocked);
         return;
       }
-      if (await dir.exists()) await dir.delete(recursive: true);
       await dir.create(recursive: true);
       file = File('${dir.path}${Platform.pathSeparator}MOST-${target.build}.zip');
       final request = await client.getUrl(target.package);
@@ -714,9 +742,7 @@ class UpdateController extends ChangeNotifier {
       return 'changed';
     }
     try {
-      final probe = File(_inside(File(Platform.resolvedExecutable).parent, '.most-write-test'));
-      await probe.writeAsString('');
-      await probe.delete();
+      await probeWrite(File(Platform.resolvedExecutable).parent);
     } catch (_) {
       return 'readonly';
     }
@@ -726,6 +752,14 @@ class UpdateController extends ChangeNotifier {
       // Only a hint for the worst case.
     }
     return _launch(file, from: appBuild, to: next.build);
+  }
+
+  static Future<void> probeWrite(Directory target) async {
+    final random = Random.secure();
+    final id = List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    final probe = File(_inside(target, '.most-write-$id'));
+    await probe.create(exclusive: true);
+    await probe.delete();
   }
 
   static String _inside(Directory dir, String name) => '${dir.path}${Platform.pathSeparator}$name';
@@ -783,12 +817,61 @@ class UpdateController extends ChangeNotifier {
   }
 
   static Future<UpdatePlan?> readPlan(Directory dir) async {
+    final file = File(_inside(dir, 'plan.txt'));
+    if (!await file.exists()) return null;
+    final bytes = await file.readAsBytes(); // Let an I/O failure stop cleanup.
     try {
-      final file = File(_inside(dir, 'plan.txt'));
-      return await file.exists() ? UpdatePlan.parse(await file.readAsString()) : null;
-    } catch (_) {
+      return UpdatePlan.parse(utf8.decode(bytes));
+    } on FormatException {
       return null;
     }
+  }
+
+  // Keep the entire workspace when recovery is no longer possible.
+  static Future<void> _archive(Directory dir) async {
+    final archive = await dir.parent.createTemp('update-backup-');
+    await dir.rename(_inside(archive, 'update'));
+  }
+
+  String? pendingTarget;
+
+  // Every portable copy uses the same workspace. Never infer that a target
+  // is gone just because the drive is offline or the folder is inaccessible.
+  static Future<String?> prepareDownload(Directory dir, String target) async {
+    if (!await dir.exists()) return null;
+    final planFile = File(_inside(dir, 'plan.txt'));
+    if (await planFile.exists()) {
+      final plan = await readPlan(dir);
+      if (plan == null) {
+        await _archive(dir);
+        return null;
+      }
+      final log = File(_inside(dir, 'update.log'));
+      final status = await log.exists() ? (await log.readAsString()).trim().split(RegExp(r'\s+')).first : '';
+      if (status != 'restored' && status != 'replaced') {
+        if (plan.isFor(target)) return 'incomplete';
+        if (!await _removed(Directory(plan.target))) return 'pending';
+      }
+    }
+    await dir.delete(recursive: true);
+    return null;
+  }
+
+  static Future<bool> _removed(Directory folder) async {
+    try {
+      while (!await folder.exists()) {
+        final parent = folder.parent;
+        if (parent.path == folder.path) return false;
+        if (await parent.exists()) {
+          return !await parent.list(followLinks: false).any((entry) =>
+              entry.path.toLowerCase() == folder.path.toLowerCase());
+        }
+        folder = parent;
+      }
+    } on FileSystemException {
+      return false;
+    }
+    return false;
   }
 
   // The plan goes first: without it nothing is left to recover.
@@ -818,8 +901,7 @@ class UpdateController extends ChangeNotifier {
         return false;
       }
       if (appBuild != plan.from && appBuild != plan.to) {
-        // Another version was unpacked here since then.
-        await _clear(dir);
+        // A different build cannot safely settle the previous plan.
         return false;
       }
       return await _launch(File(_inside(dir, 'MOST-${plan.to}.zip')), from: plan.from, to: plan.to, recover: true) == null;
@@ -842,9 +924,17 @@ class UpdateController extends ChangeNotifier {
       if (await scriptRunning(work)) return null;
       final log = File(_inside(work, 'update.log'));
       final plan = await readPlan(work);
+      if (plan == null && await File(_inside(work, 'plan.txt')).exists()) {
+        await _archive(work);
+        return 'failed';
+      }
       if (plan != null && !plan.isFor(target ?? File(Platform.resolvedExecutable).parent.path)) return null;
       if (!await log.exists()) {
-        if (plan != null) return 'incomplete';
+        if (plan != null) {
+          if (build == plan.from || build == plan.to) return 'incomplete';
+          await _archive(work);
+          return 'failed';
+        }
         final marker = File(_inside(work, 'started'));
         if (!await marker.exists()) return null;
         // The script of MOST 0.1.30 and older has no 'running' and no plan. It
@@ -863,6 +953,10 @@ class UpdateController extends ChangeNotifier {
         'restored' || 'incomplete' || 'cancelled' => words.first,
         _ => 'failed',
       };
+      if (plan != null && result == 'failed' && words.first != 'replaced') {
+        await _archive(work);
+        return result;
+      }
       if (result == 'incomplete') {
         // The saved files stay, and so does the log for whoever looks into it.
         await log.rename(_inside(work, 'update-failed.log'));
@@ -968,6 +1062,10 @@ extension _Updates on MostHomeState {
           'Downloaded $label and verified its signature. Flit will close briefly and restart.'),
       UpdatePhase.installing => tr('Uruchamianie instalacji…', 'Starting the installation…'),
       UpdatePhase.failed => switch (u.problem) {
+        'pending' => tr('Otwórz Flit w folderze poprzedniej aktualizacji: ${u.pendingTarget}. '
+            'Jeśli ta kopia nie jest już potrzebna, zabezpiecz swoje pliki, w tym Data, zmień nazwę starego folderu i spróbuj ponownie.',
+            'Open Flit in the previous update folder: ${u.pendingTarget}. '
+            'If you no longer need that copy, back up your files including Data, rename the old folder and try again.'),
         'incomplete' => updateHelp(),
         'checksum' => tr('Pobrany plik jest uszkodzony (niezgodna suma SHA-256). Nic nie zainstalowano.',
           'The download is damaged (SHA-256 mismatch). Nothing was installed.'),

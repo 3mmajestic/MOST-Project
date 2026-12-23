@@ -125,10 +125,11 @@ void main() {
   });
 
   test('The launcher starts the script through WMI with quoted paths', () {
-    final launcher = launcherScript(script: r"C:\Users\O'Neil\AppData\Local\MOST\update\apply-update.ps1",
+    final launcher = launcherScript(script: r"C:\Users\Łódź\O'Neil\AppData\Local\MOST\update\apply-update.ps1",
       processId: 4242, package: r'C:\Users\a b\MOST-24.zip', target: r'D:\Apps\MOST app', exe: 'most.exe');
     expect(launcher, contains('Invoke-CimMethod -ClassName Win32_Process -MethodName Create'));
-    expect(launcher, contains("O''Neil"));
+    expect(utf8.encode(launcher).take(3), [0xef, 0xbb, 0xbf]);
+    expect(launcher, contains(r"Łódź\O''Neil"));
     expect(launcher, contains('-ProcessId 4242'));
     expect(launcher, contains(r'-Target "D:\Apps\MOST app"'));
     expect(launcher, contains(r'exit [int]$result.ReturnValue'));
@@ -157,6 +158,59 @@ void main() {
     Future<String?> result({int build = 46}) =>
         UpdateController.lastResult(dir: work, target: app.path, build: build);
 
+    test('downloads preserve pending plans across copies until the target is gone', () async {
+      await plan();
+      await write('most-copy', 'old');
+      for (final log in ['', 'incomplete\r\nmost.exe']) {
+        if (log.isNotEmpty) await write('update.log', log);
+        expect(await UpdateController.prepareDownload(work, root.path), 'pending');
+        expect(await UpdateController.prepareDownload(work, app.path), 'incomplete');
+        expect(File('${work.path}/most-copy').readAsStringSync(), 'old');
+      }
+      await app.delete();
+      expect(await UpdateController.prepareDownload(work, root.path), isNull);
+      expect(work.existsSync(), isFalse);
+    });
+
+    for (final startup in [true, false]) {
+      test('archive a broken plan (startup: $startup)', () async {
+        await write('plan.txt', 'flit-update 1');
+        await write('started', 'started');
+        if (startup) expect(await result(), 'failed');
+        expect(await UpdateController.prepareDownload(work, app.path), isNull);
+        expect(await result(), isNull);
+        final archived = (await root.list(recursive: true).toList()).whereType<File>();
+        expect(archived.any((f) => f.readAsStringSync() == 'flit-update 1'), isTrue);
+      });
+    }
+
+    for (final (build, replaced) in [(48, false), (48, true), (45, true)]) {
+      test('manual ZIP $build after replaced=$replaced frees the workspace', () async {
+        await plan();
+        if (replaced) await write('update.log', 'replaced');
+        expect(await result(build: build), 'failed');
+        expect(await result(build: build), isNull);
+        expect(await UpdateController.prepareDownload(work, app.path), isNull);
+      });
+    }
+
+    test('verified replacement never blocks another download', () async {
+      for (final path in [app.path, root.path]) {
+        await work.create();
+        await plan();
+        await write('update.log', 'replaced');
+        expect(await UpdateController.prepareDownload(work, path), isNull);
+      }
+    });
+
+    test('a write probe never reuses a user file', () async {
+      final existing = File('${app.path}/.most-write-test');
+      await existing.writeAsString('mine');
+      await UpdateController.probeWrite(app);
+      expect(await existing.readAsString(), 'mine');
+      expect(await app.list().length, 1);
+    });
+
     test('only the new version itself confirms the update', () async {
       await plan();
       await write('update.log', 'replaced');
@@ -166,6 +220,7 @@ void main() {
       await plan();
       await write('update.log', 'replaced');
       expect(await result(build: 45), 'failed');
+      expect(work.existsSync(), isFalse);
     });
 
     test('says what happened to the files', () async {
@@ -280,6 +335,49 @@ void main() {
     };
 
     String read(String name) => File('${app.path}\\$name').readAsStringSync();
+
+    test('PowerShell 5 reads the launcher path with accents and an apostrophe', () async {
+      final script = File('${work.path}\\start-update.ps1');
+      final path = "${app.path}\\Łódź\\O'Neil";
+      final source = launcherScript(script: 'test.ps1', processId: 1, package: 'test.zip',
+          target: path, exe: 'most.exe');
+      // Read the command as a PowerShell string without invoking WMI.
+      final literal = source.split('CommandLine = ').last.split('; ProcessStartupInformation').first;
+      await script.writeAsString('${source[0]}[IO.File]::WriteAllText((Join-Path \$PSScriptRoot "out"), $literal)');
+      final run = await Process.run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script.path]);
+      expect(run.exitCode, 0, reason: '${run.stderr}');
+      expect(await File('${work.path}\\out').readAsString(), contains(path));
+    });
+
+    test('a partial temp file cannot block the next recovery', () async {
+      final zip = await package({'most.exe': 'new exe'});
+      expect(await apply(zip), 'replaced');
+      final plan = await File('${work.path}\\plan.txt').readAsString();
+      final suffix = RegExp(r'suffix=(\.flit-[a-f0-9]{32})').firstMatch(plan)![1]!;
+      final other = File('${app.path}\\most.exe$suffix');
+      await other.writeAsString('partial');
+      await File('${work.path}\\update.log').delete();
+      await File('${app.path}\\most.exe').delete();
+      expect(await apply(zip, recover: true), startsWith('restored'));
+      expect(read('most.exe'), 'old exe');
+      expect(await other.readAsString(), 'partial');
+    });
+
+    test('a legacy plan restores the app without claiming a fixed suffix', () async {
+      final zip = await package({'most.exe': 'new exe'});
+      await File('${app.path}\\most.exe.flit-new').writeAsString('mine');
+      expect(await apply(zip), 'replaced');
+      final plan = File('${work.path}\\plan.txt');
+      final text = await plan.readAsString();
+      final nonce = RegExp(r'^suffix=\.flit-[a-f0-9]{32}\n', multiLine: true);
+      expect(nonce.hasMatch(text), isTrue);
+      await plan.writeAsString(text.replaceFirst(nonce, ''));
+      await File('${work.path}\\update.log').delete();
+      await File('${app.path}\\most.exe').delete();
+      expect(await apply(zip, recover: true), startsWith('restored'));
+      expect(read('most.exe'), 'old exe');
+      expect(read('most.exe.flit-new'), 'mine');
+    });
 
     test('replaces the app files and keeps Data, portable.flag and user files', () async {
       final log = await apply(await package({'most.exe': 'new exe', 'data\\app.so': 'new app', 'extra.dll': 'new'}));
