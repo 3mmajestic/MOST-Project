@@ -526,8 +526,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   // Platform side of the screens (screens.dart).
   // The code is known but not shown yet (session_flow.dart).
   bool codeHeld = false;
-  // Tapped a device while something waited: it goes there once confirmed.
-  bool sendOnConnect = false;
+  // Tapped a device while something waited: this goes there once confirmed.
+  Waiting? sendOnConnect;
   // Files added during a transfer follow it.
   final following = <PlatformFile>[];
   // A text written before a device was chosen.
@@ -646,7 +646,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
 
   void attachConnection(Socket client, {required bool initiator}) {
     connection = client;
-    if (!initiator) sendOnConnect = false;
+    if (!initiator) sendOnConnect = null;
     // Keeps the session alive in the background and with the screen locked.
     unawaited(setTransferService(false));
     pulse();
@@ -689,7 +689,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     if (notify) networkLog(translate(reason));
     resetHandshake();
     leaveSession();
-    sendOnConnect = false;
+    sendOnConnect = null;
     connection?.destroy();
     connection = null;
     unawaited(setTransferService(false));
@@ -706,7 +706,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   void closeConnectionTransport() {
     resetHandshake();
     leaveSession();
-    sendOnConnect = false;
+    sendOnConnect = null;
     connectionGeneration++;
     connecting = false;
     connection?.destroy();

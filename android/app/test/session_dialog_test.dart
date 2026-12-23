@@ -56,7 +56,7 @@ class _PhoneState extends MostHomeState {
   // Another device connected to this one.
   void attachIncoming() {
     connect(approved: true);
-    sendOnConnect = false;
+    sendOnConnect = null;
   }
 
   _Client connect({bool approved = false, bool codeReady = true}) {
@@ -421,6 +421,91 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.files, hasLength(1));
     expect(state.shownPage, isEmpty);
+  });
+
+  testWidgets('What is added after the tap never goes to that device', (tester) async {
+    final state = await _mount(tester);
+    PlatformFile file(String name) => PlatformFile(name: name, size: 1, bytes: Uint8List(1));
+    var rows = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(androidChannel,
+        (call) async => call.method == 'sharedItems' ? rows : null);
+    state.socket = _Udp();
+    state.peers['a'] = ('Laptop salon', '192.168.1.24', DateTime.now());
+    // Records what goes out, not only its kind.
+    final texts = <Object?>[];
+    void confirm() {
+      final plain = state.sendFrame!;
+      state.update(() {
+        state.approval.local = state.approval.remote = true;
+        state.sendFrame = (message) {
+          if (message['type'] == 'text') texts.add(message['text']);
+          return plain(message);
+        };
+      });
+      state.sessionReady();
+    }
+
+    // Only a file waits. Before the code is confirmed another app shares a text.
+    final first = file('a.txt'), second = file('b.txt');
+    state.addFiles([first]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('peer-a')));
+    await tester.pumpAndSettle();
+    rows = [{'text': 'prywatna notatka'}];
+    await state.importShared();
+    state.addFiles([second]);
+    await tester.pumpAndSettle();
+    confirm();
+    await tester.pumpAndSettle();
+    expect(texts, isEmpty);
+    expect(state.sent, ['offer']);
+    expect(state.batch, [first]);
+    expect(state.waitingText, 'prywatna notatka');
+    expect(state.waitingFiles, [second]);
+    state.closeConnectionTransport();
+    await tester.pumpAndSettle();
+
+    // A text waits and another one joins it: only the first one goes.
+    state.sent.clear();
+    state.update(() { state.files.clear(); state.waitingText = 'jeden'; });
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('peer-a')));
+    await tester.pumpAndSettle();
+    rows = [{'text': 'dwa'}];
+    await state.importShared();
+    expect(state.waitingText, 'jeden\ndwa');
+    confirm();
+    await tester.pumpAndSettle();
+    expect(texts, ['jeden']);
+    expect(state.waitingText, 'dwa');
+    state.closeConnectionTransport();
+    await tester.pumpAndSettle();
+
+    // Taken back before the confirmation: nothing goes.
+    texts.clear();
+    state.sent.clear();
+    state.addFiles([first]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('peer-a')));
+    await tester.pumpAndSettle();
+    state.update(() { state.files.clear(); state.waitingText = null; });
+    confirm();
+    await tester.pumpAndSettle();
+    expect(state.sent, isEmpty);
+
+    // A text shared while the first one is on its way is kept.
+    final gate = Completer<void>();
+    state.update(() {
+      state.waitingText = 'jeden';
+      state.sendFrame = (message) => gate.future;
+    });
+    final sending = state.sendWaiting(state.waitingNow!);
+    state.putText('dwa');
+    gate.complete();
+    await sending;
+    expect(state.waitingText, 'dwa');
+    state.closeConnectionTransport();
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('Files added on the way follow, others wait for a tap of their own', (tester) async {

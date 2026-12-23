@@ -691,8 +691,8 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   // Platform side of the screens (screens.dart).
   // The code is known but not shown yet (session_flow.dart).
   bool codeHeld = false;
-  // Tapped a device while something waited: it goes there once confirmed.
-  bool sendOnConnect = false;
+  // Tapped a device while something waited: this goes there once confirmed.
+  Waiting? sendOnConnect;
   // Files added during a transfer follow it.
   final following = <PlatformFile>[];
   // A text written before a device was chosen.
@@ -778,7 +778,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
 
   void attachConnection(Socket client, {required bool initiator}) {
     connection = client;
-    if (!initiator) sendOnConnect = false;
+    if (!initiator) sendOnConnect = null;
     resetHandshake();
     setState(() => connectionStatus = 'Uzgadnianie kluczy…');
     unawaited(runHandshake(client, initiator));
@@ -816,7 +816,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     if (transferPhase != 'idle' && transferPhase != 'done') _notify('stopped');
     resetHandshake();
     leaveSession();
-    sendOnConnect = false;
+    sendOnConnect = null;
     connection?.destroy();
     connection = null;
     if (mounted) {
@@ -827,7 +827,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   void closeConnectionTransport() {
     resetHandshake();
     leaveSession();
-    sendOnConnect = false;
+    sendOnConnect = null;
     connectionGeneration++;
     connecting = false;
     connection?.destroy();
