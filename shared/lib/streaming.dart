@@ -132,14 +132,34 @@ class _PartialFile {
     return _pending = _open();
   }
 
-  Future<void> write(List<int> data) {
+  // Only large binary downloads batch writes. Reuse one buffer and keep
+  // the existing single outstanding disk operation, even during cleanup.
+  Uint8List? _buffer;
+  int _used = 0;
+
+  Future<void> write(List<int> data, {bool batch = false}) {
     if (_cleanup != null) throw const FormatException('Cancelled');
-    return _pending = _write(data);
+    return _pending = _write(data, batch);
   }
 
-  Future<void> _write(List<int> data) async {
-    await _open();
-    await _writer!.writeFrom(data);
+  Future<void> _write(List<int> data, bool batch) async {
+    if (_writer == null) await _open();
+    if (!batch) {
+      await _writer!.writeFrom(data);
+      return;
+    }
+    final buffer = _buffer ??= Uint8List(4 * binaryChunkBytes);
+    if (_used + data.length > buffer.length) await _drain();
+    buffer.setRange(_used, _used + data.length, data);
+    _used += data.length;
+    if (_used == buffer.length) await _drain();
+  }
+
+  Future<void> _drain() async {
+    if (_used == 0) return;
+    final count = _used;
+    _used = 0; // A failed write may be partial. Never append it twice.
+    await _writer!.writeFrom(_buffer!, 0, count);
   }
 
   Future<void> finish() {
@@ -149,6 +169,7 @@ class _PartialFile {
 
   Future<void> _finish() async {
     await _open();
+    await _drain();
     await _writer!.flush();
     await _writer!.close();
     _writer = null;
@@ -225,6 +246,11 @@ class _PartialFile {
   Future<void> _discard() async {
     try { await _pending; } catch (_) { /* Already reported by the caller. */ }
     if (_committed) return;
+    // A disconnect keeps the exact prefix. A cancellation discards it.
+    if (_kept) {
+      try { await _drain(); } on FileSystemException { /* Resume from the actual file length. */ }
+    }
+    _buffer = null;
     try { await _writer?.close(); } on FileSystemException { /* Best effort. */ }
     _writer = null;
     if (_kept) return;
@@ -476,7 +502,7 @@ class IncomingFile {
       append(offset, data);
     } else {
       _validate(offset, data);
-      await part.write(data);
+      await part.write(data, batch: binary && size >= FileDigest.backgroundBytes);
       await _hash.add(data);
       length += data.length;
     }
