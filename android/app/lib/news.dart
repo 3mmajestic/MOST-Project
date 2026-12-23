@@ -14,6 +14,10 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.3.35-dev', '23.12.2026', [
+    ('Szybsze odbieranie dużych plików: Flit dużo sprawniej sprawdza, czy plik dotarł w całości. Samo sprawdzanie jest tak samo dokładne jak wcześniej. Ile zyskasz, zależy od sieci i urządzeń.',
+      'Faster receiving of large files: Flit checks much more efficiently that a file arrived complete. The check itself is as strict as before. How much you gain depends on the network and the devices.'),
+  ]),
   ChangeEntry('0.3.34-dev', '23.12.2026', [
     ('Do urządzenia idzie tylko to, co czekało, gdy go dotykasz albo skanujesz jego kod QR. Plik albo tekst dodany później, także przed potwierdzeniem połączenia, zostaje na ekranie startowym i czeka na osobne dotknięcie.',
       'A device gets only what was waiting when you tapped it or scanned its QR code. A file or a text added later, also before the connection is confirmed, stays on the start screen and waits for a tap of its own.'),

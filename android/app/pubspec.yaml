@@ -1,7 +1,7 @@
 name: most
 description: Private local-network file sharing app for Android and desktop.
 publish_to: none
-version: 0.3.34-dev+46
+version: 0.3.35-dev+47
 
 environment:
   sdk: ">=3.8.1 <4.0.0"

@@ -64,7 +64,7 @@ void main() {
 // Largest exactly representable integer across JSON implementations.
 const maxFileBytes = 0x1fffffffffffff;
 const chunkBytes = 16 * 1024;
-const appVersion = '0.3.34-dev';
+const appVersion = '0.3.35-dev';
 
 bool validTransferName(String name) =>
     name.isNotEmpty &&
