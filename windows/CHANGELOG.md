@@ -1,5 +1,11 @@
 # Historia zmian MOST
 
+## 0.1.35-dev · v50 · 24.12.2026
+
+- Odbiór plików od 1 MiB w blokach binarnych: zapis na dysk przez jeden bufor 256 KiB zamiast osobno dla każdego bloku 64 KiB.
+- Końcówka trafia na dysk przed zamknięciem pliku i przy zachowaniu części do wznowienia. Po awaryjnym zamknięciu aplikacji wznowienie może przesłać ponownie do 256 KiB więcej.
+- Szyfrowanie, parowanie, SHA-256 i protokół transferu bez zmian.
+
 ## 0.1.34-dev · v49 · 23.12.2026
 
 - Pakowanie całego dysku zachowuje końcowy ukośnik (`D:\`). Bez niego PowerShell brał bieżący folder tego dysku.
