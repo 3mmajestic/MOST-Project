@@ -41,7 +41,7 @@ class TransferSource {
       if (_cancelled) throw const FormatException('Cancelled');
       if (known != null) return known;
     }
-    final hash = FileDigest(size: file.size);
+    final hash = FileDigest(size: file.size, fast: true);
     var count = 0;
     final needsSpool = file.path == null && file.bytes == null;
     if (needsSpool) _spool = _PartialFile(Directory.systemTemp);
@@ -237,15 +237,17 @@ class _PartialFile {
 // SHA-256 of a file, computed on a background isolate for files of at least
 // [backgroundBytes], so hashing runs on another CPU core in parallel with
 // reading, decryption and the socket. Small files are hashed inline, which
-// avoids the cost of starting an isolate. The digest is the same Dart
-// SHA-256 as in older versions, so offers stay compatible.
+// avoids the cost of starting an isolate. The digest is the same SHA-256 as
+// in older versions, so offers stay compatible.
+// [fast]: transfers let the isolate use BoringSSL (webcrypto) and the CPU's
+// crypto instructions. The Dart SHA-256 was the slowest stage of receiving.
 // add() waits while more than [window] bytes are queued, so a fast disk
 // or network cannot grow memory use. Each chunk is copied to the worker,
 // so callers may reuse their buffers.
 class FileDigest {
-  FileDigest({int size = 0}) {
+  FileDigest({int size = 0, bool fast = false}) {
     if (size >= backgroundBytes) {
-      _worker = _DigestWorker.start()..ignore();
+      _worker = _DigestWorker.start(fast)..ignore();
     } else {
       _sink = Sha256().newHashSink();
     }
@@ -292,7 +294,51 @@ class FileDigest {
   }
 }
 
-void _digestMain(SendPort output) {
+// webcrypto hashes a stream in 4 KiB pieces, data.skip(i).take(n). On a plain
+// Uint8List those are lazy iterables, copied byte by byte: as slow as Dart
+// SHA-256 (the attempt of 0.1.6). These views are copied as whole blocks.
+class HashBlock extends ListBase<int> {
+  HashBlock(this._data);
+  final Uint8List _data;
+  @override
+  int get length => _data.length;
+  @override
+  set length(int value) => throw UnsupportedError('Fixed length');
+  @override
+  int operator [](int index) => _data[index];
+  @override
+  void operator []=(int index, int value) => throw UnsupportedError('Read only');
+  @override
+  Iterable<int> skip(int count) => HashBlock(Uint8List.sublistView(_data, min(count, _data.length)));
+  @override
+  Iterable<int> take(int count) => Uint8List.sublistView(_data, 0, min(count, _data.length));
+}
+
+// False when the native library cannot be used here; Dart takes over.
+Future<bool> _nativeDigestWorks() async {
+  try {
+    return base64Encode(await native.Hash.sha256.digestBytes(utf8.encode('abc'))) ==
+        'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=';
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<void> _digestMain((SendPort, bool) args) async {
+  final (output, fast) = args;
+  if (fast && await _nativeDigestWorks()) {
+    final input = ReceivePort();
+    output.send(input.sendPort);
+    // A block counts as done when the hash asks for the next one.
+    Stream<List<int>> blocks() async* {
+      await for (final message in input) {
+        if (message is! Uint8List) return;
+        yield HashBlock(message);
+        output.send(message.length);
+      }
+    }
+    Isolate.exit(output, await native.Hash.sha256.digestStream(blocks()));
+  }
   final input = ReceivePort();
   final sink = Sha256().newHashSink();
   output.send(input.sendPort);
@@ -312,11 +358,11 @@ void _digestMain(SendPort output) {
 class _DigestWorker {
   _DigestWorker._(this._isolate, this._events, this._input);
 
-  static Future<_DigestWorker> start() async {
+  static Future<_DigestWorker> start(bool fast) async {
     final events = ReceivePort();
     final ready = Completer<SendPort>();
     _DigestWorker? worker;
-    final isolate = await Isolate.spawn(_digestMain, events.sendPort,
+    final isolate = await Isolate.spawn(_digestMain, (events.sendPort, fast),
         onError: events.sendPort, onExit: events.sendPort, debugName: 'most-sha256');
     events.listen((message) {
       if (message is SendPort) {
@@ -400,7 +446,7 @@ class IncomingFile {
   late final Uint8List bytes;
   int length = 0;
   _PartialFile? _part;
-  late final _hash = FileDigest(size: size);
+  late final _hash = FileDigest(size: size, fast: true);
 
   void _validate(Object? offset, List<int> data) {
     if (offset is! int || offset != length || data.isEmpty ||
@@ -523,7 +569,7 @@ class IncomingFile {
 //
 // Computed natively where the platform offers it (Android: the system
 // SHA-256 with the CPU's crypto instructions; Windows: CNG), otherwise with
-// the Dart digest on a background isolate. Started as soon as files are
+// FileDigest on a background isolate. Started as soon as files are
 // chosen, so the offer usually does not wait. Results are remembered per
 // path, size and modification time; a changed file is hashed again, and the
 // receiver still checks every byte against this digest.
@@ -577,10 +623,10 @@ class FileHashes {
       try {
         return await native(path, progress);
       } catch (_) {
-        // Fall back to the Dart digest below.
+        // Fall back to FileDigest below.
       }
     }
-    final digest = FileDigest(size: size);
+    final digest = FileDigest(size: size, fast: true);
     var count = 0;
     try {
       await for (final data in File(path).openRead()) {

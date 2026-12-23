@@ -13,8 +13,8 @@ import 'package:most/main.dart';
 Future<String> dartDigest(List<int> data) async =>
     base64Encode((await Sha256().hash(data)).bytes);
 
-Future<String> fileDigest(List<int> data, List<int> splits) async {
-  final digest = FileDigest(size: data.length);
+Future<String> fileDigest(List<int> data, List<int> splits, {bool fast = false}) async {
+  final digest = FileDigest(size: data.length, fast: fast);
   var offset = 0, i = 0;
   while (offset < data.length) {
     final size = min(splits[i++ % splits.length], data.length - offset);
@@ -45,9 +45,41 @@ void main() {
     }
   });
 
+  test('The native digest of transfers equals the Dart digest for any size and split', () async {
+    final random = Random(45875);
+    final data = Uint8List.fromList(List.generate(2 * 1024 * 1024 + 4097, (_) => random.nextInt(256)));
+    for (final size in [FileDigest.backgroundBytes, FileDigest.backgroundBytes + 1, data.length]) {
+      final input = Uint8List.sublistView(data, 0, size);
+      final expected = await dartDigest(input);
+      for (final splits in const [[65536], [4096], [4095, 1, 4097], [65537, 3], [1048576, 13]]) {
+        expect(await fileDigest(input, splits, fast: true), expected, reason: 'size $size, splits $splits');
+      }
+    }
+  });
+
+  test('The native digest covers a view into a larger buffer only', () async {
+    final whole = Uint8List.fromList(List.generate(FileDigest.backgroundBytes + 16, (i) => (i * 7) & 255));
+    final view = Uint8List.sublistView(whole, 8, whole.length - 8);
+    final digest = FileDigest(size: view.length, fast: true);
+    await digest.add(view);
+    expect(await digest.base64(), await dartDigest(view));
+  });
+
+  test('HashBlock hands out the same bytes as the list it wraps', () {
+    final data = Uint8List.fromList(List.generate(10000, (i) => (i * 13) & 255));
+    final block = HashBlock(data);
+    expect(block, data);
+    for (final offset in [0, 1, 4096, 9999, 10000, 10001]) {
+      final part = block.skip(offset).take(4096);
+      expect(part, isA<Uint8List>(), reason: 'copied as a block, not byte by byte');
+      expect(part, data.skip(offset).take(4096));
+    }
+    expect(() => block[0] = 1, throwsUnsupportedError);
+  });
+
   test('More data than the queue window keeps a bounded queue and the same result', () async {
     final block = Uint8List.fromList(List.generate(65536, (i) => (i * 31) % 251));
-    final digest = FileDigest(size: FileDigest.window * 3);
+    final digest = FileDigest(size: FileDigest.window * 3, fast: true);
     final reference = Sha256().newHashSink();
     final count = (FileDigest.window * 3) ~/ block.length + 5;
     for (var i = 0; i < count; i++) {
@@ -60,7 +92,7 @@ void main() {
 
   test('An abandoned or finished digest ignores late data without throwing', () async {
     for (final size in [1000, FileDigest.backgroundBytes]) {
-      final digest = FileDigest(size: size);
+      final digest = FileDigest(size: size, fast: true);
       await digest.add(Uint8List(1000));
       digest.abandon();
       digest.abandon();
