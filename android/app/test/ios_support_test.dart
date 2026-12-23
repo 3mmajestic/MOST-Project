@@ -1,7 +1,70 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-// iPhone discovery asks each address of the home network directly.
+// What the app does differently on an iPhone, played on a computer. Prepared
+// answers stand in for the native side (ios/app/AppDelegate.swift).
+
+class _Udp extends Fake implements RawDatagramSocket {
+  bool closed = false;
+  @override
+  void close() => closed = true;
+}
+
+class _Peer extends Fake implements Socket {
+  @override
+  InternetAddress get remoteAddress => InternetAddress('192.168.1.182');
+  @override
+  void destroy() {}
+}
+
+class _Phone extends MostHome {
+  const _Phone();
+  @override
+  State<MostHome> createState() => _PhoneState();
+}
+
+class _PhoneState extends MostHomeState {
+  int starts = 0;
+  @override
+  Future<void> startDiscovery() async => starts++;
+}
+
+typedef _Answers = Map<String, Object? Function(dynamic arguments)>;
+
+Future<void> _onIphone(WidgetTester tester, _Answers answers,
+    Future<void> Function(_PhoneState state, List<String> calls) body) async {
+  iphoneForTests = '/telefon';
+  addTearDown(() => iphoneForTests = null);
+  final calls = <String>[];
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(androidChannel, (call) async {
+    calls.add(call.method);
+    return answers[call.method]?.call(call.arguments);
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(androidChannel, null));
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(412, 880);
+  addTearDown(tester.view.reset);
+  SharedPreferences.setMockInitialValues({'onboarded': true, 'newsSeen': appVersion});
+  await tester.pumpWidget(const MaterialApp(home: _Phone()));
+  await tester.pumpAndSettle();
+  calls.clear();
+  await body(tester.state<_PhoneState>(find.byType(_Phone)), calls);
+  await tester.pumpWidget(const SizedBox.shrink());
+}
+
+// Lets the prepared answers arrive and the screen follow.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
 void main() {
   test('The neighbours are the /24 of each local address, without this phone', () {
     final hosts = neighbourAddresses(['192.168.1.20', '100.70.1.2', '8.8.8.8']);
@@ -10,5 +73,151 @@ void main() {
     expect(hosts, isNot(contains('192.168.1.20')));
     expect(hosts, isNot(contains('192.168.1.255')));
     expect(neighbourAddresses(const []), isEmpty);
+  });
+
+  test('The names that iOS gives to phones become the ones people know', () {
+    expect(iphoneModel('iPhone15,4'), 'iPhone 15');
+    expect(iphoneModel('iPhone18,4'), 'iPhone Air');
+    expect(iphoneModel('iPad14,1'), 'iPad');
+    for (final unknown in ['iPhone99,1', 'iPhone', 'arm64', '', null]) {
+      expect(iphoneModel(unknown), 'iPhone');
+    }
+    // Other devices accept such a name.
+    expect(PhoneProfile.clean(iphoneModel('iPhone12,8')), 'iPhone SE (2nd)');
+  });
+
+  test('Only a complete answer of the native side is a file', () {
+    final file = nativeFile({'path': '/telefon/a.txt', 'name': 'a.txt', 'size': 3})!;
+    expect((file.path, file.name, file.size), ('/telefon/a.txt', 'a.txt', 3));
+    for (final wrong in [null, 'a.txt', <String, Object>{}, {'path': '/a', 'name': 'a'}, {'path': '/a', 'name': 'a', 'size': '3'}]) {
+      expect(nativeFile(wrong), isNull);
+    }
+  });
+
+  testWidgets('A blocked local network is named and leads to the settings', (tester) async {
+    var sent = 0;
+    var denied = true;
+    await _onIphone(tester, {'udpSend': (_) => sent, 'localNetworkDenied': (_) => denied}, (state, calls) async {
+      state.update(() {
+        state.socket = _Udp();
+        state.addresses = ['192.168.1.20'];
+      });
+      state.announce();
+      await _settle(tester);
+      expect(calls, ['udpSend', 'localNetworkDenied']);
+      expect(state.discoveryStatus, iosNetworkDenied);
+      final settings = find.byKey(const ValueKey('network-settings'));
+      await tester.ensureVisible(settings);
+      await tester.tap(settings);
+      await _settle(tester);
+      expect(calls.last, 'openSettings');
+
+      // Allowed there: the next question to the whole network goes out at
+      // once, not after the usual fifteen seconds.
+      sent = 253;
+      denied = false;
+      calls.clear();
+      state.announce();
+      await _settle(tester);
+      expect(calls, ['udpSend', 'localNetworkDenied']);
+      expect(state.discoveryStatus, 'Wyszukiwanie aktywne');
+      expect(settings, findsNothing);
+
+      // With a device around there is nothing to ask about.
+      state.update(() => state.peers['a'] = ('Laptop', '192.168.1.30', DateTime.now()));
+      calls.clear();
+      state.iosAnnounce(sweep: true);
+      await _settle(tester);
+      expect(calls, ['udpSend']);
+    });
+  });
+
+  testWidgets('After a break the ports open again, unless discovery was turned off', (tester) async {
+    await _onIphone(tester, {}, (state, calls) async {
+      final first = _Udp();
+      state.socket = first;
+      state.iosLifecycle(AppLifecycleState.paused);
+      expect(first.closed, isTrue);
+      state.iosLifecycle(AppLifecycleState.resumed);
+      expect(state.starts, 1);
+
+      state.socket = _Udp();
+      state.iosLifecycle(AppLifecycleState.paused);
+      state.setVisible(false);
+      state.iosLifecycle(AppLifecycleState.resumed);
+      expect(state.starts, 1);
+
+      // A session keeps its ports, and they open again when it is over.
+      final second = _Udp();
+      state.socket = second;
+      state.connection = _Peer();
+      state.iosLifecycle(AppLifecycleState.paused);
+      state.iosLifecycle(AppLifecycleState.resumed);
+      expect(second.closed, isFalse);
+      expect(state.starts, 1);
+      state.connection = null;
+      unawaited(state.iosRestart());
+      expect(second.closed, isTrue);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(state.starts, 2);
+      expect(state.iosResume, isFalse);
+    });
+  });
+
+  testWidgets('Photos and files come as copies, and a missing one is reported', (tester) async {
+    Object? rows;
+    final asked = <Object?>[];
+    await _onIphone(tester, {'pickFiles': (arguments) {
+      asked.add(arguments['photos']);
+      return rows;
+    }}, (state, calls) async {
+      rows = [{'path': '/telefon/tmp/outgoing/1/IMG_1.HEIC', 'name': 'IMG_1.HEIC', 'size': 5}, <String, Object>{}];
+      unawaited(state.pickFolder());
+      expect(state.picking, isTrue);
+      await _settle(tester);
+      expect(state.picking, isFalse);
+      expect(state.files.single.path, '/telefon/tmp/outgoing/1/IMG_1.HEIC');
+      expect(find.text('Pominięto za duże lub niedostępne pliki.'), findsOneWidget);
+      // Closed without a choice.
+      rows = null;
+      unawaited(state.pick());
+      await _settle(tester);
+      expect(state.picking, isFalse);
+      expect(state.files, hasLength(1));
+      expect(asked, [true, false]);
+    });
+  });
+
+  testWidgets('A received file can go on to Photos or another app', (tester) async {
+    Object? shared;
+    var opens = true;
+    await _onIphone(tester, {'shareFiles': (arguments) {
+      shared = arguments['paths'];
+      return opens;
+    }}, (state, calls) async {
+      state.update(() {
+        state.socket = _Udp();
+        state.connection = _Peer();
+        state.approval.local = state.approval.remote = true;
+        state.sendFrame = (_) async {};
+        state.page = 'transfer';
+        state.incomingName = 'zdjęcie.heic';
+        state.receivedPaths.add(state.lastSavedPath = '/telefon/Documents/zdjęcie (2).heic');
+        state.transferPhase = 'done';
+        state.transferTotal = state.transferBytes = 5;
+      });
+      await _settle(tester);
+      expect(find.textContaining('zdjęcie (2).heic'), findsOneWidget);
+      final button = find.byKey(const ValueKey('open-saved'));
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await _settle(tester);
+      expect(shared, ['/telefon/Documents/zdjęcie (2).heic']);
+      expect(find.textContaining('Nie udało się otworzyć menu'), findsNothing);
+      opens = false;
+      await tester.tap(button);
+      await _settle(tester);
+      expect(find.textContaining('Nie udało się otworzyć menu'), findsOneWidget);
+    });
   });
 }

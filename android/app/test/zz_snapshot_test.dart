@@ -82,6 +82,13 @@ void _linked(MostHomeState s) {
   s.sentFiles[s.recent.first] = PlatformFile(name: 'wakacje.zip', path: '/x', size: 1);
 }
 
+// The same screens on an iPhone.
+void Function(MostHomeState s) _iphone(void Function(MostHomeState s) setup) => (s) {
+  iphoneForTests = '/x';
+  addTearDown(() => iphoneForTests = null);
+  setup(s);
+};
+
 void main() {
   final enabled = Platform.environment['MOST_SNAPSHOTS'] == '1';
   if (enabled) autoUpdateGoldenFiles = true;
@@ -237,6 +244,22 @@ void main() {
     }),
     '46_english': (phone, (s) { _nearby(s); _files(s); s.language = 'en'; }),
     '47_text_waits': (phone, (s) { _nearby(s); s.waitingText = 'https://example.com'; }),
+    '48_iphone_start': (phone, _iphone((s) { _nearby(s); _files(s); })),
+    '49_iphone_blocked': (phone, _iphone((s) {
+      s.socket = _Udp();
+      s.addresses = ['192.168.1.112'];
+      s.discoveryStatus = iosNetworkDenied;
+    })),
+    '50_iphone_received': (phone, _iphone((s) {
+      _linked(s);
+      s.page = 'transfer';
+      s.incomingName = 'IMG_4127.HEIC';
+      s.receivedPaths.add(s.lastSavedPath = '/x/Documents/IMG_4127 (2).HEIC');
+      s.transferPhase = 'done';
+      s.transferTotal = s.transferBytes = 3145728;
+    })),
+    '51_iphone_settings': (const Size(412, 2300), _iphone((s) => s.page = 'settings')),
+    '52_iphone_security': (const Size(412, 1500), _iphone((s) => s.page = 'security')),
     '32_transferdiag': (const Size(412, 1300), (s) {
       s.page = 'transferdiag';
       s.transferDiag.records.add(TransferRecord(sent: false, size: 1326291000, at: DateTime(2026, 12, 17))

@@ -427,18 +427,21 @@ extension Screens on MostHomeState {
   // Why nobody can be found, when it is this device's fault.
   String? get discoveryProblem {
     bool bad(String value) => value.startsWith('Nie udało') || value.startsWith('Port ') || value.startsWith('Błąd');
-    if (socket == null) return bad(discoveryStatus) ? discoveryStatus : null;
-    return connection == null && bad(connectionStatus) ? connectionStatus : null;
+    if (bad(discoveryStatus)) return discoveryStatus;
+    return socket != null && connection == null && bad(connectionStatus) ? connectionStatus : null;
   }
 
   Widget _discoveryNote(String? problem) {
     final look = Look.mode(light);
+    final fix = problem == null ? null : networkFix;
     return Padding(padding: const EdgeInsets.fromLTRB(10, 0, 0, 6), child: Row(children: [
       Expanded(child: Text(problem != null ? translate(problem)
           : tr('Nazwy pochodzą z sieci. Znane urządzenie potwierdza się kluczem, z nowym porównacie kod.',
               'Names come from the network. A known device proves its key; with a new one you compare a code.'),
         style: TextStyle(color: problem != null ? look.warn : look.muted, fontSize: 13, height: 1.4))),
-      IconButton(tooltip: tr('Odśwież', 'Refresh'), onPressed: socket == null ? null : () => unawaited(refreshDiscovery()),
+      if (fix != null) IconButton(key: const ValueKey('network-settings'), tooltip: tr('Otwórz Ustawienia', 'Open Settings'),
+        onPressed: fix, icon: const Icon(Icons.settings_outlined))
+      else IconButton(tooltip: tr('Odśwież', 'Refresh'), onPressed: socket == null ? null : () => unawaited(refreshDiscovery()),
         icon: const Icon(Icons.refresh_rounded)),
     ]));
   }
@@ -647,7 +650,7 @@ extension Screens on MostHomeState {
     final stats = moving && !paused ? liveStats : done ? finalStats : '';
     // The header sits on the dark field until the colour reaches it.
     final reached = level > .92;
-    final open = openSaved;
+    final saved = savedAction;
     final stoppable = !done && phase != 'saving' && phase != 'confirming' && phase != 'choosing';
     return LayoutBuilder(builder: (context, box) {
       final wide = isWide(box);
@@ -731,8 +734,8 @@ extension Screens on MostHomeState {
             label: tr('Wyślij dalej', 'Send the rest'), onPressed: continueQueue)
           else if (done) ActionTile(key: const ValueKey('transfer-done'), big: true, color: brandOrange, glyph: Glyph.check,
             label: canContinue ? tr('Gotowe', 'Done') : tr('Zakończ', 'Finish'), onPressed: finishTransfer),
-          if (done && !sending && open != null) ActionTile(key: const ValueKey('open-saved'), glyph: Glyph.folder,
-            label: tr('Pokaż w folderze', 'Show in folder'), onPressed: open),
+          if (done && !sending && saved != null) ActionTile(key: const ValueKey('open-saved'), glyph: saved.$2,
+            label: saved.$1, onPressed: saved.$3),
           if (!done && wide) ...[stop, if (add != null) add]
           else if (!done) Row(children: [
             Expanded(child: stop),

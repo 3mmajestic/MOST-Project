@@ -293,8 +293,8 @@ Future<int> removeOrphanParts(Directory root, PartialStore store) async {
   return removed;
 }
 
-// "Address already in use": Linux and Android 98, Windows 10048.
+// "Address already in use": Linux and Android 98, iPhone 48, Windows 10048.
 bool portInUse(Object error) {
   final code = error is SocketException ? error.osError?.errorCode : null;
-  return code == 98 || code == 10048;
+  return code == 98 || code == 48 || code == 10048;
 }

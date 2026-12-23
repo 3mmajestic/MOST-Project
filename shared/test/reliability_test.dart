@@ -309,6 +309,7 @@ void main() {
 
   test('A port held by another socket is recognised on every platform', () {
     expect(portInUse(const SocketException('bind', osError: OSError('Address already in use', 98))), isTrue);
+    expect(portInUse(const SocketException('bind', osError: OSError('Address already in use', 48))), isTrue);
     expect(portInUse(const SocketException('bind', osError: OSError('Only one usage', 10048))), isTrue);
     expect(portInUse(const SocketException('bind', osError: OSError('Refused', 111))), isFalse);
     expect(portInUse(const FormatException('x')), isFalse);

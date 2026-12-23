@@ -735,7 +735,11 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     );
   }
   String get _savedFolder => lastSavedPath == null ? '' : File(lastSavedPath!).parent.path;
-  VoidCallback? get openSaved => _savedFolder.isEmpty ? null : () => unawaited(openDirectory(_savedFolder));
+  // What can be done with a received file: the words, the icon, the action.
+  (String, Glyph, VoidCallback)? get savedAction => _savedFolder.isEmpty ? null
+      : (tr('Pokaż w folderze', 'Show in folder'), Glyph.folder, () => unawaited(openDirectory(_savedFolder)));
+  // Opens the system settings when they stand in the way (iPhone only).
+  VoidCallback? get networkFix => null;
   String get savedWhere {
     final path = lastSavedPath;
     if (path == null) return tr('Plik zapisany.', 'File saved.');

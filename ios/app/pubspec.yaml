@@ -1,7 +1,7 @@
 name: most
 description: Private local-network file sharing app for iPhone, Android and Windows.
 publish_to: none
-version: 0.3.32+44
+version: 0.3.33+45
 
 environment:
   sdk: ">=3.8.1 <4.0.0"

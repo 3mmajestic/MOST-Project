@@ -90,8 +90,8 @@ extension PhoneTools on MostHomeState {
       var texts = 0;
       for (final r in rows) {
         if (r is! Map) continue;
-        if (r['path'] is String && r['name'] is String && r['size'] is int) {
-          items.add(PlatformFile(name:r['name'], path:r['path'], size:r['size']));
+        if (nativeFile(r) case final file?) {
+          items.add(file);
         } else if (r['text'] is String) {
           // A link or a text, never sent before a tap on a device. The other
           // side refuses a text with a NUL character.

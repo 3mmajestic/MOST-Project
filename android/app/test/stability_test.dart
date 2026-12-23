@@ -752,6 +752,41 @@ void main() {
     });
   }, timeout: const Timeout(Duration(minutes: 3)));
 
+  testWidgets('iPhone: files land in the Flit folder itself, unfinished ones in a private one', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      iphoneForTests = root.path;
+      try {
+        final sender = pair.left, receiver = pair.right;
+        final documents = await iosDocuments();
+        (receiver as _DeviceState).folder = documents;
+        final old = await File('$documents/film.mov').writeAsString('inny film');
+        const names = ['film.mov', 'IMG_1.HEIC'], sizes = [3 * 1024 * 1024 + 5, 900];
+        await pair.connect();
+        sender.addFiles([for (var i = 0; i < 2; i++) PlatformFile(name: names[i], size: sizes[i],
+            path: (await _writePattern('${root.path}/${names[i]}', sizes[i], i)).path)]);
+        await sender.offerFile();
+        for (var i = 0; i < 2; i++) {
+          await pair.waitFor('offer $i', () =>
+              receiver.transferPhase == 'incoming' && receiver.incomingName == names[i]);
+          expect(await Directory(iosParts).list().isEmpty, isTrue);
+          await receiver.answerOffer(true);
+          await pair.waitFor('file $i', () => receiver.recent.length == i + 1);
+        }
+        await pair.waitFor('batch end', () => sender.transferPhase == 'done' && sender.files.isEmpty);
+        expect(receiver.receivedPaths, ['$documents/film (2).mov', '$documents/IMG_1.HEIC']);
+        expect(receiver.savedAction, isNotNull);
+        for (var i = 0; i < 2; i++) {
+          await _expectPattern(File(receiver.receivedPaths[i]), sizes[i], i);
+        }
+        expect(await old.readAsString(), 'inny film');
+        expect(await Directory(documents).list().length, 3);
+        expect(await Directory(iosParts).list().isEmpty, isTrue);
+      } finally {
+        iphoneForTests = null;
+      }
+    });
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   testWidgets('Free space: a file that does not fit is declined before any data moves', (tester) async {
     final previous = freeSpaceProbe;
     addTearDown(() => freeSpaceProbe = previous);

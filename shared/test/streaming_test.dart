@@ -102,9 +102,9 @@ void main() {
     await for (final entry in root.list()) entry.path.split(Platform.pathSeparator).last,
   ]..sort();
 
-  Future<File> saveFlat(String name, Uint8List data, {Directory? folder}) async {
+  Future<File> saveFlat(String name, Uint8List data, {Directory? folder, Directory? staging}) async {
     final target = folder ?? root;
-    final file = IncomingFile(data.length, staging: target);
+    final file = IncomingFile(data.length, staging: staging ?? target);
     for (var at = 0; at < data.length; at += chunkBytes) {
       await file.appendChunk(at, Uint8List.sublistView(data, at, min(data.length, at + chunkBytes)));
     }
@@ -133,6 +133,47 @@ void main() {
     await saveFlat('kopia.tar.gz', small, folder: Directory('${root.path}$slash'));
     expect(await names(), ['.gitignore', '.gitignore (2)', 'LICENSE', 'LICENSE (2)', 'kopia.tar.gz',
       'raport (2).pdf', 'raport (3).pdf', 'raport (4).pdf', 'raport.pdf']..sort());
+  });
+
+  // An iPhone keeps unfinished files where the Files app does not show them.
+  test('A file goes from a staging folder elsewhere straight into the chosen one', () async {
+    final slash = Platform.pathSeparator;
+    final parts = await Directory('${root.path}${slash}parts').create();
+    final chosen = await Directory('${root.path}${slash}chosen').create();
+    final small = Uint8List.fromList([1, 2, 3]);
+    final large = Uint8List(IncomingFile.memoryThreshold + 5)..fillRange(0, 9, 7);
+    final first = await saveFlat('IMG_1.HEIC', small, folder: chosen, staging: parts);
+    expect(first.path, '${chosen.path}${slash}IMG_1.HEIC');
+    expect(await first.readAsBytes(), small);
+    final second = await saveFlat('IMG_1.HEIC', large, folder: chosen, staging: parts);
+    expect(second.path, '${chosen.path}${slash}IMG_1 (2).HEIC');
+    expect(await second.readAsBytes(), large);
+    expect(await parts.list().isEmpty, isTrue);
+
+    // A session that ends while saving leaves nothing in either folder.
+    final digest = await digestOf(small);
+    var saved = 0;
+    for (var allowed = 0; saved == 0; allowed++) {
+      expect(allowed, lessThan(20));
+      final file = IncomingFile(small.length, staging: parts)..append(0, small);
+      var asked = 0;
+      try {
+        await file.save(destination: chosen, name: 'IMG_2.HEIC', expectedHash: digest, flat: true,
+          active: () => asked++ < allowed, onSaved: (_) async => saved++);
+      } on FormatException { /* Cancelled. */ }
+      expect(await parts.list().isEmpty, isTrue);
+      expect(await chosen.list().length, 2 + saved);
+    }
+
+    // Every name is taken: a folder of its own, but inside the chosen one.
+    for (var i = 1; i < 1000; i++) {
+      await File('${chosen.path}$slash${i == 1 ? 'a.txt' : 'a ($i).txt'}').create();
+    }
+    final last = await saveFlat('a.txt', small, folder: chosen, staging: parts);
+    expect(last.path, endsWith('${slash}a.txt'));
+    expect(last.parent.parent.path, chosen.path);
+    expect(await last.readAsBytes(), small);
+    expect(await parts.list().isEmpty, isTrue);
   });
 
   test('A session that ends while saving leaves the folder as it was', () async {
