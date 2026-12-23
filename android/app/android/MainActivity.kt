@@ -578,12 +578,12 @@ class MainActivity : FlutterActivity() {
                         DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                         DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                         DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null) ?: throw IOException()
-                    val used = HashSet<String>()
+                    val names = EntryNames()
                     cursor.use {
                         while (it.moveToNext()) {
                             if (++entries > ZIP_ENTRIES) throw TooManyEntriesException()
                             val child = it.getString(0)
-                            val name = prefix + uniqueEntryName(cleanName(it.getString(1)), used)
+                            val name = prefix + names.unique(cleanName(it.getString(1)))
                             val folder = it.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
                             zip.putNextEntry(ZipEntry(if (folder) "$name/" else name))
                             if (!folder) {
@@ -801,13 +801,23 @@ private class TooManyEntriesException : Exception()
 // Two names of one folder can become the same after cleaning, and a ZIP with
 // a repeated entry cannot be written: the second is "name (2).ext". Compared
 // without case, because Windows would unpack "A" and "a" into one file.
-internal fun uniqueEntryName(name: String, used: MutableSet<String>): String {
-    if (used.add(name.lowercase())) return name
-    val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
-    var number = 2
-    while (true) {
-        val next = "${name.substring(0, dot)} ($number)${name.substring(dot)}"
-        if (used.add(next.lowercase())) return next
-        number++
+internal class EntryNames {
+    private val used = HashSet<String>()
+    // The next number to try, so many equal names do not start from 2 again.
+    private val numbers = HashMap<String, Int>()
+
+    fun unique(name: String): String {
+        val key = name.lowercase()
+        if (used.add(key)) return name
+        val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+        var number = numbers[key] ?: 2
+        while (true) {
+            val next = "${name.substring(0, dot)} ($number)${name.substring(dot)}"
+            number++
+            if (used.add(next.lowercase())) {
+                numbers[key] = number
+                return next
+            }
+        }
     }
 }

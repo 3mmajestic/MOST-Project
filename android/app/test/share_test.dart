@@ -40,6 +40,17 @@ void main() {
     await tester.pump();
     expect(state.files, hasLength(100));
     expect(find.textContaining('Pominięto: 20.'), findsOneWidget);
+    expect(find.textContaining('odczytać'), findsNothing);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  });
+
+  testWidgets('Files over the limit and unreadable ones are counted apart', (tester) async {
+    final state = await _mount(tester, shared: [for (var i = 0; i < 97; i++) _file(i), {}, {}, {}, {'skipped': 20}]);
+    await state.importShared();
+    await tester.pump();
+    expect(state.files, hasLength(97));
+    expect(find.textContaining('Pominięto: 20.'), findsOneWidget);
+    expect(find.textContaining('Nie udało się też odczytać: 3.'), findsOneWidget);
     await tester.pumpAndSettle(const Duration(seconds: 1));
   });
 
@@ -65,7 +76,7 @@ void main() {
     final state = await _mount(tester, folder: PlatformException(code: 'TREE_TOO_MANY'));
     await state.folderAction('zipFolder');
     await tester.pump();
-    expect(find.text('Ten folder ma za dużo plików. Wyślij jego podfoldery osobno.'), findsOneWidget);
+    expect(find.textContaining('ponad 65 000 plików i folderów'), findsOneWidget);
     expect(state.picking, isFalse);
     await tester.pumpAndSettle(const Duration(seconds: 1));
   });

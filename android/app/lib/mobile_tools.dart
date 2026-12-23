@@ -113,8 +113,9 @@ extension PhoneTools on MostHomeState {
       if (items.length + texts > 0 && transferPhase == 'idle') update(showQueue);
       if (skipped > 0) {
         // More than one approval on the other device can cover.
-        error(tr('Za dużo plików naraz. Pominięto: $skipped. Udostępnij je osobno albo wyślij cały folder.',
-            'Too many files at once. Skipped: $skipped. Share them separately or send the whole folder.'));
+        final unread = failed == 0 ? '' : tr(' Nie udało się też odczytać: $failed.', ' Could not read: $failed.');
+        error(tr('Za dużo plików naraz. Pominięto: $skipped. Udostępnij je osobno albo wyślij cały folder.$unread',
+            'Too many files at once. Skipped: $skipped. Share them separately or send the whole folder.$unread'));
       } else if (failed > 0) {
         error(tr('Pominięto za duże lub niedostępne pliki.', 'Skipped large or unavailable files.'));
       } else if (texts > 0 && transferPhase != 'idle') {
@@ -141,8 +142,8 @@ extension PhoneTools on MostHomeState {
     } on PlatformException catch (problem) {
       if (mounted) {
         error(problem.code == 'TREE_TOO_MANY'
-            ? tr('Ten folder ma za dużo plików. Wyślij jego podfoldery osobno.',
-                'This folder has too many files. Send its subfolders separately.')
+            ? tr('Ten folder ma ponad 65 000 plików i folderów. Wyślij jego podfoldery osobno.',
+                'This folder has more than 65,000 files and folders. Send its subfolders separately.')
             : tr('Sprawdź dostęp do folderu i wolne miejsce.', 'Check folder access and free space.'));
       }
     } catch (_) {
