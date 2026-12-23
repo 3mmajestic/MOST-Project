@@ -191,6 +191,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(state.starts, 3);
 
+      // Turned off between the end of a session and the restart it asked for.
+      await state.iosRestart();
+      expect(state.starts, 3);
+
       // Away again in that wait: the ports open after the next return.
       state.socket = _Udp();
       state.iosResume = true;

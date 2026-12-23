@@ -136,7 +136,7 @@ extension IosDiscovery on MostHomeState {
   }
   Future<void> iosRestart() async {
     // Again after this session, or when the present start is over.
-    if (connection != null || starting || iosRestarting) return;
+    if (!mounted || !iosResume || connection != null || starting || iosRestarting) return;
     if (socket != null) {
       iosRestarting = true;
       stopDiscovery(quiet: true);
