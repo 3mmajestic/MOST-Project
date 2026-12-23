@@ -14,6 +14,15 @@ const maxSharedTextBytes = 30000;
 bool fitsSharedText(String text) =>
     text.trim().isNotEmpty && utf8.encode(jsonEncode({'type': 'text', 'text': text})).length <= maxSharedTextBytes;
 
+// A text too long for one message goes as a .txt file, made in memory only.
+PlatformFile textAsFile(String text, {required bool english, DateTime? now}) {
+  final at = now ?? DateTime.now();
+  String two(int value) => value.toString().padLeft(2, '0');
+  final bytes = utf8.encode(text);
+  return PlatformFile(size: bytes.length, bytes: bytes,
+    name: '${english ? 'Text' : 'Tekst'} ${at.year}-${two(at.month)}-${two(at.day)} ${two(at.hour)}.${two(at.minute)}.txt');
+}
+
 // The text of a received message, or null when it is not acceptable.
 String? receivedSharedText(Object? value) =>
     value is String && value.isNotEmpty && value.length <= maxSharedTextBytes && !value.contains('\u0000') ? value : null;
@@ -42,12 +51,14 @@ Widget _textHeader(BuildContext context, String title, String detail) => Column(
 
 class TextComposer extends StatefulWidget {
   const TextComposer({super.key, required this.english, required this.peerName, required this.onSend,
-    required this.onClose, this.draft = '', this.onDraft});
+    required this.onClose, this.onFile, this.draft = '', this.onDraft});
   final bool english;
   // Null before a device is chosen: the text then waits on the start screen.
   final String? peerName;
   // Returns true when the text left this device, or was put aside.
   final Future<bool> Function(String text) onSend;
+  // The same for a text too long for one message: it goes as a .txt file.
+  final Future<bool> Function(String text)? onFile;
   final VoidCallback onClose;
   // What was typed before this window was covered or closed, and every
   // change of it, so nothing typed is lost.
@@ -86,19 +97,23 @@ class _TextComposerState extends State<TextComposer> {
   }
 
   Future<void> send() async {
-    final text = controller.text;
-    if (sending || !fitsSharedText(text)) return;
+    final text = controller.text, action = _action(text);
+    if (sending || action == null) return;
     setState(() => sending = true);
-    final ok = await widget.onSend(text);
+    final ok = await action(text);
     if (!mounted) return;
     setState(() => sending = false);
     if (ok) widget.onClose();
   }
 
+  // What the main button does with this text, if anything.
+  Future<bool> Function(String)? _action(String text) =>
+      text.trim().isEmpty ? null : fitsSharedText(text) ? widget.onSend : widget.onFile;
+
   @override
   Widget build(BuildContext context) {
     final text = controller.text;
-    final tooLong = text.isNotEmpty && !fitsSharedText(text) && text.trim().isNotEmpty;
+    final tooLong = text.trim().isNotEmpty && !fitsSharedText(text);
     final peer = widget.peerName;
     return _TextPanel(children: [
       _textHeader(context, t('Wyślij tekst', 'Send text'), peer == null
@@ -115,7 +130,9 @@ class _TextComposerState extends State<TextComposer> {
         onChanged: (_) => setState(() {}),
         decoration: InputDecoration(
           hintText: t('Wpisz lub wklej tekst, link, notatkę…', 'Type or paste text, a link, a note…'),
-          errorText: tooLong ? t('Za długi tekst. Wyślij go jako plik .txt.', 'Text too long. Send it as a .txt file.') : null,
+          helperText: tooLong ? t('Za długi na wiadomość, więc pójdzie jako plik .txt.',
+            'Too long for a message, so it goes as a .txt file.') : null,
+          helperMaxLines: 2,
         ),
       ),
       const SizedBox(height: 8),
@@ -128,8 +145,8 @@ class _TextComposerState extends State<TextComposer> {
         OutlinedButton(onPressed: sending ? null : widget.onClose, child: Text(t('Anuluj', 'Cancel'))),
         FilledButton(
           key: const ValueKey('text-send'),
-          onPressed: sending || !fitsSharedText(text) ? null : send,
-          child: Text(peer == null ? t('Dalej', 'Next') : t('Wyślij', 'Send'))),
+          onPressed: sending || _action(text) == null ? null : send,
+          child: Text(tooLong ? t('Jako plik .txt', 'As a .txt file') : peer == null ? t('Dalej', 'Next') : t('Wyślij', 'Send'))),
       ]),
     ]);
   }

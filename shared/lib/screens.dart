@@ -215,6 +215,7 @@ extension Screens on MostHomeState {
   void _clearWaiting() {
     final rows = waitingFiles;
     files.removeWhere((file) => rows.any((row) => identical(row, file)));
+    listTrimmed();
   }
 
   // ----------------------------------------------------------------- Start
@@ -1011,7 +1012,10 @@ extension Screens on MostHomeState {
                 : tr('Tego pliku nie da się wysłać. Usuń go z listy.', 'This file cannot be sent. Remove it from the list.'),
             muted: validTransferSize(file.size) && validTransferName(file.name) ? null : look.bad,
             trailing: RoundButton(Glyph.close, label: tr('Usuń z listy', 'Remove from the list'), fill: look.inner, size: 44,
-              onPressed: () => update(() => files.removeWhere((item) => identical(item, file))))),
+              onPressed: () => update(() {
+                files.removeWhere((item) => identical(item, file));
+                listTrimmed();
+              }))),
         ])),
       Row(children: [
         Expanded(child: ActionTile(glyph: Glyph.plus, color: brandOrange, label: tr('Dodaj pliki', 'Add files'),

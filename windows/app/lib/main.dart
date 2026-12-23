@@ -674,6 +674,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     if (!incoming) _enter('transfer');
   }
   void showQueue() => page = '';
+  void listTrimmed() {} // Windows sends the user's own files, not copies
   void stopOutgoing(String reason) {
     update(() => clearTransfer(status: reason));
     error(reason);
@@ -878,7 +879,9 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     try {
       final targets = <String>{'255.255.255.255'};
       if (Platform.isWindows) {
-        final result = await Process.run('powershell.exe', ['-NoProfile','-NonInteractive','-Command', 'Get-NetIPAddress -AddressFamily IPv4 | Where-Object { \$_.AddressState -eq "Preferred" } | Select-Object IPAddress,PrefixLength | ConvertTo-Json -Compress']);
+        // The full path: never a powershell.exe from another folder.
+        final shell = '${Platform.environment['SystemRoot'] ?? r'C:\Windows'}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+        final result = await Process.run(shell, ['-NoProfile','-NonInteractive','-Command', 'Get-NetIPAddress -AddressFamily IPv4 | Where-Object { \$_.AddressState -eq "Preferred" } | Select-Object IPAddress,PrefixLength | ConvertTo-Json -Compress']);
         if (result.exitCode == 0) {
           final decoded = jsonDecode(result.stdout.toString());
           final rows = decoded is List ? decoded : [decoded];
@@ -1075,11 +1078,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     for (final file in incoming) {
       FileHashes.warm(file.path, file.size);
     }
-    setState(() {
-      for (final f in incoming) {
-        if (!files.any((old) => old.path == f.path && old.name == f.name)) files.add(f);
-      }
-    });
+    setState(() => addToList(files, incoming, moving: batch));
   }
   // [more]: during a transfer, for the next one.
   Future<void> pick({bool more = false}) async {

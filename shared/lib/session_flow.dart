@@ -307,15 +307,41 @@ extension SessionFlow on MostHomeState {
     final linked = verified && sendFrame != null;
     return TextComposer(english: english, peerName: linked ? sessionPeer.name : null,
       draft: textDraft, onDraft: (value) => textDraft = value,
-      onSend: linked ? sendText : keepText, onClose: () => closeComposer(discard: true));
+      onSend: linked ? sendText : keepText, onFile: sendTextFile, onClose: () => closeComposer(discard: true));
   }
   // Written before a device was chosen: it waits on the start screen, in
   // memory only, and goes to the device tapped next (sendWaiting).
   Future<bool> keepText(String text) async {
-    update(() {
-      waitingText = text;
-      page = '';
-    });
+    putText(text);
+    update(() => page = '');
+    return true;
+  }
+  // A second text joins the one that waits, or goes as a file when both are
+  // too long for one message.
+  void putText(String text) {
+    final waiting = waitingText;
+    final joined = waiting == null || waiting == text ? text : '$waiting\n$text';
+    if (fitsSharedText(joined)) {
+      update(() => waitingText = joined);
+    } else {
+      addFiles([textAsFile(text, english: english)]);
+    }
+  }
+  // Too long for one message: a .txt file goes the way of any other file,
+  // so the recipient is asked first.
+  Future<bool> sendTextFile(String text) async {
+    Future<void> choose() async => addFiles([textAsFile(text, english: english)]);
+    if (!verified || sendFrame == null) {
+      await choose();
+      update(showQueue);
+    } else if (sendingNow) {
+      unawaited(addMore(choose));
+    } else if (transferBusy) {
+      await choose();
+      error('Dodano plik do kolejki');
+    } else {
+      unawaited(sendChosen(choose));
+    }
     return true;
   }
   Future<bool> sendText(String text) async {
