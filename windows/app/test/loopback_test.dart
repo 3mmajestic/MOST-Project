@@ -217,7 +217,7 @@ void main() {
               expect(receiver.connectionStatus, 'Zapisano plik, ale nie udało się potwierdzić odbioru');
               expect(receiver.recent.single.filename, filename);
               final saved = File(receiver.lastSavedPath!);
-              expect(saved.parent.parent.path, target.path);
+              expect(saved.parent.path, target.path);
               expect(listEquals(await saved.readAsBytes(), data), isTrue);
             }
             return true;
@@ -237,7 +237,8 @@ void main() {
           expect(sender.outgoingSource, isNull);
           expect(receiver.incomingFile, isNull);
           final saved = File(receiver.lastSavedPath!);
-          expect(saved.parent.parent.path, target.path);
+          expect(saved.path, '${target.path}${Platform.pathSeparator}$filename');
+          expect(await target.list().length, 1);
           expect(listEquals(await saved.readAsBytes(), data), isTrue);
           expect(receiver.recent.single.filename, filename);
           expect(receiver.recent.single.bytes, size);

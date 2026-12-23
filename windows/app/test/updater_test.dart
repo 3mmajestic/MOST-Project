@@ -97,21 +97,30 @@ void main() {
     expect(await verifyUpdateSignature(hexBytes('00ff'), signature, data), isFalse);
   });
 
-  test('The replacement script marks its start, waits, verifies and always restarts', () {
+  test('The replacement script saves, plans, then replaces, and always restarts', () {
     final script = updateScript();
-    final lines = script.trim().split('\n');
-    expect(lines.indexWhere((l) => l.contains("'started'")),
-      lessThan(lines.indexWhere((l) => l.contains('ErrorActionPreference'))));
-    expect(script, contains('Wait-Process -Id \$ProcessId'));
-    expect(script, contains('[System.IO.Compression.ZipFile]::ExtractToDirectory(\$Package, \$stage)'));
+    // Windows PowerShell reads a script without a byte order mark in the local code page.
+    expect(script.codeUnits.every((c) => c < 128), isTrue);
+    int at(String text) {
+      expect(script, contains(text));
+      return script.indexOf(text);
+    }
+    final order = [
+      at("(Join-Path \$work 'running'), 'OpenOrCreate', 'ReadWrite', 'None'"),
+      at("(Join-Path \$work 'started'), \$word"),
+      at('Wait-Process -Id \$ProcessId'),
+      at('\$guard.Lock(0, 1)'),
+      at("throw 'Not enough free space.'"),
+      at('[System.IO.Compression.ZipFile]::ExtractToDirectory(\$Package, \$stage)'),
+      at('Copy-Durable \$current \$copy'),
+      at('Write-Durable \$plan \$text'),
+      at('Invoke-Retry 10 { Move-Over \$path }'),
+      at('Restore-Previous \$rows\n    if'),
+      at('if (\$start) {\n    try { Start-Process'),
+    ];
+    expect(order, [...order]..sort());
     expect(script, isNot(contains('Expand-Archive')));
-    expect(script, contains('robocopy \$stage \$Target /E /IS /IT'));
-    expect(script, contains("if (\$LASTEXITCODE -ge 8)"));
-    expect(script, contains('Copy-Item -LiteralPath \$current -Destination \$copy'));
-    expect(script, contains('[System.IO.Directory]::EnumerateFiles(\$stage'));
-    expect(script, contains('Copy-Item -LiteralPath (Join-Path \$backup \$relative)'));
-    expect(script, contains('} finally {\n  if (-not \$NoStart) { Start-Process'));
-    expect(script, isNot(contains('/MIR')));
+    expect(script, isNot(contains('robocopy')));
     expect(script, isNot(contains('Remove-Item -LiteralPath \$Target')));
   });
 
@@ -124,10 +133,87 @@ void main() {
     expect(launcher, contains(r'-Target "D:\Apps\MOST app"'));
     expect(launcher, contains(r'exit [int]$result.ReturnValue'));
     expect(launcher, contains('ShowWindow = [uint16]0'));
-    expect(launcher, isNot(contains('-Scope')));
+    expect(launcher, isNot(contains('-Recover')));
     final root = launcherScript(script: r'E:\update\apply-update.ps1', processId: 1,
-      package: r'E:\update\MOST-29.zip', target: r'E:\', exe: 'most.exe');
+      package: r'E:\update\MOST-29.zip', target: r'E:\', exe: 'most.exe', from: 45, to: 46, recover: true);
     expect(root, contains(r'-Target "E:\."'));
+    expect(root, contains('-From 45 -To 46 -Recover'));
+  });
+
+  group('The result of an update', () {
+    late Directory root, app, work;
+    setUp(() async {
+      root = await Directory.systemTemp.createTemp('most result ');
+      app = await Directory('${root.path}/app').create();
+      work = await Directory('${root.path}/update').create();
+    });
+    tearDown(() async {
+      if (await root.exists()) await root.delete(recursive: true);
+    });
+
+    Future<void> write(String name, String text) => File('${work.path}/$name').writeAsString(text);
+    Future<void> plan({String? target}) =>
+        write('plan.txt', 'flit-update 1\nfrom=45\nto=46\ntarget=${target ?? app.path}\nfile|AA|BB|most.exe\n');
+    Future<String?> result({int build = 46}) =>
+        UpdateController.lastResult(dir: work, target: app.path, build: build);
+
+    test('only the new version itself confirms the update', () async {
+      await plan();
+      await write('update.log', 'replaced');
+      expect(await result(), 'ok');
+      expect(work.existsSync(), isFalse);
+      await work.create();
+      await plan();
+      await write('update.log', 'replaced');
+      expect(await result(build: 45), 'failed');
+    });
+
+    test('says what happened to the files', () async {
+      for (final (log, expected) in [
+        ('restored\r\nerror', 'restored'), ('unchanged error\r\nx', 'unchanged'),
+        ('unchanged space\r\nx', 'space'), ('unchanged busy\r\nx', 'busy'), ('ok\r\n', 'ok'), ('odd', 'failed'),
+      ]) {
+        await work.create();
+        await write('update.log', log);
+        expect(await result(build: 45), expected);
+        expect(work.existsSync(), isFalse, reason: log);
+      }
+      expect(await result(), isNull);
+    });
+
+    test('an unfinished update keeps the saved files', () async {
+      await plan();
+      await write('most-copy', 'old exe');
+      expect(await result(), 'incomplete');
+      await write('update.log', 'incomplete\r\nmost.exe');
+      expect(await result(), 'incomplete');
+      expect(File('${work.path}/most-copy').existsSync(), isTrue);
+      expect(File('${work.path}/plan.txt').existsSync(), isTrue);
+      expect(File('${work.path}/update.log').existsSync(), isFalse);
+      expect(File('${work.path}/update-failed.log').readAsStringSync(), contains('most.exe'));
+    });
+
+    test('an update of another copy is left alone', () async {
+      await plan(target: root.path);
+      await write('update.log', 'replaced');
+      expect(await result(), isNull);
+      expect(File('${work.path}/update.log').existsSync(), isTrue);
+    });
+
+    test('a folder left by the script of 0.1.30', () async {
+      await write('started', 'started');
+      // That script may still be at work.
+      expect(await result(), isNull);
+      expect(work.existsSync(), isTrue);
+      await File('${work.path}/started').setLastModified(DateTime.now().subtract(const Duration(hours: 1)));
+      expect(await result(), 'unfinished');
+      expect(work.existsSync(), isFalse);
+      // The new script stopped before its plan, so before any change.
+      await work.create();
+      await write('started', 'started');
+      await write('running', '');
+      expect(await result(), 'unchanged');
+    });
   });
 
   group('ZIP update on Windows', () {
@@ -162,21 +248,43 @@ void main() {
       return zip;
     }
 
-    Future<String> apply(String zip) async {
-      final script = File('${work.path}\\apply-update.ps1');
-      await script.writeAsString(updateScript());
-      final run = await Process.run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script.path,
-        '-ProcessId', '-1', '-Package', zip, '-Target', app.path, '-Exe', 'most.exe', '-NoStart']);
+    List<String> arguments(String zip, {bool recover = false}) => ['-NoProfile', '-ExecutionPolicy', 'Bypass',
+      '-File', '${work.path}\\apply-update.ps1', '-ProcessId', '-1', '-Package', zip, '-Target', app.path,
+      '-Exe', 'most.exe', '-From', '45', '-To', '46', if (recover) '-Recover', '-NoStart'];
+
+    Future<String> apply(String zip, {bool recover = false, String? script}) async {
+      await File('${work.path}\\apply-update.ps1').writeAsString(script ?? updateScript());
+      final run = await Process.run('powershell.exe', arguments(zip, recover: recover));
       expect(run.exitCode, 0, reason: '${run.stderr}');
       expect(await File('${work.path}\\started').exists(), isTrue);
       return (await File('${work.path}\\update.log').readAsString()).trim();
     }
 
+    // Another program that lets others read the file, but not replace it.
+    Future<Process> hold(String name) async {
+      final holder = await Process.start('powershell.exe', ['-NoProfile', '-Command',
+        "\$f = [IO.File]::Open('${app.path}\\$name', 'Open', 'Read', 'Read'); 'held'; \$null = [Console]::ReadLine()"]);
+      await holder.stdout.firstWhere((part) => String.fromCharCodes(part).contains('held'));
+      return holder;
+    }
+
+    Future<void> release(Process holder) async {
+      holder.kill();
+      await holder.exitCode;
+    }
+
+    // Every file with its text, to compare the folder before and after.
+    Map<String, String> files() => {
+      for (final file in app.listSync(recursive: true).whereType<File>())
+        file.path.substring(app.path.length): file.readAsStringSync(),
+    };
+
     String read(String name) => File('${app.path}\\$name').readAsStringSync();
 
     test('replaces the app files and keeps Data, portable.flag and user files', () async {
       final log = await apply(await package({'most.exe': 'new exe', 'data\\app.so': 'new app', 'extra.dll': 'new'}));
-      expect(log, 'ok');
+      expect(log, 'replaced');
+      expect(files().keys.where((name) => name.endsWith('.flit-new')), isEmpty);
       expect(read('most.exe'), 'new exe');
       expect(read('data\\app.so'), 'new app');
       expect(read('extra.dll'), 'new');
@@ -187,7 +295,7 @@ void main() {
 
     test('a package without most.exe changes nothing', () async {
       final log = await apply(await package({'data\\app.so': 'new app'}));
-      expect(log, isNot('ok'));
+      expect(log, startsWith('unchanged error'));
       expect(read('most.exe'), 'old exe');
       expect(read('data\\app.so'), 'old app');
     });
@@ -203,14 +311,13 @@ void main() {
         await locked.unlock();
         await locked.close();
       }
-      expect(log, isNot('ok'));
+      expect(log, startsWith('unchanged error'));
       expect(read('most.exe'), 'old exe', reason: log);
       expect(read('data\\app.so'), 'old app');
     }, timeout: const Timeout(Duration(minutes: 2)));
 
     test('a failed copy brings back the previous files', () async {
-      // The package adds a file to a folder where nothing may be created:
-      // existing files are saved and replaced first, then the copy fails.
+      // The package adds a file to a folder where nothing may be created.
       final zip = await package({'most.exe': 'new exe', 'data\\app.so': 'new app', 'data\\new.dll': 'new'});
       final folder = '${app.path}\\data';
       final user = Platform.environment['USERNAME']!;
@@ -226,5 +333,84 @@ void main() {
       expect(read('data\\app.so'), 'old app', reason: log);
       expect(read('Data\\settings.json'), '{"deviceName":"Laptop"}');
     }, timeout: const Timeout(Duration(minutes: 2)));
+
+    const update = {'most.exe': 'new exe', 'data\\app.so': 'new app', 'extra.dll': 'new', 'data\\sub\\n.txt': 'new'};
+
+    test('an error half way removes the added files and brings back the rest', () async {
+      final zip = await package(update);
+      final before = files();
+      final holder = await hold('data\\app.so');
+      var log = '';
+      try {
+        log = await apply(zip);
+      } finally {
+        await release(holder);
+      }
+      expect(log, startsWith('restored'));
+      expect(files(), before, reason: log);
+      expect(Directory('${app.path}\\data\\sub').existsSync(), isFalse);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('an interrupted update is undone, at the second attempt if need be', () async {
+      final zip = await package(update);
+      final before = files();
+      await File('${work.path}\\apply-update.ps1').writeAsString(updateScript());
+      final holder = await hold('data\\app.so');
+      final script = await Process.start('powershell.exe', arguments(zip));
+      var changed = false;
+      for (var i = 0; i < 600 && !changed; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        try {
+          changed = read('most.exe') == 'new exe';
+        } on FileSystemException {
+          // Being replaced right now.
+        }
+      }
+      // As if the power went out.
+      script.kill();
+      await script.exitCode;
+      await release(holder);
+      expect(changed, isTrue);
+      expect(read('extra.dll'), 'new');
+      expect(File('${work.path}\\update.log').existsSync(), isFalse);
+
+      final second = await hold('most.exe');
+      var log = '';
+      try {
+        log = await apply(zip, recover: true);
+      } finally {
+        await release(second);
+      }
+      expect(log, startsWith('incomplete'));
+      expect(log, contains('most.exe'));
+      expect(await UpdateController.lastResult(dir: work, target: app.path, build: 45), 'incomplete');
+      expect(await apply(zip, recover: true), startsWith('restored'));
+      expect(files(), before);
+    }, timeout: const Timeout(Duration(minutes: 3)));
+
+    test('nothing is replaced while MOST is open or the disk is full', () async {
+      final zip = await package(update);
+      final before = files();
+      final lock = await File('${root.path}\\instance.lock').open(mode: FileMode.append);
+      await lock.lock(FileLock.exclusive, 0, 1);
+      try {
+        expect(await apply(zip), startsWith('unchanged busy'));
+      } finally {
+        await lock.unlock(0, 1);
+        await lock.close();
+      }
+      await File('${work.path}\\update.log').delete();
+      final full = updateScript().replaceFirst(').AvailableFreeSpace', ').AvailableFreeSpace * 0');
+      expect(await apply(zip, script: full), startsWith('unchanged space'));
+      expect(files(), before);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('two scripts at once: one works, the other leaves', () async {
+      final zip = await package(update);
+      await File('${work.path}\\apply-update.ps1').writeAsString(updateScript());
+      final runs = await Future.wait([for (var i = 0; i < 2; i++) Process.run('powershell.exe', arguments(zip))]);
+      expect([for (final run in runs) run.exitCode]..sort(), [0, 3]);
+      expect(await File('${work.path}\\update.log').readAsString(), 'replaced');
+    });
   }, skip: !Platform.isWindows);
 }

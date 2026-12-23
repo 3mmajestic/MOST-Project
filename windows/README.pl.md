@@ -6,7 +6,7 @@ Flit dla Windows: bezpośrednie, szyfrowane przesyłanie plików z Androidem i i
 
 > **Wersja rozwojowa.** Flit jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Każda nowa wersja zaczyna od ostrzeżenia o ryzyku. Nie przesyłaj poufnych danych ani jedynych kopii plików.
 
-**Aktualna wersja: 0.1.30-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Plan rozwoju](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Historia wersji](CHANGELOG.md)
+**Aktualna wersja: 0.1.31-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Plan rozwoju](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Historia wersji](CHANGELOG.md)
 
 ## Co już działa
 
@@ -26,13 +26,14 @@ Flit dla Windows: bezpośrednie, szyfrowane przesyłanie plików z Androidem i i
 - Zasobnik systemowy i powiadomienia Windows bez nazw plików i kodów.
 - Ustawienia → Bezpieczeństwo: aktywne zabezpieczenia, test kryptografii i dziennik bezpieczeństwa tylko w pamięci.
 - Opcjonalna historia lokalna (nazwy plików i urządzeń, rozmiary, daty; nigdy treść plików) i diagnostyka transferu.
-- Aktualizacje z wersji testowych podpisanych RSA (Ustawienia → Aktualizacje).
+- Postęp przesyłania na przycisku paska zadań.
+- Aktualizacje z wersji testowych podpisanych RSA (Ustawienia → Aktualizacje); nieudana albo przerwana jest cofana.
 
 ## Wysyłanie wielu plików
 
 1. Wybierz pliki na ekranie startowym albo je tam upuść, a potem kliknij urządzenie. Pliki upuszczone na urządzenie lecą do niego od razu.
 2. Z nowym urządzeniem porównaj wszystkie 16 znaków na obu ekranach i zatwierdź po obu stronach. Pliki ruszą potem same.
-3. Odbiorca zatwierdza pojedyncze pliki albo całą listę. Po potwierdzonym zapisie idzie kolejny plik. Pliki o tych samych nazwach trafiają do osobnych podfolderów.
+3. Odbiorca zatwierdza pojedyncze pliki albo całą listę. Po potwierdzonym zapisie idzie kolejny plik. Zajęta nazwa dostaje numer, np. `raport (2).pdf`, więc nic nie jest nadpisywane.
 4. Odrzucenie pliku zatrzymuje kolejkę. Gdy połączenie się zerwie, wyślij ten sam plik ponownie: ruszy od miejsca przerwania.
 
 ## Budowanie i testy
@@ -60,5 +61,5 @@ Zezwól Flit na dostęp w Zaporze Windows tylko w sieciach prywatnych; nie wył�
 ## Bezpieczeństwo i ograniczenia
 
 - Gdy wykrywanie jest włączone, sieć lokalna widzi nazwę urządzenia, tymczasowy identyfikator i lokalny adres IP. Wykryte urządzenia nie są zaufane, dopóki nie porównasz kodu.
-- Pliki są zapisywane dopiero po sprawdzeniu SHA-256, w nowym podfolderze `MOST-…` wybranego folderu. Niedokończone części leżą w ukrytym folderze i znikają po wygaśnięciu.
+- Pliki są zapisywane dopiero po sprawdzeniu SHA-256, prosto w wybranym folderze. Pliki, które mogą uruchamiać kod albo wpływać na pliki obok (np. `.exe`, `.dll`), dostają własny podfolder `MOST-…`. Niedokończone części leżą w ukrytym folderze i znikają po wygaśnięciu.
 - Protokół jest eksperymentalny i nie przeszedł niezależnego audytu bezpieczeństwa.

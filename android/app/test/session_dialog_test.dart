@@ -337,6 +337,59 @@ void main() {
     state.closeConnectionTransport();
   });
 
+  testWidgets('A link shared from another app waits for a device', (tester) async {
+    final state = await _mount(tester);
+    var rows = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(androidChannel,
+        (call) async => call.method == 'sharedItems' ? rows : null);
+    Future<void> share(List<Object?> items) async {
+      rows = items;
+      await state.importShared();
+      await tester.pumpAndSettle();
+    }
+
+    await share([{'text': 'https://example.com/a'}]);
+    expect(state.waitingText, 'https://example.com/a');
+    expect(find.text('Tekst\ngotowy'), findsOneWidget);
+    expect(find.textContaining('Pominięto'), findsNothing);
+    // The same link again changes nothing; another one joins it.
+    await share([{'text': 'https://example.com/a'}]);
+    await share([{'text': 'druga\u0000 linia'}]);
+    expect(state.waitingText, 'https://example.com/a\ndruga linia');
+    // Too long for one message: a file on the list, the text stays.
+    await share([{'text': 'x' * (maxSharedTextBytes + 1)}]);
+    expect(state.waitingText, 'https://example.com/a\ndruga linia');
+    expect(state.files.single.name, endsWith('.txt'));
+    expect(state.files.single.size, maxSharedTextBytes + 1);
+    expect(find.text('1 plik\ni tekst'), findsOneWidget);
+    expect(state.sent, isEmpty);
+    // Nothing usable came: the user is told.
+    await share([<String, Object>{}, {'text': '  '}]);
+    expect(find.textContaining('Pominięto'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('A long text goes to the connected device as a file', (tester) async {
+    final state = await _mount(tester);
+    state.connect(approved: true);
+    state.openPage('device');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('text-open')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('text-compose')), 'y' * (maxSharedTextBytes + 5));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('text-send')));
+    await tester.tap(find.byKey(const ValueKey('text-send')));
+    await tester.pumpAndSettle();
+    expect(state.composingText, isFalse);
+    expect(state.textDraft, isEmpty);
+    expect(state.sent, ['offer']);
+    expect(state.outgoingName, endsWith('.txt'));
+    expect(state.shownPage, 'transfer');
+    state.closeConnectionTransport();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('A tap on a device sends what waits there, and only after a tap', (tester) async {
     final state = await _mount(tester);
     state.socket = _Udp();

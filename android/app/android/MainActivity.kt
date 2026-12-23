@@ -51,6 +51,11 @@ class MainActivity : FlutterActivity() {
         private const val ZIP_TREE = 7522
         private const val MAX = 9007199254740991L
         private const val CREATE_DOCUMENT_REQUEST = 7421
+        // Private copies of files to send: made by file_picker (each in a
+        // folder of its own) and by cacheItem below.
+        private const val PICKED = "file_picker"
+        private const val OUTGOING = "most-outgoing"
+        private var swept = false
         private const val INSTALL_ACTION = "pl.majestic.most.UPDATE_STATUS"
 
         // One worker for the whole process: a save started by a closed
@@ -78,7 +83,39 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         openActivities++
+        // Before anything of this start can be copied there.
+        if (!swept) {
+            swept = true
+            // Some Android versions round file times down to a second.
+            val started = System.currentTimeMillis() - 2000
+            worker.execute { sweepCopies(started) }
+        }
         super.onCreate(savedInstanceState)
+    }
+
+    // The list of files to send lives only as long as the process, so copies
+    // from before it have no owner: a crash or a forced close left them.
+    private fun sweepCopies(started: Long) {
+        fun old(file: File) = file.lastModified() < started
+        runCatching {
+            File(cacheDir, OUTGOING).listFiles()?.filter { it.isFile && old(it) }?.forEach { it.delete() }
+            File(cacheDir, PICKED).listFiles()?.filter { it.isDirectory && old(it) }?.forEach { folder ->
+                folder.listFiles()?.filter { it.isFile && old(it) }?.forEach { it.delete() }
+                folder.delete() // only when empty
+            }
+        }
+    }
+
+    // One copy that the app no longer needs. Anything outside the two
+    // folders of copies is left alone.
+    private fun dropCopy(path: String) {
+        runCatching {
+            val file = File(path).canonicalFile
+            val folder = file.parentFile ?: return
+            val picked = folder.parentFile == File(cacheDir, PICKED).canonicalFile
+            if (!file.isFile || (!picked && folder != File(cacheDir, OUTGOING).canonicalFile)) return
+            if (file.delete() && picked) folder.delete() // only when empty
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -150,6 +187,7 @@ class MainActivity : FlutterActivity() {
                                 .putExtra("progress", call.argument<Boolean>("progress") == true)
                                 .putExtra("receiving", call.argument<Boolean>("receiving") == true)
                                 .putExtra("busy", call.argument<Boolean>("busy") != false)
+                                .putExtra("connected", call.argument<Boolean>("connected") != false)
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 startForegroundService(intent)
                             } else {
@@ -169,11 +207,17 @@ class MainActivity : FlutterActivity() {
                             val manager = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
                             manager.cancel(NOTICE_CONNECT)
                             manager.cancel(NOTICE_OFFER)
+                            manager.cancel(NOTICE_TEXT)
                         }
                         result.success(null)
                     }
                     "stopTransferService" -> {
                         stopService(Intent(this, MostTransferService::class.java))
+                        result.success(null)
+                    }
+                    "dropCopies" -> {
+                        val paths = call.argument<List<String>>("paths").orEmpty()
+                        worker.execute { paths.forEach { dropCopy(it) } }
                         result.success(null)
                     }
                     "saveFile" -> launchSaveDialog(call, result)
@@ -482,9 +526,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun cacheItem(name: String, write: (File) -> Unit): Map<String, Any> {
-        val dir = File(cacheDir, "most-outgoing").apply { mkdirs() }
-        val cutoff = System.currentTimeMillis() - 24 * 3600000L
-        dir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+        val dir = File(cacheDir, OUTGOING).apply { mkdirs() }
         val file = File.createTempFile("out", ".tmp", dir)
         try {
             write(file)
@@ -561,6 +603,9 @@ class MainActivity : FlutterActivity() {
         val uris = if (source.action == Intent.ACTION_SEND_MULTIPLE)
             source.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
         else listOfNotNull(source.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        // A link or a text shared without a file, for example from a browser.
+        val text = if (uris.isEmpty() && source.action == Intent.ACTION_SEND)
+            source.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() } else null
         source.action = null
         worker.execute {
             val items = mutableListOf<Map<String, Any>>()
@@ -574,7 +619,8 @@ class MainActivity : FlutterActivity() {
                     })
                 } catch (_: Exception) { items.add(emptyMap()) }
             }
-            if (uris.size > 50 || uris.isEmpty()) items.add(emptyMap())
+            if (text != null) items.add(mapOf("text" to text))
+            else if (uris.size > 50 || uris.isEmpty()) items.add(emptyMap())
             runOnUiThread {
                 shares.addAll(items)
                 bridge?.invokeMethod("shared", null)

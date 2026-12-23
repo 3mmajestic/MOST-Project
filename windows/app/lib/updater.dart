@@ -116,72 +116,251 @@ Future<bool> verifyUpdateSignature(List<int> spki, List<int> signature, List<int
 }
 
 // Replaces the files of a portable or unpacked MOST after it exits, then
-// starts it again. The first line writes a marker, so MOST exits only when
-// the script runs. Every file the package replaces is copied first; if the
-// copy fails, the previous files come back. Data\, portable.flag and any
-// file that is not in the package are never touched. update.log tells the
-// next start what happened.
+// starts it again. ASCII only: Windows PowerShell reads a script without a
+// byte order mark in the local code page.
+//
+// 1. 'running' is open for as long as the script works, so there is never a
+//    second one, and MOST leaves the folder alone. 'started' tells MOST that
+//    it can exit.
+// 2. The script takes MOST's own instance.lock. It never replaces files
+//    under a running MOST, and MOST cannot be started half way.
+// 3. Files the package replaces are copied to previous\, and plan.txt lists
+//    every change with its checksums. Only then does the folder change.
+// 4. New files are first written next to the old ones as *.flit-new. The
+//    replacement itself is then a series of quick renames.
+// 5. After an error the previous files come back and the added ones go.
+//    -Recover does the same after a power cut, as often as needed.
+//
+// Data\, portable.flag and any file that is not in the package are never
+// touched. The first word of update.log tells the next start what happened:
+// replaced, unchanged, restored or incomplete.
 String updateScript() => r'''
-param([int]$ProcessId, [string]$Package, [string]$Target, [string]$Exe, [switch]$NoStart)
+param([int]$ProcessId, [string]$Package, [string]$Target, [string]$Exe, [int]$From, [int]$To, [switch]$Recover, [switch]$NoStart)
+$ErrorActionPreference = 'Stop'
 $work = [System.IO.Path]::GetDirectoryName($Package)
 $log = Join-Path $work 'update.log'
-'started' | Set-Content -LiteralPath (Join-Path $work 'started') -Encoding ascii
-$ErrorActionPreference = 'Stop'
+$plan = Join-Path $work 'plan.txt'
+$stage = Join-Path $work 'files'
 $backup = Join-Path $work 'previous'
-$replacing = $false
+$suffix = '.flit-new'
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+
 try {
-  try { Wait-Process -Id $ProcessId -Timeout 60 -ErrorAction SilentlyContinue } catch {}
-  Start-Sleep -Milliseconds 700
-  $stage = Join-Path $work 'files'
-  foreach ($old in @($stage, $backup)) {
-    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
-  }
-  # .NET directly: the Archive module breaks when PowerShell 7 modules leak
-  # into Windows PowerShell through PSModulePath.
-  Add-Type -AssemblyName System.IO.Compression.FileSystem
-  [System.IO.Compression.ZipFile]::ExtractToDirectory($Package, $stage)
-  $stage = [System.IO.Path]::GetFullPath($stage).TrimEnd('\')
-  if (-not (Test-Path -LiteralPath (Join-Path $stage $Exe))) { throw 'The package has no application file.' }
-  $null = New-Item -ItemType Directory -Path $backup
-  $saved = @()
-  # .NET keeps the exact prefix it was given (short 8.3 names included),
-  # so cutting it off always leaves the path inside the package.
-  foreach ($file in [System.IO.Directory]::EnumerateFiles($stage, '*', 'AllDirectories')) {
-    $relative = $file.Substring($stage.Length).TrimStart('\')
-    $current = Join-Path $Target $relative
-    if (Test-Path -LiteralPath $current -PathType Leaf) {
-      $copy = Join-Path $backup $relative
-      $null = New-Item -ItemType Directory -Path ([System.IO.Path]::GetDirectoryName($copy)) -Force
-      Copy-Item -LiteralPath $current -Destination $copy -Force
-      $saved += $relative
+  $running = New-Object System.IO.FileStream((Join-Path $work 'running'), 'OpenOrCreate', 'ReadWrite', 'None')
+} catch { exit 3 }
+# A second script that comes late finds the attempt finished.
+if ((Test-Path -LiteralPath $log) -or ((Test-Path -LiteralPath $plan) -ne [bool]$Recover)) { exit 3 }
+$word = if ($Recover) { 'recover' } else { 'started' }
+[System.IO.File]::WriteAllText((Join-Path $work 'started'), $word)
+
+# Written to the disk itself before the name appears.
+function Write-Durable([string]$path, [string]$text) {
+  $bytes = $utf8.GetBytes($text)
+  $stream = New-Object System.IO.FileStream("$path.tmp", 'Create', 'Write', 'None')
+  try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+  [System.IO.File]::Move("$path.tmp", $path)
+}
+
+function Copy-Durable([string]$source, [string]$copy) {
+  $null = [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($copy))
+  $reader = New-Object System.IO.FileStream($source, 'Open', 'Read', 'ReadWrite, Delete')
+  try {
+    $writer = New-Object System.IO.FileStream($copy, 'Create', 'Write', 'None')
+    try { $reader.CopyTo($writer); $writer.Flush($true) } finally { $writer.Dispose() }
+  } finally { $reader.Dispose() }
+}
+
+# SHA-256 in hex, or an empty text when there is no such file.
+function Get-Sum([string]$path) {
+  if (-not [System.IO.File]::Exists($path)) { return '' }
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  $reader = New-Object System.IO.FileStream($path, 'Open', 'Read', 'ReadWrite, Delete')
+  try { return [System.BitConverter]::ToString($sha.ComputeHash($reader)).Replace('-', '') }
+  finally { $reader.Dispose(); $sha.Dispose() }
+}
+
+# An antivirus may hold a file for a moment.
+function Invoke-Retry([int]$times, [scriptblock]$action) {
+  for ($attempt = 1; ; $attempt++) {
+    try { $null = & $action; return } catch {
+      if ($attempt -ge $times) { throw }
+      Start-Sleep -Milliseconds 700
     }
   }
-  $replacing = $true
-  # /IS /IT: copy every file, even one with the same size and time.
-  robocopy $stage $Target /E /IS /IT /R:10 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
-  if ($LASTEXITCODE -ge 8) { throw "Copy failed ($LASTEXITCODE)." }
-  if (-not (Test-Path -LiteralPath (Join-Path $Target $Exe))) { throw 'The application file is missing after the copy.' }
-  'ok' | Set-Content -LiteralPath $log -Encoding utf8
+}
+
+# Moves the prepared file over the old one in a single step. File.Replace
+# would keep the "from the internet" mark of the old file.
+function Move-Over([string]$path) {
+  if ([System.IO.File]::Exists($path)) {
+    $attributes = [System.IO.File]::GetAttributes($path)
+    if ($attributes -band [System.IO.FileAttributes]::ReadOnly) { [System.IO.File]::SetAttributes($path, 'Normal') }
+  }
+  [Microsoft.VisualBasic.FileIO.FileSystem]::MoveFile("$path$suffix", $path, $true)
+}
+
+function Remove-Prepared([string]$path) {
+  if ([System.IO.File]::Exists("$path$suffix")) { [System.IO.File]::Delete("$path$suffix") }
+}
+
+# Returns the files that could not be brought back.
+function Restore-Previous($rows) {
+  $failed = @()
+  foreach ($row in $rows) {
+    if ($row.Kind -ne 'file') { continue }
+    $path = Join-Path $Target $row.Name
+    try {
+      Invoke-Retry 6 {
+        Remove-Prepared $path
+        $now = Get-Sum $path
+        if ($row.Old) {
+          if ($now -ne $row.Old) {
+            $copy = Join-Path $backup $row.Name
+            if ((Get-Sum $copy) -ne $row.Old) { throw 'The saved copy is damaged.' }
+            Copy-Durable $copy "$path$suffix"
+            Move-Over $path
+            if ((Get-Sum $path) -ne $row.Old) { throw 'The restored file differs.' }
+          }
+        } elseif ($now -and $now -eq $row.New) {
+          # Only a file this update added. Anything else is not ours.
+          [System.IO.File]::Delete($path)
+        }
+      }
+    } catch { $failed += $row.Name }
+  }
+  # Folders this update created, inner ones first, and only when empty.
+  $folders = @($rows | Where-Object { $_.Kind -eq 'dir' } | Sort-Object { $_.Name.Length } -Descending)
+  foreach ($row in $folders) {
+    try { [System.IO.Directory]::Delete((Join-Path $Target $row.Name)) } catch {}
+  }
+  return ,$failed
+}
+
+function Get-FreeSpace([string]$path) {
+  try { return (New-Object System.IO.DriveInfo([System.IO.Path]::GetPathRoot($path))).AvailableFreeSpace } catch { return [long]::MaxValue }
+}
+
+$start = -not $NoStart
+$result = ''
+$reason = 'error'
+$rows = $null
+$guard = $null
+try {
+  Add-Type -AssemblyName Microsoft.VisualBasic
+  $Target = [System.IO.Path]::GetFullPath($Target)
+  try { Wait-Process -Id $ProcessId -Timeout 60 -ErrorAction SilentlyContinue } catch {}
+  $guard = New-Object System.IO.FileStream((Join-Path ([System.IO.Path]::GetDirectoryName($work)) 'instance.lock'),
+    'OpenOrCreate', 'ReadWrite', 'ReadWrite, Delete')
+  $reason = 'busy'
+  try { Invoke-Retry 15 { $guard.Lock(0, 1) } } catch {
+    # MOST is still open, so there is nothing to start either.
+    $start = $false
+    throw
+  }
+  $reason = 'error'
+  if ($Recover) {
+    $rows = @(foreach ($line in [System.IO.File]::ReadAllLines($plan, $utf8)) {
+      $part = $line.Split('|')
+      if ($part.Count -eq 4) { [pscustomobject]@{ Kind = $part[0]; Old = $part[1]; New = $part[2]; Name = $part[3] } }
+    })
+    $left = @($rows | Where-Object { $_.Kind -eq 'file' -and (Get-Sum (Join-Path $Target $_.Name)) -ne $_.New })
+    if ($left.Count -gt 0) { throw 'The update was interrupted.' }
+    foreach ($row in $rows) { if ($row.Kind -eq 'file') { Remove-Prepared (Join-Path $Target $row.Name) } }
+    $result = 'replaced'
+  } else {
+    foreach ($old in @($stage, $backup)) {
+      if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+    }
+    # .NET directly: the Archive module breaks when PowerShell 7 modules leak
+    # into Windows PowerShell through PSModulePath.
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [long]$unpacked = 0
+    [long]$saved = 0
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($Package)
+    try {
+      foreach ($entry in $zip.Entries) {
+        $unpacked += $entry.Length
+        $current = Join-Path $Target $entry.FullName
+        if ([System.IO.File]::Exists($current)) { $saved += (New-Object System.IO.FileInfo($current)).Length }
+      }
+    } finally { $zip.Dispose() }
+    [long]$needWork = $unpacked + $saved + 16MB
+    [long]$needTarget = $unpacked + 16MB
+    if ([System.IO.Path]::GetPathRoot($work) -eq [System.IO.Path]::GetPathRoot($Target)) { $needWork += $unpacked }
+    if ((Get-FreeSpace $work) -lt $needWork -or (Get-FreeSpace $Target) -lt $needTarget) {
+      $reason = 'space'
+      throw 'Not enough free space.'
+    }
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($Package, $stage)
+    $stage = [System.IO.Path]::GetFullPath($stage).TrimEnd('\')
+    if (-not (Test-Path -LiteralPath (Join-Path $stage $Exe))) { throw 'The package has no application file.' }
+    $null = [System.IO.Directory]::CreateDirectory($backup)
+    $list = @()
+    # .NET keeps the exact prefix it was given (short 8.3 names included),
+    # so cutting it off always leaves the path inside the package.
+    foreach ($folder in [System.IO.Directory]::EnumerateDirectories($stage, '*', 'AllDirectories')) {
+      $name = $folder.Substring($stage.Length).TrimStart('\')
+      if (-not [System.IO.Directory]::Exists((Join-Path $Target $name))) {
+        $list += [pscustomobject]@{ Kind = 'dir'; Old = ''; New = ''; Name = $name }
+      }
+    }
+    foreach ($file in [System.IO.Directory]::EnumerateFiles($stage, '*', 'AllDirectories')) {
+      $name = $file.Substring($stage.Length).TrimStart('\')
+      $current = Join-Path $Target $name
+      if ([System.IO.Directory]::Exists($current)) { throw "A folder has the name of a file: $name" }
+      $sum = ''
+      if ([System.IO.File]::Exists($current)) {
+        $copy = Join-Path $backup $name
+        Copy-Durable $current $copy
+        $sum = Get-Sum $copy
+      }
+      $list += [pscustomobject]@{ Kind = 'file'; Old = $sum; New = (Get-Sum $file); Name = $name }
+    }
+    $text = "flit-update 1`nfrom=$From`nto=$To`ntarget=$Target`n"
+    foreach ($row in $list) { $text += "$($row.Kind)|$($row.Old)|$($row.New)|$($row.Name)`n" }
+    Write-Durable $plan $text
+    # From here on an error means: put everything back.
+    $rows = $list
+    $files = @($rows | Where-Object { $_.Kind -eq 'file' -and $_.Old -ne $_.New })
+    foreach ($row in $files) {
+      $path = Join-Path $Target $row.Name
+      Invoke-Retry 10 { Copy-Durable (Join-Path $stage $row.Name) "$path$suffix" }
+    }
+    foreach ($row in $files) {
+      $path = Join-Path $Target $row.Name
+      Invoke-Retry 10 { Move-Over $path }
+    }
+    foreach ($row in $files) {
+      if ((Get-Sum (Join-Path $Target $row.Name)) -ne $row.New) { throw "The new file differs: $($row.Name)" }
+    }
+    $result = 'replaced'
+  }
 } catch {
   $problem = ($_ | Out-String)
-  if ($replacing) {
-    # Put back every saved file, one by one, retrying briefly.
-    $missing = @()
-    foreach ($relative in $saved) {
-      $done = $false
-      for ($attempt = 0; $attempt -lt 10 -and -not $done; $attempt++) {
-        try {
-          Copy-Item -LiteralPath (Join-Path $backup $relative) -Destination (Join-Path $Target $relative) -Force
-          $done = $true
-        } catch { Start-Sleep -Milliseconds 500 }
-      }
-      if (-not $done) { $missing += $relative }
-    }
-    $problem = "restored $($saved.Count - $missing.Count)/$($saved.Count) $($missing -join ', ')`r`n$problem"
+  if ($null -ne $rows) {
+    $failed = Restore-Previous $rows
+    if ($failed.Count -eq 0) { $result = "restored`r`n$problem" }
+    else { $result = "incomplete`r`n$($failed -join "`r`n")`r`n$problem" }
+  } elseif (-not $Recover) {
+    $result = "unchanged $reason`r`n$problem"
+  } elseif ($reason -ne 'busy') {
+    $result = "incomplete`r`n$problem"
   }
-  try { $problem | Set-Content -LiteralPath $log -Encoding utf8 } catch {}
 } finally {
-  if (-not $NoStart) { Start-Process -FilePath (Join-Path $Target $Exe) -WorkingDirectory $Target }
+  if ($result) { try { Write-Durable $log $result } catch {} }
+  # MOST opens both files as soon as it starts.
+  if ($null -ne $guard) { $guard.Dispose() }
+  $running.Dispose()
+  if ($start) {
+    try { Start-Process -FilePath (Join-Path $Target $Exe) -WorkingDirectory $Target } catch {
+      # Nothing else would tell the user why MOST did not come back.
+      $help = Join-Path $work 'help.txt'
+      if (Test-Path -LiteralPath $help) {
+        $null = (New-Object -ComObject WScript.Shell).Popup([System.IO.File]::ReadAllText($help, $utf8), 0, 'Flit', 48)
+      }
+    }
+  }
 }
 ''';
 
@@ -193,12 +372,12 @@ String _commandPath(String path) => path.endsWith(r'\') ? '$path.' : path;
 // keeps running after MOST exits, even when MOST runs inside a job object.
 // ShowWindow 0 keeps the PowerShell console hidden from the first moment.
 String launcherScript({required String script, required int processId, required String package,
-    required String target, required String exe, String? scope}) {
+    required String target, required String exe, int from = 0, int to = 0, bool recover = false}) {
   String quoted(String value) => value.replaceAll("'", "''");
   final shell = '${Platform.environment['SystemRoot'] ?? r'C:\Windows'}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
   final command = '"$shell" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden '
       '-File "${_commandPath(script)}" -ProcessId $processId -Package "${_commandPath(package)}" '
-      '-Target "${_commandPath(target)}" -Exe "$exe"${scope == null ? '' : ' -Scope $scope'}';
+      '-Target "${_commandPath(target)}" -Exe "$exe" -From $from -To $to${recover ? ' -Recover' : ''}';
   return '''
 \$startup = New-CimInstance -CimClass (Get-CimClass -ClassName Win32_ProcessStartup) -ClientOnly -Property @{ ShowWindow = [uint16]0 }
 \$result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${quoted(command)}'; ProcessStartupInformation = \$startup }
@@ -301,7 +480,38 @@ int? runWithoutWindow(String executable, String commandLine, int timeoutMs) {
 Future<int?> _runHidden(String shell, String command) =>
     Isolate.run(() => runWithoutWindow(shell, command, 30000));
 
-enum UpdatePhase { idle, checking, current, available, downloading, ready, failed }
+enum UpdatePhase { idle, checking, current, available, downloading, ready, installing, failed }
+
+// What the update script writes down before it changes anything (plan.txt).
+class UpdatePlan {
+  const UpdatePlan(this.from, this.to, this.target);
+  final int from, to;
+  final String target;
+
+  static UpdatePlan? parse(String text) {
+    final lines = const LineSplitter().convert(text);
+    if (lines.isEmpty || lines.first != 'flit-update 1') return null;
+    String? value(String key) {
+      for (final line in lines) {
+        if (line.startsWith('$key=')) return line.substring(key.length + 1);
+      }
+      return null;
+    }
+    final from = int.tryParse(value('from') ?? ''), to = int.tryParse(value('to') ?? '');
+    final target = value('target');
+    return from == null || to == null || target == null ? null : UpdatePlan(from, to, target);
+  }
+
+  // Another copy of MOST, in another folder, is not this one's business.
+  bool isFor(String folder) {
+    if (target.toLowerCase() == folder.toLowerCase()) return true;
+    try {
+      return FileSystemEntity.identicalSync(target, folder);
+    } catch (_) {
+      return false;
+    }
+  }
+}
 
 class _Cancelled implements Exception {
   const _Cancelled();
@@ -318,7 +528,7 @@ class UpdateController extends ChangeNotifier {
   bool _disposed = false, _cancel = false;
   HttpClient? _download;
 
-  bool get busy => phase == UpdatePhase.checking || phase == UpdatePhase.downloading;
+  bool get busy => phase == UpdatePhase.checking || phase == UpdatePhase.downloading || phase == UpdatePhase.installing;
   bool get available => updatePublicKey.isNotEmpty;
 
   static Directory get folder {
@@ -406,6 +616,14 @@ class UpdateController extends ChangeNotifier {
         throw const FormatException('Signature mismatch');
       }
       final dir = folder;
+      if (await scriptRunning(dir)) throw const FileSystemException('An update is still running');
+      final plan = await readPlan(dir);
+      if (plan != null && plan.isFor(File(Platform.resolvedExecutable).parent.path)
+          && !await File(_inside(dir, 'update.log')).exists()) {
+        // The saved files of an unfinished update are still needed.
+        showIncomplete();
+        return;
+      }
       if (await dir.exists()) await dir.delete(recursive: true);
       await dir.create(recursive: true);
       file = File('${dir.path}${Platform.pathSeparator}MOST-${target.build}.zip');
@@ -469,11 +687,20 @@ class UpdateController extends ChangeNotifier {
     }
   }
 
-  // Starts the update script and ends this process. Returns a problem code
-  // when the update cannot start, without closing MOST.
-  Future<String?> install() async {
-    final file = package;
-    if (file == null || phase != UpdatePhase.ready) return 'state';
+  // Starts the update script. Returns null when MOST must exit now, or a
+  // problem code when the update cannot start. [help] is what the script
+  // shows when MOST cannot be started again.
+  Future<String?> install({String help = ''}) async {
+    final file = package, next = release;
+    if (file == null || next == null || phase != UpdatePhase.ready) return 'state';
+    // Before the first await, so a second click finds the work under way.
+    _set(UpdatePhase.installing);
+    final problem = await _install(file, next, help);
+    if (problem != null) _set(problem == 'changed' ? UpdatePhase.available : UpdatePhase.ready);
+    return problem;
+  }
+
+  Future<String?> _install(File file, UpdateRelease next, String help) async {
     // The package waited on disk since its check: verify it once more.
     try {
       final again = FileDigest(size: await file.length());
@@ -486,25 +713,37 @@ class UpdateController extends ChangeNotifier {
           'Installation blocked: the package changed after its signature check');
       return 'changed';
     }
-    final exe = File(Platform.resolvedExecutable);
-    final target = exe.parent;
     try {
-      final probe = File('${target.path}${Platform.pathSeparator}.most-write-test');
+      final probe = File(_inside(File(Platform.resolvedExecutable).parent, '.most-write-test'));
       await probe.writeAsString('');
       await probe.delete();
     } catch (_) {
       return 'readonly';
     }
-    final dir = file.parent.path;
-    final sep = Platform.pathSeparator;
-    final marker = File('$dir${sep}started');
+    try {
+      if (help.isNotEmpty) await File(_inside(file.parent, 'help.txt')).writeAsString(help);
+    } catch (_) {
+      // Only a hint for the worst case.
+    }
+    return _launch(file, from: appBuild, to: next.build);
+  }
+
+  static String _inside(Directory dir, String name) => '${dir.path}${Platform.pathSeparator}$name';
+
+  // Runs the update script next to [package] and waits until it says that it
+  // works. Null means that this process must exit now.
+  static Future<String?> _launch(File package, {required int from, required int to, bool recover = false}) async {
+    final exe = File(Platform.resolvedExecutable);
+    final dir = package.parent;
+    final marker = File(_inside(dir, 'started'));
+    final script = File(_inside(dir, 'apply-update.ps1'));
     try {
       if (await marker.exists()) await marker.delete();
-      final script = File('$dir${sep}apply-update.ps1');
       await script.writeAsString(updateScript());
-      final launcher = File('$dir${sep}start-update.ps1');
+      final launcher = File(_inside(dir, 'start-update.ps1'));
       await launcher.writeAsString(launcherScript(script: script.path, processId: pid,
-        package: file.path, target: target.path, exe: exe.uri.pathSegments.last));
+        package: package.path, target: exe.parent.path, exe: exe.uri.pathSegments.last,
+        from: from, to: to, recover: recover));
       final shell = '${Platform.environment['SystemRoot'] ?? r'C:\Windows'}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
       final command = '"$shell" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${_commandPath(launcher.path)}"';
       final code = await _runHidden(shell, command);
@@ -517,36 +756,129 @@ class UpdateController extends ChangeNotifier {
       } else if (code != 0) {
         return 'start:$code';
       }
+      // Exit only after the script confirms that it runs.
+      for (var i = 0; i < 50; i++) {
+        if (await marker.exists()) return null;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      // MOST stays open. A script that has not begun must not begin later.
+      await script.delete();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      return await marker.exists() ? null : 'start:no-marker';
     } catch (error) {
       return 'start:${error.runtimeType}';
     }
-    // Exit only after the script confirms that it runs.
-    for (var i = 0; i < 50; i++) {
-      if (await marker.exists()) return null;
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-    }
-    return 'start:no-marker';
   }
 
-  // Reads the result left by the update script, once: 'ok', 'cancelled' or
-  // 'failed'. Null when no update ran.
-  static Future<String?> lastResult() async {
+  // The script keeps this file open, without sharing, for as long as it works.
+  static Future<bool> scriptRunning(Directory dir) async {
+    final file = File(_inside(dir, 'running'));
     try {
-      final dir = folder;
-      final log = File('${dir.path}${Platform.pathSeparator}update.log');
-      final marker = File('${dir.path}${Platform.pathSeparator}started');
-      if (!await log.exists()) {
-        // Started but never finished: report it once and clean up.
-        if (!await marker.exists()) return null;
-        await dir.delete(recursive: true);
-        return 'failed';
-      }
-      final first = (await log.readAsString()).trim().split(RegExp(r'\s+')).first;
-      await dir.delete(recursive: true);
-      return switch (first) { 'ok' => 'ok', 'cancelled' => 'cancelled', _ => 'failed' };
+      if (!await file.exists()) return false;
+      await (await file.open(mode: FileMode.append)).close();
+      return false;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<UpdatePlan?> readPlan(Directory dir) async {
+    try {
+      final file = File(_inside(dir, 'plan.txt'));
+      return await file.exists() ? UpdatePlan.parse(await file.readAsString()) : null;
     } catch (_) {
       return null;
     }
+  }
+
+  // The plan goes first: without it nothing is left to recover.
+  static Future<void> _clear(Directory dir) async {
+    try {
+      final plan = File(_inside(dir, 'plan.txt'));
+      if (await plan.exists()) await plan.delete();
+      await dir.delete(recursive: true);
+    } catch (_) {
+      // The next download empties the folder anyway.
+    }
+  }
+
+  // An update stopped half way, for example by a power cut: the files may be
+  // a mix of two versions. Starts the script that puts the previous ones
+  // back. True means that this process must exit now.
+  static Future<bool> recoverInterrupted() async {
+    try {
+      final dir = folder;
+      final plan = await readPlan(dir);
+      if (plan == null || await File(_inside(dir, 'update.log')).exists()) return false;
+      if (!plan.isFor(File(Platform.resolvedExecutable).parent.path) || await scriptRunning(dir)) return false;
+      // A recovery that has just ended without a result must not run in circles.
+      final marker = File(_inside(dir, 'started'));
+      if (await marker.exists() && (await marker.readAsString()).trim() == 'recover'
+          && DateTime.now().difference(await marker.lastModified()).abs() < const Duration(minutes: 2)) {
+        return false;
+      }
+      if (appBuild != plan.from && appBuild != plan.to) {
+        // Another version was unpacked here since then.
+        await _clear(dir);
+        return false;
+      }
+      return await _launch(File(_inside(dir, 'MOST-${plan.to}.zip')), from: plan.from, to: plan.to, recover: true) == null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Reads the result left by the update script, once. Null when no update
+  // ran, or when it concerns another copy of MOST.
+  //   ok          this is the new version
+  //   unchanged   nothing was replaced; also: space, busy
+  //   restored    the previous version is back
+  //   unfinished  an older script was interrupted, its result is unknown
+  //   incomplete  some previous files are missing; the next start tries again
+  //   failed      anything else
+  static Future<String?> lastResult({Directory? dir, String? target, int build = appBuild}) async {
+    final work = dir ?? folder;
+    try {
+      if (await scriptRunning(work)) return null;
+      final log = File(_inside(work, 'update.log'));
+      final plan = await readPlan(work);
+      if (plan != null && !plan.isFor(target ?? File(Platform.resolvedExecutable).parent.path)) return null;
+      if (!await log.exists()) {
+        if (plan != null) return 'incomplete';
+        final marker = File(_inside(work, 'started'));
+        if (!await marker.exists()) return null;
+        // The script of MOST 0.1.30 and older has no 'running' and no plan. It
+        // may still be at work, and later nobody knows how far it came.
+        final old = !await File(_inside(work, 'running')).exists();
+        if (old && DateTime.now().difference(await marker.lastModified()).abs() < const Duration(minutes: 10)) return null;
+        await _clear(work);
+        return old ? 'unfinished' : 'unchanged';
+      }
+      final words = (await log.readAsString()).trim().split(RegExp(r'\s+'));
+      final result = switch (words.first) {
+        // 'ok' comes from the script of MOST 0.1.30 and older.
+        'ok' => 'ok',
+        'replaced' => plan?.to == build ? 'ok' : 'failed',
+        'unchanged' => words.length > 1 && (words[1] == 'space' || words[1] == 'busy') ? words[1] : 'unchanged',
+        'restored' || 'incomplete' || 'cancelled' => words.first,
+        _ => 'failed',
+      };
+      if (result == 'incomplete') {
+        // The saved files stay, and so does the log for whoever looks into it.
+        await log.rename(_inside(work, 'update-failed.log'));
+      } else {
+        await _clear(work);
+      }
+      return result;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // Keeps the advice in Settings after the message is gone.
+  void showIncomplete() {
+    final log = File(_inside(folder, 'update-failed.log'));
+    _set(UpdatePhase.failed, problem: 'incomplete', detail: log.existsSync() ? log.path : '');
   }
 }
 
@@ -554,26 +886,54 @@ extension _Updates on MostHomeState {
   Future<void> startupUpdates() async {
     final result = await UpdateController.lastResult();
     if (!mounted) return;
-    if (result == 'ok') {
-      error(tr('Zaktualizowano Flit do wersji $appVersion.', 'Flit was updated to $appVersion.'));
-    } else if (result == 'cancelled') {
-      error(tr('Aktualizacja została anulowana. Flit działa w dotychczasowej wersji.',
-        'The update was cancelled. Flit runs the previous version.'));
-    } else if (result == 'failed') {
-      error(tr('Aktualizacja się nie powiodła. Uruchomiono poprzednią wersję.',
-        'The update failed. The previous version was started.'));
+    switch (result) {
+      case null:
+        break;
+      case 'ok':
+        error(tr('Zaktualizowano Flit do wersji $appVersion.', 'Flit was updated to $appVersion.'));
+      case 'cancelled':
+        error(tr('Aktualizacja została anulowana. Flit działa w dotychczasowej wersji.',
+          'The update was cancelled. Flit runs the previous version.'));
+      case 'space':
+        error(tr('Za mało miejsca na dysku na aktualizację. Nic nie zmieniono.',
+          'Not enough disk space for the update. Nothing was changed.'));
+      case 'busy':
+        error(tr('Nie zaktualizowano, bo Flit był nadal otwarty. Nic nie zmieniono.',
+          'Not updated, because Flit was still open. Nothing was changed.'));
+      case 'unchanged':
+        error(tr('Aktualizacja się nie powiodła. Nic nie zmieniono.', 'The update failed. Nothing was changed.'));
+      case 'restored':
+        error(tr('Aktualizacja się nie powiodła. Przywrócono poprzednią wersję.',
+          'The update failed. The previous version was restored.'));
+      case 'unfinished':
+        error(tr('Poprzednia aktualizacja nie została dokończona. Jeśli Flit działa źle, pobierz ZIP ze strony i rozpakuj go do nowego folderu.',
+          'The last update did not finish. If Flit misbehaves, download the ZIP from the website and unpack it to a new folder.'));
+      case 'incomplete':
+        updates.showIncomplete();
+        error(updateHelp());
+        // A check would replace the advice in Settings.
+        return;
+      default:
+        error(tr('Aktualizacja się nie powiodła. Działa Flit $appVersion.',
+          'The update failed. Flit $appVersion is running.'));
     }
     if (!updateCheck || !await updates.check() || !mounted) return;
     error(tr('Dostępna aktualizacja ${updates.release!.version}. Zobacz Ustawienia.',
       'Update ${updates.release!.version} is available. See Settings.'));
   }
 
+  String updateHelp() => tr('Aktualizacja się nie powiodła i nie wszystkie pliki udało się przywrócić. '
+      'Pobierz ZIP ze strony Flit i rozpakuj go do nowego folderu. Ustawienia zostaną.',
+      'The update failed and not every file could be restored. '
+      'Download the ZIP from the Flit website and unpack it to a new folder. Your settings stay.');
+
   Future<void> installUpdate() async {
     if (connection != null || connecting) {
       error(tr('Zakończ połączenie przed aktualizacją.', 'Disconnect before updating.'));
       return;
     }
-    final problem = await updates.install();
+    final problem = await updates.install(help: updateHelp());
+    if (problem == 'state') return;
     if (problem == null) {
       // The script waits for this process, then replaces the files.
       exit(0);
@@ -606,7 +966,9 @@ extension _Updates on MostHomeState {
       UpdatePhase.downloading => '${tr('Pobieranie', 'Downloading')} ${sizeLabel(u.received)} / ${sizeLabel(next?.size ?? 0)}',
       UpdatePhase.ready => tr('Pobrano i sprawdzono podpis $label. Flit zamknie się na chwilę i uruchomi ponownie.',
           'Downloaded $label and verified its signature. Flit will close briefly and restart.'),
+      UpdatePhase.installing => tr('Uruchamianie instalacji…', 'Starting the installation…'),
       UpdatePhase.failed => switch (u.problem) {
+        'incomplete' => updateHelp(),
         'checksum' => tr('Pobrany plik jest uszkodzony (niezgodna suma SHA-256). Nic nie zainstalowano.',
           'The download is damaged (SHA-256 mismatch). Nothing was installed.'),
         'signature' => tr('Podpis paczki jest nieprawidłowy. Nic nie zainstalowano.',
@@ -628,7 +990,7 @@ extension _Updates on MostHomeState {
       Text(updateText(u), style: const TextStyle(height: 1.35)),
       if (u.phase == UpdatePhase.failed && u.detail.isNotEmpty) ...[
         const SizedBox(height: 4),
-        SelectableText('${tr('Kod', 'Code')}: ${u.detail}', style: TextStyle(color: look.muted, fontSize: 13)),
+        SelectableText('${u.problem == 'incomplete' ? tr('Dziennik', 'Log') : tr('Kod', 'Code')}: ${u.detail}', style: TextStyle(color: look.muted, fontSize: 13)),
       ],
       if (u.phase == UpdatePhase.downloading && next != null) ...[
         const SizedBox(height: 10),
@@ -640,8 +1002,8 @@ extension _Updates on MostHomeState {
           FilledButton(onPressed: () => unawaited(u.download()), child: Text(tr('Pobierz', 'Download'))),
         if (u.phase == UpdatePhase.downloading)
           OutlinedButton(onPressed: u.cancel, child: Text(tr('Przerwij pobieranie', 'Stop download'))),
-        if (u.phase == UpdatePhase.ready)
-          FilledButton(onPressed: () => unawaited(installUpdate()),
+        if (u.phase == UpdatePhase.ready || u.phase == UpdatePhase.installing)
+          FilledButton(onPressed: u.busy ? null : () => unawaited(installUpdate()),
             child: Text(tr('Zainstaluj i uruchom ponownie', 'Install and restart'))),
         OutlinedButton(onPressed: u.busy || !u.available ? null : () => unawaited(u.check()),
           child: Text(tr('Sprawdź aktualizacje', 'Check for updates'))),

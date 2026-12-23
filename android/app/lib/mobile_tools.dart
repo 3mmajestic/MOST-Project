@@ -14,7 +14,7 @@ String? localAddress(String value, {bool qr = false}) {
   return null;
 }
 
-extension _Tools on MostHomeState {
+extension PhoneTools on MostHomeState {
   void pulse() {
     if (haptic && widget.live) unawaited(HapticFeedback.lightImpact());
   }
@@ -49,6 +49,7 @@ extension _Tools on MostHomeState {
     }
     if (recent.length > capacity) recent.removeRange(capacity, recent.length);
     sentFiles.removeWhere((entry, _) => !recent.contains(entry));
+    dropUnusedCopies();
     unawaited(persist('recent', recent.map((e) => e.encode()).toList()));
   }
 
@@ -86,16 +87,27 @@ extension _Tools on MostHomeState {
       final rows = await androidChannel.invokeListMethod<dynamic>('sharedItems');
       if (!mounted || rows == null || rows.isEmpty) return;
       final items = <PlatformFile>[];
+      var texts = 0;
       for (final r in rows) {
-        if (r is Map && r['path'] is String && r['name'] is String && r['size'] is int) {
+        if (r is! Map) continue;
+        if (r['path'] is String && r['name'] is String && r['size'] is int) {
           items.add(PlatformFile(name:r['name'], path:r['path'], size:r['size']));
+        } else if (r['text'] is String) {
+          // A link or a text, never sent before a tap on a device. The other
+          // side refuses a text with a NUL character.
+          final text = (r['text'] as String).replaceAll('\u0000', '');
+          if (text.trim().isEmpty) continue;
+          putText(text);
+          texts++;
         }
       }
       addFiles(items);
       // What was shared to Flit waits on the start screen for a device.
-      if (items.isNotEmpty && transferPhase == 'idle') update(showQueue);
-      if (items.length != rows.length) {
+      if (items.length + texts > 0 && transferPhase == 'idle') update(showQueue);
+      if (items.length + texts != rows.length) {
         error(tr('Pominięto za duże lub niedostępne pliki.', 'Skipped large or unavailable files.'));
+      } else if (texts > 0 && transferPhase != 'idle') {
+        error(tr('Tekst czeka na ekranie startowym.', 'The text waits on the start screen.'));
       }
     } catch (_) {
       if (mounted) error(tr('Błąd udostępniania', 'Share failed'));

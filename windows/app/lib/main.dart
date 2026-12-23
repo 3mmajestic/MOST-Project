@@ -110,6 +110,9 @@ Future<void> main() async {
       } on FileSystemException {
         // Process exit below also closes any remaining lock handle.
       }
+      // The update script holds the lock and starts the new version itself.
+      // A message box here would keep the old file in use.
+      if (code == 33 && await UpdateController.scriptRunning(UpdateController.folder)) exit(0);
       try {
         _showStartupError(startupErrorText(code, Platform.localeName));
       } catch (_) {
@@ -118,6 +121,7 @@ Future<void> main() async {
       }
       exit(1);
     }
+    if (await UpdateController.recoverInterrupted()) exit(0);
   }
   freeSpaceProbe = DesktopActions.freeSpace;
   if (Platform.isWindows) nativeFileHash = windowsFileHash;
@@ -134,9 +138,9 @@ Future<void> main() async {
 // Largest exactly representable integer across JSON implementations.
 const maxFileBytes = 0x1fffffffffffff;
 const chunkBytes = 16 * 1024;
-const appVersion = '0.1.30-dev';
+const appVersion = '0.1.31-dev';
 // Build number of this version. CI builds and publishes with it.
-const appBuild = 45;
+const appBuild = 46;
 
 bool validTransferName(String name) =>
     name.isNotEmpty &&
@@ -448,6 +452,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     }
     // Loaded early: the QR code carries the identity key.
     if (live) unawaited(identities.identity.then((_) => update(() {})));
+    if (live && customFrame && Platform.isWindows) taskbar = TaskbarProgress(windowManager.setProgressBar);
     partials.hide = DesktopActions.hideFolder;
     unawaited(cleanPartials());
     // Leftovers of a crash or a forced close in the usual download folder.
@@ -553,6 +558,8 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   final transferClock = Stopwatch();
   bool get supportsBinaryChunks => !legacyMode;
   bool binaryChunks = false;
+  // Progress on the taskbar button; null where there is none (desktop.dart).
+  TaskbarProgress? taskbar;
   final meter = TransferMeter();
   int _lastProgressMs = 0;
   String get transportLabel => binaryChunks
@@ -658,9 +665,14 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       runTransferMessage(message, client, send);
 
   // Platform side of transfers.
-  void transferCleared({required bool continuing}) {}
-  Future<void> transferActive(bool active, {bool receiving = false}) async {}
-  void measure(int bytes) => transferBytes = bytes;
+  void transferCleared({required bool continuing}) => taskbar?.clear();
+  Future<void> transferActive(bool active, {bool receiving = false}) async {
+    if (!active) taskbar?.clear();
+  }
+  void measure(int bytes) {
+    transferBytes = bytes;
+    taskbar?.show(bytes, transferTotal);
+  }
   void measureFrom(int from) {}
   bool get copiedAfterwards => false;
   String spaceMessage(String need, String free) => tr('Za mało miejsca na dysku: potrzeba $need, wolne $free.',
@@ -670,6 +682,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     if (!incoming) _enter('transfer');
   }
   void showQueue() => page = '';
+  void listTrimmed() {} // Windows sends the user's own files, not copies
   void stopOutgoing(String reason) {
     update(() => clearTransfer(status: reason));
     error(reason);
@@ -723,7 +736,14 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   }
   String get _savedFolder => lastSavedPath == null ? '' : File(lastSavedPath!).parent.path;
   VoidCallback? get openSaved => _savedFolder.isEmpty ? null : () => unawaited(openDirectory(_savedFolder));
-  String get savedWhere => _savedFolder.isEmpty ? tr('Plik zapisany.', 'File saved.') : tr('Zapisano w: $_savedFolder', 'Saved to: $_savedFolder');
+  String get savedWhere {
+    final path = lastSavedPath;
+    if (path == null) return tr('Plik zapisany.', 'File saved.');
+    // A taken name got a number, so say which file it is.
+    final name = path.split(Platform.pathSeparator).last;
+    return name == incomingName ? tr('Zapisano w: $_savedFolder', 'Saved to: $_savedFolder')
+        : tr('Zapisano jako „$name” w: $_savedFolder', 'Saved as “$name” in: $_savedFolder');
+  }
   String get receiveWhere => downloadDir.isEmpty ? tr('Folder zapisu wybierzesz za chwilę.', 'You choose the folder next.')
       : tr('Trafi do: $downloadDir.', 'Goes to: $downloadDir.');
   void setHistory(bool on) {
@@ -747,6 +767,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       destination: Directory(destination!),
       name: name,
       expectedHash: incomingHash!,
+      flat: !needsOwnFolder(name),
       active: () => mounted && identical(connection, client),
       onSaved: (file) async {
         // Before anyone can open it: treat the file like a download.
@@ -874,7 +895,9 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     try {
       final targets = <String>{'255.255.255.255'};
       if (Platform.isWindows) {
-        final result = await Process.run('powershell.exe', ['-NoProfile','-NonInteractive','-Command', 'Get-NetIPAddress -AddressFamily IPv4 | Where-Object { \$_.AddressState -eq "Preferred" } | Select-Object IPAddress,PrefixLength | ConvertTo-Json -Compress']);
+        // The full path: never a powershell.exe from another folder.
+        final shell = '${Platform.environment['SystemRoot'] ?? r'C:\Windows'}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+        final result = await Process.run(shell, ['-NoProfile','-NonInteractive','-Command', 'Get-NetIPAddress -AddressFamily IPv4 | Where-Object { \$_.AddressState -eq "Preferred" } | Select-Object IPAddress,PrefixLength | ConvertTo-Json -Compress']);
         if (result.exitCode == 0) {
           final decoded = jsonDecode(result.stdout.toString());
           final rows = decoded is List ? decoded : [decoded];
@@ -1071,11 +1094,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     for (final file in incoming) {
       FileHashes.warm(file.path, file.size);
     }
-    setState(() {
-      for (final f in incoming) {
-        if (!files.any((old) => old.path == f.path && old.name == f.name)) files.add(f);
-      }
-    });
+    setState(() => addToList(files, incoming, moving: batch));
   }
   // [more]: during a transfer, for the next one.
   Future<void> pick({bool more = false}) async {

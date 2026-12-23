@@ -6,7 +6,7 @@ Flit Android to wersja Flit na Androida: bezpośrednie, szyfrowane przesyłanie 
 
 > **Wersja rozwojowa.** Flit jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Każda nowa wersja zaczyna od ostrzeżenia o ryzyku. Nie przesyłaj poufnych danych ani jedynych kopii plików.
 
-**Aktualna wersja: 0.3.32-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Historia wersji przed 0.3.19](CHANGELOG.md) · [English](README.md)
+**Aktualna wersja: 0.3.33-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Historia wersji przed 0.3.19](CHANGELOG.md) · [English](README.md)
 
 ## Co już działa
 
@@ -15,7 +15,7 @@ Flit Android to wersja Flit na Androida: bezpośrednie, szyfrowane przesyłanie 
 - Klucz tożsamości zapieczętowany przez Android Keystore; lista zaufanych urządzeń chroniona HMAC-SHA256.
 - Wykrywanie urządzeń w pobliżu (UDP 45873) oraz łączenie kodem QR lub adresem IP.
 - Zaufane urządzenia: po pierwszym porównaniu kodu zapamiętane urządzenie łączy się bez kodu, potwierdzając się podpisem Ed25519 nad każdą sesją.
-- Wysyłanie tekstu: linki, notatki i schowek, szyfrowane jak pliki.
+- Wysyłanie tekstu: linki, notatki i schowek, szyfrowane jak pliki. Pliki, linki i tekst przyjmuje też z „Udostępnij” w innych aplikacjach.
 - Wzajemna weryfikacja: uzgadnianie kluczy X25519 (wersja 3, z zobowiązaniem klucza i podpisaną tożsamością urządzenia), HKDF-SHA256, AES-256-GCM i 16-znakowy kod porównywany na obu ekranach.
 - Transfer strumieniowy w szyfrowanych blokach 64 KiB, kolejki plików i foldery jako ZIP; przed zapisem sprawdzana jest suma SHA-256 całego pliku.
 - Wznawianie: przerwany transfer rusza od miejsca przerwania, także po zamknięciu lub awarii aplikacji. Części są trzymane 1 lub 24 godziny (domyślnie) albo wcale.

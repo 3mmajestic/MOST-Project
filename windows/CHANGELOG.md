@@ -1,5 +1,16 @@
 # Historia zmian MOST
 
+## 0.1.31-dev · v46 · 23.12.2026
+
+- Odebrany plik trafia prosto do wybranego folderu (`publish`, `flat`). Zajęta nazwa dostaje numer (`_reserve`), a istniejący plik nigdy nie jest nadpisywany. Pliki, które mogą uruchamiać kod albo wpływać na pliki obok (`needsOwnFolder`: exe, dll, desktop.ini i podobne), dalej dostają podfolder `MOST-xxxx`.
+- Postęp na przycisku paska zadań.
+- Aktualizator: jedna instalacja naraz i nigdy pod działającą aplikacją (`instance.lock`). Każda zmiana trafia z sumą kontrolną do `plan.txt`, zanim folder się zmieni; po błędzie albo zaniku prądu wracają poprzednie pliki, a znikają tylko te, które dodała ta aktualizacja. Wolne miejsce sprawdzane na początku. Zapisane pliki zostają, aż nowa wersja pokaże okno. Aktualizację z 0.1.30 wykonuje jeszcze stary skrypt.
+- Tekst za długi na jedną wiadomość można wysłać jako plik `.txt`, tworzony tylko w pamięci. Odbiorca przyjmuje go jak każdy plik.
+- Plik zmieniony na dysku i wybrany ponownie zastępuje stary wpis na liście (wcześniej kończyło się to błędem o rozmiarze).
+- Sprzątanie niedokończonych części nie przerywa się, gdy zaczyna się lub kończy transfer, i nie rusza części właśnie wznawianej.
+- PowerShell do odczytu masek podsieci uruchamiany pełną ścieżką.
+- Szyfrowanie, parowanie i protokół transferu bez zmian.
+
 ## 0.1.30-dev · v45 · 23.12.2026
 
 - W trakcie transferu działa ekran startowy: pliki i foldery czekają na liście (`waitingFiles`), a kliknięcie połączonego urządzenia ustawia je za wysyłanymi (`_sendMeanwhile`, `follow`). Gdy ten komputer odbiera, czekają do końca. „Wyczyść” nie rusza plików, które już lecą.

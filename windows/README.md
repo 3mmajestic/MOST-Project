@@ -6,7 +6,7 @@ Flit for Windows: direct, encrypted file sharing with Android and other computer
 
 > **Development build.** Flit is still being tested and has not had an independent security audit. Every new version starts with a risk warning. Do not send confidential data or the only copy of a file.
 
-**Current version: 0.1.30-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Roadmap](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Version history](CHANGELOG.md)
+**Current version: 0.1.31-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Roadmap](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Version history](CHANGELOG.md)
 
 ## What works today
 
@@ -26,13 +26,14 @@ Flit for Windows: direct, encrypted file sharing with Android and other computer
 - Tray mode and Windows notifications without file names or codes.
 - Settings → Security: active protections, a cryptography self-test and a memory-only security log.
 - Optional local history (file and device names, sizes, dates; never file contents) and transfer diagnostics.
-- Self-updates from RSA-signed test builds (Settings → Updates).
+- Transfer progress on the taskbar button.
+- Self-updates from RSA-signed test builds (Settings → Updates); a failed or interrupted update is undone.
 
 ## Sending multiple files
 
 1. Choose files on the start screen or drop them there, then click a device. Files dropped on a device go to it right away.
 2. With a new device, compare all 16 characters on both screens and approve on both sides. The files go after that.
-3. The recipient approves single files or the whole list. After a confirmed save the next file is offered. Files with identical names go to separate subfolders.
+3. The recipient approves single files or the whole list. After a confirmed save the next file is offered. A name that is taken gets a number, like `report (2).pdf`, so nothing is overwritten.
 4. Declining a file stops the queue. If the connection drops, send the same file again: it continues where it stopped.
 
 ## Build and test
@@ -60,5 +61,5 @@ Allow Flit through Windows Firewall for private networks only; do not disable th
 ## Security and limitations
 
 - Discovery shows the device name, a temporary ID and the local IP address on the local network while it is on. Discovered peers are not trusted until the code is compared.
-- Files are saved only after the SHA-256 check, in a new `MOST-…` subfolder of the chosen folder. Unfinished parts sit in a hidden folder and are deleted when they expire.
+- Files are saved only after the SHA-256 check, straight into the chosen folder. Files that can run code or affect files next to them (such as `.exe` and `.dll`) get a `MOST-…` subfolder of their own. Unfinished parts sit in a hidden folder and are deleted when they expire.
 - The protocol is experimental and has no independent security audit.

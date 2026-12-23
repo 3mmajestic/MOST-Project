@@ -14,6 +14,18 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.3.33-dev', '23.12.2026', [
+    ('Link albo tekst z innej aplikacji: w przeglądarce dotknij Udostępnij i wybierz Flit, a potem urządzenie.',
+      'A link or a text from another app: tap Share in the browser and choose Flit, then a device.'),
+    ('Tekst za długi na jedną wiadomość wyślesz jednym przyciskiem jako plik .txt.',
+      'A text too long for one message can be sent as a .txt file with one button.'),
+    ('Wysłane pliki nie zajmują już miejsca drugi raz: Flit sam usuwa swoje kopie. Dla „Wyślij ponownie” zostaje najwyżej 500 MB najnowszych, większe pliki trzeba wybrać jeszcze raz. Oryginałów nie rusza.',
+      'Sent files no longer take up space twice: Flit removes its own copies. Up to 500 MB of the newest stay for “Send again”; larger files have to be chosen once more. The originals are never touched.'),
+    ('Powiadomienia zgadzają się z tym, co Flit właśnie robi.',
+      'Notifications match what Flit is doing at the moment.'),
+    ('Poprawki: wznawianie przerwanych plików jest pewniejsze.',
+      'Fixes: resuming interrupted files is more reliable.'),
+  ]),
   ChangeEntry('0.3.32-dev', '23.12.2026', [
     ('W trakcie transferu nic nie jest już zablokowane: na ekranie startowym wybierzesz kolejne pliki, folder albo tekst. Dotknij urządzenia, a pliki polecą zaraz po obecnych.',
       'Nothing is locked during a transfer any more: choose more files, a folder or a text on the start screen. Tap the device and the files follow the current ones.'),

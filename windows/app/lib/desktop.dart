@@ -16,6 +16,32 @@ Future<bool> _prepareWindow() async {
   }
 }
 
+// How far the transfer is, on the taskbar button: visible also when the
+// window is minimised. Cosmetic, so a failure is ignored.
+class TaskbarProgress {
+  TaskbarProgress(this._set);
+  // 0..1 draws the bar, a negative value removes it.
+  final Future<void> Function(double value) _set;
+  int? _percent;
+
+  void show(int done, int total) {
+    final percent = total <= 0 ? 0 : min(100, done * 100 ~/ total);
+    if (percent == _percent) return;
+    _percent = percent;
+    unawaited(_send(percent / 100));
+  }
+
+  void clear() {
+    if (_percent == null) return;
+    _percent = null;
+    unawaited(_send(-1));
+  }
+
+  Future<void> _send(double value) async {
+    try { await _set(value); } catch (_) { /* The transfer matters more. */ }
+  }
+}
+
 class _WindowLayout {
   bool changing = false;
 
