@@ -246,9 +246,7 @@ extension SessionFlow on MostHomeState {
     final asked = !codeHeld;
     codeHeld = false;
     sessionName = sessionPeer.name;
-    if (!asked || page == 'device') return;
-    if (shownPage.isNotEmpty) trail.add(shownPage);
-    page = 'device';
+    if (asked) _enter('device');
   }
 
   // Text sharing (text_share.dart). A text never replaces one that is still

@@ -34,9 +34,14 @@ extension SendAgain on MostHomeState {
       return;
     }
     addFiles([PlatformFile(name: sent.name, path: path, size: size)]);
-    if (now && verified && sendFrame != null && transferPhase == 'idle') {
-      await offerFile();
-      return;
+    if (now) {
+      putAway();
+      // Only this file, even when others wait on the list.
+      final file = files.where((item) => item.path == path && item.name == sent.name).firstOrNull;
+      if (file != null && verified && sendFrame != null && transferPhase == 'idle') {
+        await offerFile(only: [file]);
+        return;
+      }
     }
     update(showQueue);
     error('Dodano plik do kolejki');

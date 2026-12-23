@@ -24,6 +24,7 @@ extension TransferFlow on MostHomeState {
     if (!continuing) {
       batch = const [];
       batchSent = 0;
+      following.clear();
     }
     repeatAllowed = false;
     forgetQueue();
@@ -153,13 +154,15 @@ extension TransferFlow on MostHomeState {
   }
 
   // The user's selection may change while a file dialog is open. Only
-  // entries captured here, by an explicit click, are sent.
-  Future<void> offerFile() async {
-    if (!verified || connection == null || sendFrame == null || files.isEmpty ||
+  // entries captured here, by an explicit click, are sent: [only], or the
+  // whole list.
+  Future<void> offerFile({List<PlatformFile>? only}) async {
+    final chosen = List<PlatformFile>.unmodifiable(only ?? files);
+    if (!verified || connection == null || sendFrame == null || chosen.isEmpty ||
         picking || transferPhase != 'idle') {
       return;
     }
-    for (final item in files) {
+    for (final item in chosen) {
       final problem = _unsendable(item);
       if (problem != null) {
         error(problem);
@@ -167,7 +170,7 @@ extension TransferFlow on MostHomeState {
       }
     }
     showTransfer();
-    batch = List<PlatformFile>.unmodifiable(files);
+    batch = chosen;
     batchSent = 0;
     await offerNext();
   }

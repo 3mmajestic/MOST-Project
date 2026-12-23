@@ -647,7 +647,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     if (incomingText == null) _nextText();
     identityWarning = false;
     trustOnApprove = live;
-    codeHeld = moreWaiting = false;
+    codeHeld = false;
   }
   // Transfers run in shared/transfer_flow.dart.
   Future<void> handleTransfer(Map<String,dynamic> message, Socket client, SendMessage send) =>
@@ -666,7 +666,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       'Not enough disk space: $need needed, $free free.');
   void tell(String kind) => _notify(kind);
   void showTransfer({bool incoming = false}) {
-    if (!incoming) page = 'transfer';
+    if (!incoming) _enter('transfer');
   }
   void showQueue() => page = '';
   void stopOutgoing(String reason) {
@@ -680,7 +680,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   // Tapped a device while something waited: it goes there once confirmed.
   bool sendOnConnect = false;
   // Files added during a transfer follow it.
-  bool moreWaiting = false;
+  final following = <PlatformFile>[];
   // A text written before a device was chosen.
   String? waitingText;
   // The other device of this session, for the history.
@@ -696,6 +696,9 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   void pageOpened(String value) {}
   String get thisDevice => tr('Ten komputer', 'This computer');
   String get dropHint => tr('Upuść tu pliki lub folder albo kliknij i wybierz.', 'Drop files or a folder here, or click to choose.');
+  String get deviceHint => tr('Upuść tu pliki, a polecą od razu do niego.', 'Drop files here to send them right away.');
+  // A system dialog for the folder is open while an accepted file starts.
+  bool get asksFolder => downloadDir.isEmpty && consent == null;
   String get folderWord => 'Folder';
   Glyph get folderGlyph => Glyph.folder;
   // Files can be dropped on the start tile, on any device and on the open

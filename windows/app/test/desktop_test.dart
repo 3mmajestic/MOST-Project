@@ -117,9 +117,13 @@ void main() {
       }
     });
     expect(state.sent, ['offer']);
-    // During a transfer nothing more is taken.
-    await tester.runAsync(() => state.dropped(_drop([first]), session: true));
-    expect(state.files, hasLength(2));
+    // During a transfer another drop follows it, once.
+    final third = await tester.runAsync(() async =>
+        (await File('${folder.path}${Platform.pathSeparator}c.txt').writeAsBytes([4])).path);
+    await tester.runAsync(() => state.dropped(_drop([first, third!]), session: true));
+    expect(state.files, hasLength(3));
+    expect(state.following.single.name, 'c.txt');
+    expect(state.sent, ['offer']);
     state.closeConnectionTransport();
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -274,6 +278,48 @@ void main() {
       expect(find.text('Pokazany'), findsOneWidget);
     });
   }
+
+  testWidgets('In a wide window the usual answer is large, unless the file can run code', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const _Desk());
+    final state = tester.state<_DeskState>(find.byType(_Desk));
+    double height(String key) => tester.getSize(find.byKey(ValueKey(key))).height;
+    for (final (name, large, small) in [
+      ('zdjecie.jpg', 'offer-accept', 'offer-decline'),
+      ('instalator.exe', 'offer-decline', 'offer-accept'),
+    ]) {
+      state.update(() {
+        state.connection = _Peer();
+        state.approval.local = state.approval.remote = true;
+        state.incomingName = name;
+        state.transferPhase = 'incoming';
+      });
+      await tester.pumpAndSettle();
+      expect(height(large), greaterThan(300), reason: name);
+      expect(height(small), lessThan(100), reason: name);
+    }
+    // A transfer has the whole width, with the buttons under it.
+    state.update(() {
+      state.incomingName = null;
+      state.batch = [for (final name in ['a.txt', 'b.txt', 'c.txt']) PlatformFile(name: name, size: 1)];
+      state.batchSent = 1;
+      state.outgoingName = 'b.txt';
+      state.transferPhase = 'sending';
+      state.page = 'transfer';
+    });
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(const ValueKey('transfer'))).width, 1240);
+    for (final name in ['a.txt', 'c.txt']) {
+      expect(find.text(name), findsOneWidget);
+    }
+    expect(find.text('b.txt'), findsNWidgets(2));
+    expect(tester.getTopLeft(find.byKey(const ValueKey('transfer-stop'))).dy,
+        greaterThan(tester.getBottomLeft(find.byKey(const ValueKey('transfer'))).dy));
+    state.closeConnectionTransport();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('File queue supports multiple items and removal in a narrow window', (tester) async {
     tester.view.devicePixelRatio = 1;

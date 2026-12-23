@@ -42,6 +42,11 @@ class _PhoneState extends MostHomeState {
   bool get supportsBinaryChunks => !legacy;
   final sent = <String>[];
   int accepts = 0;
+  // What the file dialog returns.
+  List<PlatformFile> picked = const [];
+  @override
+  Future<void> pick({bool more = false}) async => addFiles(picked);
+
   int taps = 0;
   @override
   Future<void> connectPeer([String? direct]) async {
@@ -332,6 +337,66 @@ void main() {
     expect(state.shownPage, isEmpty);
   });
 
+  testWidgets('Files added on the way follow, others wait for a tap of their own', (tester) async {
+    final state = await _mount(tester);
+    final client = state.connect(approved: true);
+    PlatformFile file(String name) => PlatformFile(name: name, size: 1, bytes: Uint8List(1));
+    state.addFiles([file('a.txt')]);
+    state.openPage('device');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wyślij 1 plik'));
+    await tester.pumpAndSettle();
+    expect(state.batch.single.name, 'a.txt');
+    expect(state.shownPage, 'transfer');
+    state.picked = [file('b.txt')];
+    await tester.tap(find.text('Dorzuć'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('potem 1 plik'), findsOneWidget);
+    // Shared from another app meanwhile: never sent without a tap.
+    state.addFiles([file('c.txt')]);
+    state.update(() => state.transferPhase = 'awaiting');
+    await state.handleTransfer({'type':'complete', 'repeat':true}, client, state.sendFrame!);
+    await tester.pumpAndSettle();
+    expect(state.sent, ['offer', 'offer']);
+    expect(state.batch.single.name, 'b.txt');
+    expect(state.files.map((f) => f.name), ['b.txt', 'c.txt']);
+    state.update(() => state.transferPhase = 'awaiting');
+    await state.handleTransfer({'type':'complete', 'repeat':true}, client, state.sendFrame!);
+    await tester.pumpAndSettle();
+    expect(state.sent, ['offer', 'offer']);
+    expect(find.text('Wysłane!'), findsOneWidget);
+    // Back puts the finished transfer away, and then leads home.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(state.shownPage, 'device');
+    expect(state.transferPhase, 'idle');
+    expect(find.text('Wyślij 1 plik'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(state.shownPage, isEmpty);
+    state.closeConnectionTransport();
+  });
+
+  testWidgets('A finished transfer does not stand in the way of a new one', (tester) async {
+    final state = await _mount(tester);
+    state.connect(approved: true);
+    state.update(() {
+      state.incomingName = 'zdjecie.jpg';
+      state.incomingCount = state.incomingIndex = 1;
+      state.repeatAllowed = true;
+      state.transferPhase = 'done';
+    });
+    state.picked = [PlatformFile(name: 'a.txt', size: 1, bytes: Uint8List(1))];
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Odebrane!'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('start-files')));
+    await tester.pumpAndSettle();
+    expect(state.transferPhase, 'idle');
+    expect(find.text('1 plik'), findsOneWidget);
+    expect(find.byKey(const ValueKey('moving')), findsNothing);
+    state.closeConnectionTransport();
+  });
+
   testWidgets('A transfer goes on behind the start screen, and its device cannot be swapped', (tester) async {
     final state = await _mount(tester);
     state.socket = _Udp();
@@ -357,6 +422,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.closed, isFalse);
     expect(state.taps, 0);
+    // Its own device leads to it too.
+    await tester.tap(find.byKey(const ValueKey('peer-a')));
+    await tester.pumpAndSettle();
+    expect(state.shownPage, 'device');
     await tester.ensureVisible(find.byKey(const ValueKey('moving')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('moving')));

@@ -100,15 +100,24 @@ extension DesktopActions on MostHomeState {
 
   // On the start tile the files wait for a device. On the tile of a device
   // they go to it: a connection first, with the code or key check as always.
-  // On the open device they go at once. The recipient still accepts or
-  // declines them.
+  // On the open device they go at once, or after the file that is moving.
+  // The recipient still accepts or declines them.
   Future<void> dropped(DropDoneDetails details, {String? peer, bool session = false}) async {
     update(() {
       dragging = false;
       hoverPeer = null;
     });
     if (details.files.isEmpty || pickerBusy || decisionPending || connecting) return;
-    if (transferPhase == 'done') prepareNext();
+    putAway();
+    final sending = transferPhase != 'idle' && incomingName == null;
+    if (session && sending) {
+      final link = connection;
+      final selection = await _dropped(details);
+      if (selection == null || !mounted) return;
+      addFiles(selection);
+      await follow([for (final file in selection) if (files.any((item) => identical(item, file))) file], link);
+      return;
+    }
     if (transferPhase != 'idle') {
       error(tr('Poczekaj, aż skończy się bieżący transfer.', 'Wait until the current transfer ends.'));
       return;

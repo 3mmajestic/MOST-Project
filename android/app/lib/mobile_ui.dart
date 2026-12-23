@@ -113,7 +113,7 @@ extension _Mobile on MostHomeState {
     _ => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       startHeader(),
       const SizedBox(height: 8),
-      Expanded(child: startScreen()),
+      Expanded(child: startScreen(12)),
     ]),
   };
 

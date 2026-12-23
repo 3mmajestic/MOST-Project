@@ -72,7 +72,7 @@ class BigTitle extends StatelessWidget {
   ));
 }
 
-// One line that shrinks instead of wrapping: labels of buttons.
+// Text that shrinks instead of wrapping: labels of buttons.
 class OneLine extends StatelessWidget {
   const OneLine(this.text, {super.key, this.style, this.alignment = Alignment.centerLeft});
   final String text;
@@ -81,25 +81,51 @@ class OneLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FittedBox(fit: BoxFit.scaleDown, alignment: alignment,
-    child: Text(text, maxLines: 1, softWrap: false, style: style));
+    child: Text(text, softWrap: false, style: style));
 }
 
 // The buttons of a screen: a tile with an icon and a few words. Without a
 // colour it is quiet. [big] is for the one thing the screen is about.
+// [tall] fills the height next to a big tile: the icon becomes its drawing.
 class ActionTile extends StatelessWidget {
   const ActionTile({super.key, required this.label, required this.onPressed, this.glyph, this.color,
-    this.big = false, this.chevron = false});
+    this.big = false, this.tall = false, this.chevron = false});
   final String label;
   final VoidCallback? onPressed;
   final Glyph? glyph;
   final Color? color;
-  final bool big, chevron;
+  final bool big, tall, chevron;
+
+  ActionTile stretched() => ActionTile(key: key, label: label, onPressed: onPressed, glyph: glyph, color: color,
+    big: big, tall: true);
+
+  Widget _tall(Look look, Color fill, Color ink) {
+    final icon = glyph;
+    final shade = color == null ? look.inner : Color.lerp(fill, Colors.black, .1)!;
+    return FilledButton(
+      onPressed: onPressed, clipBehavior: Clip.antiAlias,
+      style: FilledButton.styleFrom(
+        backgroundColor: fill, foregroundColor: ink,
+        disabledBackgroundColor: Color.lerp(fill, look.bg, .5), disabledForegroundColor: Color.lerp(ink, fill, .35),
+        minimumSize: const Size(0, 170), padding: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(40)),
+        textStyle: displayStyle(64, weight: FontWeight.w800),
+      ),
+      child: Stack(fit: StackFit.expand, children: [
+        if (icon != null) Positioned(right: -46, top: -30, child: LineIcon(icon, size: 330, weight: 1.6,
+          color: onPressed == null ? Color.lerp(shade, look.bg, .5) : shade)),
+        Padding(padding: const EdgeInsets.fromLTRB(36, 24, 36, 32), child: Align(alignment: Alignment.bottomLeft,
+          child: OneLine(label.length < 16 ? label : inTwoLines(label), alignment: Alignment.bottomLeft))),
+      ]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final fill = color ?? look.panel;
     final ink = color == null ? look.ink : tileInk;
+    if (tall) return _tall(look, fill, ink);
     final icon = glyph;
     return FilledButton(
       onPressed: onPressed,
@@ -219,7 +245,7 @@ bool isWide(BoxConstraints box) =>
 // under another on a phone.
 class TileScreen extends StatelessWidget {
   const TileScreen({super.key, required this.main, required this.answers, this.notes = const [], this.rest,
-    this.mainHeight = 258});
+    this.mainHeight = 258, this.tall = 0, this.across = false});
   final Widget main;
   // Buttons, always in sight.
   final List<Widget> answers;
@@ -229,20 +255,41 @@ class TileScreen extends StatelessWidget {
   // has a fixed height on a phone; without it the tile takes all the room.
   final Widget? rest;
   final double mainHeight;
+  // Beside the big tile one answer fills the height: the usual one, or the
+  // careful one when something calls for caution.
+  final int tall;
+  // The big tile keeps the whole width, with the buttons in a row under it.
+  final bool across;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
     final wide = isWide(box);
     final gap = tileGap(wide);
     final filling = rest;
+    if (wide && across) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: main),
+        for (final note in notes) Padding(padding: EdgeInsets.only(top: gap), child: note),
+        if (answers.isNotEmpty) Padding(padding: EdgeInsets.only(top: gap), child: IntrinsicHeight(child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (i, answer) in answers.indexed) ...[
+              if (i > 0) SizedBox(width: gap),
+              Expanded(child: answer),
+            ],
+          ]))),
+      ]);
+    }
     if (wide) {
+      final roomy = filling == null && box.maxHeight >= 500 && tall < answers.length && answers[tall] is ActionTile;
       return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(flex: 13, child: main),
         SizedBox(width: gap),
         Expanded(flex: 12, child: ScrollFill(fromEnd: filling == null, child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: spaced([
-            if (filling == null) const Spacer(),
-            ...notes, ...answers,
+            if (filling == null && !roomy) const Spacer(),
+            ...notes,
+            for (final (i, answer) in answers.indexed)
+              if (roomy && i == tall && answer is ActionTile) Expanded(child: answer.stretched()) else answer,
             if (filling != null) Expanded(child: filling),
           ], gap)))),
       ]);
@@ -270,7 +317,7 @@ class TileScreen extends StatelessWidget {
 // written on it changes from light to dark where the colour reaches it.
 class LevelTile extends StatelessWidget {
   const LevelTile({super.key, required this.level, required this.tone, required this.child, this.top,
-    this.radius = 32, this.wing = 250, this.padding = const EdgeInsets.fromLTRB(24, 16, 24, 26)});
+    this.radius = 32, this.wing = 250, this.padding = const EdgeInsets.fromLTRB(24, 16, 24, 26), this.outline});
   // From 0 to 1.
   final double level;
   final DeviceTone tone;
@@ -280,11 +327,13 @@ class LevelTile extends StatelessWidget {
   final Widget? top;
   final double radius, wing;
   final EdgeInsets padding;
+  // As on TileBox: it is about to take dropped files.
+  final Color? outline;
 
   @override
   Widget build(BuildContext context) {
     final full = level.clamp(0.0, 1.0).toDouble();
-    final head = top;
+    final head = top, ring = outline;
     return ClipRRect(borderRadius: BorderRadius.circular(radius), child: ColoredBox(color: tone.deep,
       child: Stack(fit: StackFit.expand, children: [
         Align(alignment: Alignment.bottomCenter, child: FractionallySizedBox(heightFactor: full, widthFactor: 1,
@@ -303,6 +352,8 @@ class LevelTile extends StatelessWidget {
         ),
         if (head != null) Align(alignment: Alignment.topCenter,
           child: Padding(padding: const EdgeInsets.fromLTRB(14, 14, 14, 0), child: head)),
+        if (ring != null) IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(
+          border: Border.all(color: ring, width: 4), borderRadius: BorderRadius.circular(radius)))),
       ])));
   }
 }

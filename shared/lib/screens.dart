@@ -34,15 +34,22 @@ extension Screens on MostHomeState {
     FocusManager.instance.primaryFocus?.unfocus();
     pulse();
     update(() {
-      final from = shownPage;
-      if (from.isEmpty) {
-        trail.clear();
-      } else if (from != value) {
-        trail.add(from);
-      }
-      page = value;
+      _enter(value);
       pageOpened(value);
     });
+  }
+
+  // Each page is on the way back at most once.
+  void _enter(String value) {
+    final from = shownPage;
+    if (from.isEmpty) {
+      trail.clear();
+    } else if (from != value && !trail.contains(from)) {
+      trail.add(from);
+    }
+    final seen = trail.indexOf(value);
+    if (seen >= 0) trail.length = seen;
+    page = value;
   }
 
   void goBack() {
@@ -89,20 +96,25 @@ extension Screens on MostHomeState {
   Future<void> openDevice(String id) async {
     final target = peers[id];
     if (target == null || connecting || starting) return;
-    if (connection != null) {
-      if (linkedAddress == target.$2) {
+    final waiting = files.isNotEmpty || waitingText != null;
+    if (connection != null && linkedAddress == target.$2) {
+      if (waiting) putAway();
+      // An older version ends the session with each file.
+      if (connection != null) {
         openPage('device');
         if (verified && transferPhase == 'idle') await sendWaiting();
         return;
       }
-      if (transferPhase != 'idle' && transferPhase != 'done') {
+    }
+    if (connection != null) {
+      if (transferBusy) {
         error(tr('Poczekaj, aż skończy się bieżący transfer.', 'Wait until the current transfer ends.'));
         return;
       }
       disconnectConnection();
     }
     selectedPeer = id;
-    sendOnConnect = files.isNotEmpty || waitingText != null;
+    sendOnConnect = waiting;
     openPage('device');
     await connectPeer();
     if (mounted && connection == null) update(leaveSession);
@@ -121,48 +133,80 @@ extension Screens on MostHomeState {
     if (mounted && files.isNotEmpty) await offerFile();
   }
 
+  // What [choose] added to the list.
+  Future<List<PlatformFile>> _added(Future<void> Function() choose) async {
+    final before = Set<PlatformFile>.identity()..addAll(files);
+    await choose();
+    return [for (final file in files) if (!before.contains(file)) file];
+  }
+
   // Files chosen on the screen of a connected device go straight to it.
   Future<void> sendChosen(Future<void> Function() choose) async {
+    putAway();
     final link = connection;
-    await choose();
-    if (!mounted || link == null || !identical(connection, link) || files.isEmpty) return;
-    await offerFile();
+    final added = await _added(choose);
+    if (!mounted || link == null || !identical(connection, link) || added.isEmpty) return;
+    await offerFile(only: added);
   }
 
   // "Add more" while files are on their way: they follow as the next
   // transfer, which the recipient accepts or declines like any other.
   Future<void> addMore() async {
     final link = connection;
-    final before = files.length;
-    await pick(more: true);
-    if (!mounted || link == null || !identical(connection, link) || files.length <= before) return;
-    moreWaiting = true;
+    final added = await _added(() => pick(more: true));
+    await follow(added, link);
+  }
+
+  Future<void> follow(List<PlatformFile> added, Socket? link) async {
+    if (!mounted || added.isEmpty || link == null || !identical(connection, link)) return;
+    update(() => following.addAll(added));
     await sendMore();
   }
 
+  // Only what was added with "Add more": other files on the list wait for
+  // a tap of their own.
   Future<void> sendMore() async {
-    if (!moreWaiting || !canContinue || files.isEmpty || batchSent < batchCount) return;
-    moreWaiting = false;
+    if (following.isEmpty || !canContinue || batchSent < batchCount) return;
+    final next = [for (final file in following) if (files.any((item) => identical(item, file))) file];
     update(clearTransfer);
-    await offerFile();
+    if (next.isNotEmpty) await offerFile(only: next);
+  }
+
+  // A finished transfer blocks nothing: it is put away when something new
+  // is chosen.
+  bool get transferBusy => transferPhase != 'idle' && !transferDone;
+  void putAway() {
+    if (transferDone) finishTransfer();
+  }
+
+  void _pickFiles() {
+    putAway();
+    unawaited(pick());
+  }
+
+  void _pickFolder() {
+    putAway();
+    unawaited(pickFolder());
   }
 
   // ----------------------------------------------------------------- Start
 
-  Widget startScreen() {
+  // [edge]: the margin under the last tile.
+  Widget startScreen(double edge) {
     final shown = [for (final entry in peers.entries) (entry.key, entry.value.$1, entry.value.$2)];
     final moving = transferPhase != 'idle';
     final problem = discoveryProblem;
     return LayoutBuilder(builder: (context, box) {
       final wide = isWide(box);
       final gap = tileGap(wide);
+      final high = box.maxHeight - edge;
       // The last cell holds the QR tile; with an even number of devices it
       // gets a row of its own.
       final odd = shown.length.isOdd;
       final rows = shown.isEmpty ? 1 : (shown.length + 1) ~/ 2;
-      final hero = wide ? 0.0 : (box.maxHeight * .34).clamp(200.0, 270.0).toDouble();
+      final hero = wide ? 0.0 : (high * .34).clamp(200.0, 270.0).toDouble();
       final others = (odd ? 0 : 72 + gap) + (moving ? 118 + gap : 0) + 72 + 64;
-      final room = (box.maxHeight - hero - others - gap * (rows + 1)) / rows;
+      final room = (high - hero - others - gap * (rows + 1)) / rows;
       final height = room.clamp(156.0, wide ? 320.0 : 230.0).toDouble();
       Widget cell(int i) => Expanded(child: i < shown.length
           ? deviceTile(shown[i].$1, shown[i].$2, shown[i].$3, big: wide) : _addTile(wide));
@@ -180,13 +224,13 @@ extension Screens on MostHomeState {
       ];
       if (wide) {
         return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(flex: 13, child: _startTile(true, box.maxHeight)),
+          Expanded(flex: 13, child: Padding(padding: EdgeInsets.only(bottom: edge), child: _startTile(true, high))),
           SizedBox(width: gap),
-          Expanded(flex: 12, child: SingleChildScrollView(primary: false, child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch, children: spaced(list, gap)))),
+          Expanded(flex: 12, child: SingleChildScrollView(primary: false, padding: EdgeInsets.only(bottom: edge),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: spaced(list, gap)))),
         ]);
       }
-      return SingleChildScrollView(key: const ValueKey('start'), padding: const EdgeInsets.only(bottom: 8), child: Column(
+      return SingleChildScrollView(key: const ValueKey('start'), padding: EdgeInsets.only(bottom: edge), child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch, children: spaced([
           SizedBox(height: hero, child: _startTile(false, hero)), ...list,
         ], gap)));
@@ -196,7 +240,7 @@ extension Screens on MostHomeState {
   // What is to be sent: nothing yet, or files and a text waiting for a device.
   Widget _startTile(bool wide, double height) {
     final waiting = files.isNotEmpty || waitingText != null;
-    final idle = transferPhase == 'idle';
+    final idle = !transferBusy;
     final free = idle && !pickerBusy;
     final title = files.isEmpty
         ? waitingText == null ? tr('Co\nwysyłamy?', 'What are\nwe sending?') : tr('Tekst\ngotowy', 'Text\nready')
@@ -212,7 +256,7 @@ extension Screens on MostHomeState {
       key: const ValueKey('start-tile'),
       color: brandOrange, radius: wide ? 40 : 32, padding: EdgeInsets.all(wide ? 36 : 22),
       outline: dragging ? tilePaper : null,
-      onTap: !free ? null : files.isNotEmpty ? () => openPage('queue') : () => unawaited(pick()),
+      onTap: !free ? null : files.isNotEmpty ? () => openPage('queue') : _pickFiles,
       art: [Positioned(right: -wing * .14, top: -wing * .12, child: WingArt(size: wing, color: orangeShade))],
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(child: Align(alignment: Alignment.bottomLeft, child: BigTitle(title, size: wide ? 104 : 56))),
@@ -222,7 +266,7 @@ extension Screens on MostHomeState {
         SizedBox(height: wide ? 20 : 12),
         PillRow(children: waiting ? [
           Pill(tr('Dodaj', 'Add'), key: const ValueKey('start-add'), glyph: Glyph.plus,
-            onPressed: free ? () => unawaited(pick()) : null),
+            onPressed: free ? _pickFiles : null),
           if (files.isNotEmpty) Pill(tr('Lista', 'List'), key: const ValueKey('start-list'), glyph: Glyph.file,
             fill: orangeShade, ink: tileInk, onPressed: () => openPage('queue')),
           Pill(tr('Wyczyść', 'Clear'), key: const ValueKey('start-clear'), glyph: Glyph.close,
@@ -232,9 +276,9 @@ extension Screens on MostHomeState {
             })),
         ] : [
           Pill(tr('Pliki', 'Files'), key: const ValueKey('start-files'), glyph: Glyph.file,
-            onPressed: free ? () => unawaited(pick()) : null),
+            onPressed: free ? _pickFiles : null),
           Pill(folderWord, key: const ValueKey('start-folder'), glyph: folderGlyph, fill: orangeShade, ink: tileInk,
-            onPressed: free ? () => unawaited(pickFolder()) : null),
+            onPressed: free ? _pickFolder : null),
           Pill(tr('Tekst', 'Text'), key: const ValueKey('start-text'), glyph: Glyph.text, fill: orangeShade, ink: tileInk,
             onPressed: idle ? () => update(() => composingText = true) : null),
         ]),
@@ -378,7 +422,7 @@ extension Screens on MostHomeState {
   Widget deviceScreen() {
     final peer = sessionPeer;
     final ready = connection != null && verified && sendFrame != null;
-    final free = ready && transferPhase == 'idle' && !pickerBusy;
+    final free = ready && !transferBusy && !pickerBusy;
     final waiting = files.isNotEmpty;
     final address = linkedAddress;
     final state = !ready ? tr('Łączenie…', 'Connecting…')
@@ -417,13 +461,16 @@ extension Screens on MostHomeState {
               Expanded(child: Text(state, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: wide ? 19 : 15.5, height: 1.35, fontWeight: FontWeight.w500))),
             ]),
+            if (wide && ready && deviceHint.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6),
+              child: Text(deviceHint, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, height: 1.35))),
           ]),
         )),
         answers: [
+          if (transferPhase != 'idle') _movingTile(),
           waiting
               ? ActionTile(key: const ValueKey('device-send'), big: true, color: brandOrange, glyph: Glyph.sent,
                   label: tr('Wyślij ${filesWord(files.length, false)}', 'Send ${filesWord(files.length, true)}'),
-                  onPressed: free ? offerFile : null)
+                  onPressed: free ? _sendList : null)
               : ActionTile(key: const ValueKey('device-files'), big: true, color: brandOrange, glyph: Glyph.file, chevron: true,
                   label: tr('Wyślij pliki', 'Send files'), onPressed: free ? () => sendChosen(pick) : null),
           Row(children: [
@@ -437,7 +484,7 @@ extension Screens on MostHomeState {
           ]),
         ],
         rest: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(child: _recentTile(rows, peer.tone)),
+          Expanded(child: _recentTile(rows, peer.tone, free)),
           if (wide) for (var i = 0; i < others.length && i < 4; i += 2) Padding(padding: EdgeInsets.only(top: gap),
             child: Row(children: [
               for (final (n, other) in others.skip(i).take(2).indexed) ...[
@@ -450,13 +497,18 @@ extension Screens on MostHomeState {
     });
   }
 
+  void _sendList() {
+    putAway();
+    unawaited(offerFile());
+  }
+
   Widget _otherTile(String id, String label) {
     final look = _lookOf(id, label);
     return ActionTile(color: look.tone.tile, glyph: look.glyph, label: label,
       onPressed: connecting ? null : () => unawaited(openDevice(id)));
   }
 
-  Widget _recentTile(List<TransferEntry> rows, DeviceTone tone) {
+  Widget _recentTile(List<TransferEntry> rows, DeviceTone tone, bool free) {
     final look = Look.mode(light);
     return PanelTile(padding: const EdgeInsets.fromLTRB(20, 18, 14, 12), child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
@@ -475,7 +527,7 @@ extension Screens on MostHomeState {
           leading: DirectionBadge(received: entry.received, color: tone.tile),
           name: entry.filename, detail: entryLine(entry),
           trailing: canSendAgain(entry) ? RoundButton(Glyph.again, label: tr('Wyślij ponownie', 'Send again'),
-            fill: look.inner, size: 44, onPressed: () => unawaited(sendAgain(entry, now: true))) : null),
+            fill: look.inner, size: 44, onPressed: free ? () => unawaited(sendAgain(entry, now: true)) : null) : null),
       ]));
   }
 
@@ -503,7 +555,7 @@ extension Screens on MostHomeState {
     if (!canContinue) return;
     update(() {
       clearTransfer();
-      if (page == 'transfer') page = 'device';
+      if (page == 'transfer') _enter('device');
     });
   }
 
@@ -527,7 +579,10 @@ extension Screens on MostHomeState {
       'sending' || 'receiving' => (percent, moved),
       'awaiting' => (tr('Jeszcze\nchwila', 'Almost\nthere'), tr('Drugie urządzenie sprawdza i zapisuje plik.', 'The other device checks and saves the file.')),
       'incoming' => (tr('Pytanie\no plik', 'A file\nis offered'), shortSize(transferTotal, english)),
-      'choosing' => (tr('Wybierz\nfolder', 'Choose\na folder'), translate(transferStatus)),
+      // The kept part of an interrupted download is read again.
+      'choosing' when !transferStatus.startsWith('Przychodzący') => (tr('Sprawdzam', 'Checking'), translate(transferStatus)),
+      'choosing' when asksFolder => (tr('Wybierz\nfolder', 'Choose\na folder'), tr('Okno wyboru jest otwarte.', 'The dialog is open.')),
+      'choosing' => (tr('Zaczynam', 'Starting'), shortSize(transferTotal, english)),
       'saving' || 'confirming' => (tr('Zapisuję', 'Saving'), tr('Sprawdzam sumę SHA-256 i zapisuję plik.', 'Checking SHA-256 and saving the file.')),
       'done' when !sending => (tr('Odebrane!', 'Received!'), savedWhere),
       'done' when batchSent < batchCount => (tr('Kolejka\nczeka', 'Queue\nwaiting'),
@@ -558,10 +613,18 @@ extension Screens on MostHomeState {
     return LayoutBuilder(builder: (context, box) {
       final wide = isWide(box);
       final gap = tileGap(wide);
+      final stop = ActionTile(key: const ValueKey('transfer-stop'), glyph: Glyph.close, big: wide,
+        label: phase == 'awaiting' ? tr('Rozłącz', 'Disconnect') : tr('Zatrzymaj', 'Stop'),
+        onPressed: stoppable ? () => stopTransfer(phase) : null);
+      final add = !sending ? null : ActionTile(key: const ValueKey('transfer-more'), glyph: Glyph.plus, color: brandOrange,
+        big: wide, label: tr('Dorzuć', 'Add more'), onPressed: pickerBusy ? null : () => unawaited(addMore()));
       return TileScreen(
-        main: Semantics(container: true, label: title.replaceAll('\n', ' '), child: LevelTile(
+        across: true,
+        main: dropZone(session: true, child: Semantics(container: true, label: title.replaceAll('\n', ' '), child: LevelTile(
           key: const ValueKey('transfer'),
           level: level, tone: peer.tone, radius: wide ? 40 : 32, wing: wide ? 420 : 250,
+          padding: wide ? const EdgeInsets.fromLTRB(36, 20, 36, 34) : const EdgeInsets.fromLTRB(24, 16, 24, 26),
+          outline: dragging && (sending || done) ? brandOrange : null,
           top: Row(children: [
             RoundButton(Glyph.back, key: const ValueKey('back'), label: tr('Wróć', 'Back'),
               fill: reached ? peer.tone.shade : Color.lerp(peer.tone.deep, tilePaper, .14),
@@ -575,25 +638,38 @@ extension Screens on MostHomeState {
               fill: reached ? peer.tone.shade : Color.lerp(peer.tone.deep, tilePaper, .14),
               ink: reached ? tileInk : tilePaper, onPressed: () => togglePause(wasPaused)),
           ]),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const SizedBox(height: 52),
-            Expanded(flex: 3, child: Align(alignment: Alignment.bottomLeft, child: BigTitle(title,
-              size: moving && !paused ? (wide ? 200 : 132) : (wide ? 110 : 68)))),
-            const SizedBox(height: 10),
-            Flexible(flex: 2, child: SingleChildScrollView(
-              primary: false, physics: const NeverScrollableScrollPhysics(), child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  if (name.isNotEmpty) Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                    textDirection: TextDirection.ltr, style: displayStyle(wide ? 32 : 25)),
-                  const SizedBox(height: 4),
-                  Text([detail, if (count > 1) tr('plik $position z $count', 'file $position of $count')].join(', '),
-                    maxLines: 2, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: wide ? 18 : 15.5, height: 1.4, fontWeight: FontWeight.w500)),
-                  if (stats.isNotEmpty) Text(stats, maxLines: 2, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: wide ? 16 : 14.5, height: 1.4)),
-                ]))),
-          ]),
-        )),
+          child: LayoutBuilder(builder: (context, tile) {
+            final words = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const SizedBox(height: 52), // the buttons above
+              Expanded(child: Align(alignment: Alignment.bottomLeft, child: BigTitle(title,
+                size: moving && !paused ? (wide ? 210 : 132) : (wide ? 124 : 68)))),
+              const SizedBox(height: 10),
+              // At the bottom, and never more than half of the tile.
+              ConstrainedBox(constraints: BoxConstraints(maxHeight: tile.maxHeight * .5), child: SingleChildScrollView(
+                primary: false, physics: const NeverScrollableScrollPhysics(), child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (name.isNotEmpty) Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      textDirection: TextDirection.ltr, style: displayStyle(wide ? 34 : 25)),
+                    const SizedBox(height: 4),
+                    Text([
+                        detail,
+                        if (count > 1) tr('plik $position z $count', 'file $position of $count'),
+                        if (following.isNotEmpty) tr('potem ${filesWord(following.length, false)}', 'then ${filesWord(following.length, true)}'),
+                      ].join(', '), maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: wide ? 19 : 15.5, height: 1.4, fontWeight: FontWeight.w500)),
+                    if (stats.isNotEmpty) Text(stats, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: wide ? 17 : 14.5, height: 1.4)),
+                  ]))),
+            ]);
+            final steps = wide && tile.maxHeight >= 360 ? _fileSteps() : null;
+            if (steps == null) return words;
+            return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(flex: 5, child: SizedBox(height: tile.maxHeight, child: words)),
+              const SizedBox(width: 48),
+              Expanded(flex: 3, child: steps),
+            ]);
+          }),
+        ))),
         notes: [
           if (canPause && sending && !done && batchSent + 1 < batchCount) PanelTile(
             padding: const EdgeInsets.fromLTRB(20, 4, 12, 4),
@@ -617,19 +693,38 @@ extension Screens on MostHomeState {
             label: canContinue ? tr('Gotowe', 'Done') : tr('Zakończ', 'Finish'), onPressed: finishTransfer),
           if (done && !sending && open != null) ActionTile(key: const ValueKey('open-saved'), glyph: Glyph.folder,
             label: tr('Pokaż w folderze', 'Show in folder'), onPressed: open),
-          if (!done) Row(children: [
-            Expanded(child: ActionTile(key: const ValueKey('transfer-stop'), glyph: Glyph.close,
-              label: phase == 'awaiting' ? tr('Rozłącz', 'Disconnect') : tr('Zatrzymaj', 'Stop'),
-              onPressed: stoppable ? () => stopTransfer(phase) : null)),
-            if (sending) ...[
-              SizedBox(width: gap),
-              Expanded(child: ActionTile(key: const ValueKey('transfer-more'), glyph: Glyph.plus, color: brandOrange,
-                label: tr('Dorzuć', 'Add more'), onPressed: pickerBusy ? null : () => unawaited(addMore()))),
-            ],
+          if (!done && wide) ...[stop, if (add != null) add]
+          else if (!done) Row(children: [
+            Expanded(child: stop),
+            if (add != null) ...[SizedBox(width: gap), Expanded(child: add)],
           ]),
         ],
       );
     });
+  }
+
+  // The files of this transfer in their order, next to the big number in a
+  // wide window: sent, on its way, waiting.
+  Widget? _fileSteps() {
+    final received = incomingName != null;
+    final names = received ? [for (final row in consent?.rows ?? const <(String, int)>[]) row.$1]
+        : [for (final file in batch) file.name];
+    if (names.length < 2) return null;
+    final past = received && transferPhase != 'done' ? incomingIndex - 1 : received ? incomingIndex : batchSent;
+    const room = 7;
+    final first = max(0, min(past - 2, names.length - room));
+    final hidden = names.length - first - room;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      for (var i = first; i < names.length && i < first + room; i++) Padding(
+        padding: const EdgeInsets.only(top: 8), child: Row(children: [
+          SizedBox(width: 32, child: i > past ? null : Align(alignment: Alignment.centerLeft, child: LineIcon(
+            i < past ? Glyph.check : received ? Glyph.received : Glyph.sent, size: 20))),
+          Expanded(child: Text(names[i], maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.ltr,
+            style: TextStyle(fontSize: 17, height: 1.3, fontWeight: i == past ? FontWeight.w700 : FontWeight.w400))),
+        ])),
+      if (hidden > 0) Padding(padding: const EdgeInsets.only(left: 32, top: 8), child: Text(
+        tr('i jeszcze $hidden', 'and $hidden more'), style: const TextStyle(fontSize: 17, height: 1.3))),
+    ]);
   }
 
   // Only the transfer the user saw: a tap can arrive after it changed.
@@ -666,6 +761,7 @@ extension Screens on MostHomeState {
     return LayoutBuilder(builder: (context, box) {
       final wide = isWide(box);
       return TileScreen(
+        tall: identityWarning && !waiting ? 1 : 0,
         main: TileBox(key: const ValueKey('code'), color: peer.tone.tile, radius: wide ? 40 : 32,
           padding: EdgeInsets.fromLTRB(wide ? 36 : 22, 20, wide ? 36 : 22, wide ? 32 : 20),
           child: ScrollFill(fromEnd: true, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -750,6 +846,8 @@ extension Screens on MostHomeState {
     return LayoutBuilder(builder: (context, box) {
       final wide = isWide(box);
       return TileScreen(
+        // A file that can run code does not get the large "yes".
+        tall: reviewExtension(name) == null ? 0 : 1,
         main: TileBox(key: const ValueKey('offer'), color: peer.tone.tile, radius: wide ? 40 : 32,
           padding: EdgeInsets.fromLTRB(wide ? 36 : 22, 20, wide ? 36 : 22, wide ? 32 : 22),
           art: [Positioned(right: wide ? -90 : -70, top: wide ? 30 : 40,
@@ -806,7 +904,7 @@ extension Screens on MostHomeState {
           ActionTile(key: const ValueKey('offer-accept'), big: true, color: brandOrange, glyph: Glyph.received,
             label: receiptButton, onPressed: () {
               if (!current()) return;
-              update(() => page = 'transfer');
+              update(showTransfer);
               unawaited(answerOffer(true, serial: serial));
             }),
           ActionTile(key: const ValueKey('offer-decline'), glyph: Glyph.close, label: tr('Odrzuć', 'Decline'),
@@ -844,7 +942,7 @@ extension Screens on MostHomeState {
     ]))));
 
   Widget queuePage() {
-    final idle = transferPhase == 'idle';
+    final idle = !transferBusy;
     final free = idle && !pickerBusy;
     final look = Look.mode(light);
     final rows = List.of(files);
@@ -873,9 +971,9 @@ extension Screens on MostHomeState {
         ])),
       Row(children: [
         Expanded(child: ActionTile(glyph: Glyph.plus, color: brandOrange, label: tr('Dodaj pliki', 'Add files'),
-          onPressed: free ? () => unawaited(pick()) : null)),
+          onPressed: free ? _pickFiles : null)),
         const SizedBox(width: 10),
-        Expanded(child: ActionTile(glyph: folderGlyph, label: folderWord, onPressed: free ? () => unawaited(pickFolder()) : null)),
+        Expanded(child: ActionTile(glyph: folderGlyph, label: folderWord, onPressed: free ? _pickFolder : null)),
       ]),
       if (rows.isNotEmpty) ActionTile(glyph: Glyph.close, label: tr('Wyczyść listę', 'Clear the list'),
         onPressed: idle ? () => update(files.clear) : null),
@@ -921,10 +1019,11 @@ extension Screens on MostHomeState {
       const SizedBox(width: 10),
       const IgnorePointer(child: BrandWord(22)),
       const SizedBox(width: 12),
-      Expanded(child: bare ? const SizedBox.shrink() : IgnorePointer(child: Align(
-        alignment: Alignment.centerRight, child: OneLine(
+      // In a very narrow window the switch alone says it.
+      Expanded(child: bare ? const SizedBox.shrink() : IgnorePointer(child: LayoutBuilder(builder: (context, room) =>
+        room.maxWidth < 64 ? const SizedBox.shrink() : Align(alignment: Alignment.centerRight, child: OneLine(
           connection != null && verified ? tr('Połączono', 'Connected') : on ? tr('Widoczny', 'Visible') : tr('Niewidoczny', 'Hidden'),
-          alignment: Alignment.centerRight, style: const TextStyle(fontSize: 15))))),
+          alignment: Alignment.centerRight, style: const TextStyle(fontSize: 15)))))),
       if (!bare) ...[
         const SizedBox(width: 6),
         Semantics(label: tr('Widoczność w sieci', 'Visibility on the network'), child: Switch(

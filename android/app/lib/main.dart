@@ -519,7 +519,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     if (incomingText == null) _nextText();
     identityWarning = false;
     trustOnApprove = widget.live;
-    codeHeld = moreWaiting = false;
+    codeHeld = false;
   }
   // Transfers run in shared/transfer_flow.dart.
   Future<void> handleTransfer(Map<String,dynamic> message, Socket client, SendMessage send) =>
@@ -551,7 +551,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     }
   }
   void showTransfer({bool incoming = false}) {
-    if (!incoming) page = 'transfer';
+    if (!incoming) _enter('transfer');
   }
   void showQueue() => page = '';
 
@@ -561,7 +561,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   // Tapped a device while something waited: it goes there once confirmed.
   bool sendOnConnect = false;
   // Files added during a transfer follow it.
-  bool moreWaiting = false;
+  final following = <PlatformFile>[];
   // A text written before a device was chosen.
   String? waitingText;
   // The other device of this session, for the history.
@@ -580,6 +580,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   Glyph get folderGlyph => onIphone ? Glyph.photo : Glyph.folder;
   Future<void> pickFolder() => onIphone ? pickPhotos() : folderAction('zipFolder');
   Widget dropZone({required Widget child, String? peer, bool session = false}) => child;
+  String get deviceHint => '';
+  // A system dialog for the folder is open while an accepted file starts.
+  bool get asksFolder => !androidTransfers && !onIphone && consent == null;
   VoidCallback? get openSaved => null;
   String get savedWhere => onIphone ? tr('Plik jest w aplikacji Pliki, w folderze Flit.', 'The file is in the Files app, in the Flit folder.')
       : folderLabel.isEmpty ? tr('Plik jest tam, gdzie go zapisano.', 'The file is where you saved it.')

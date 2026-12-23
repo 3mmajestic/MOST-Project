@@ -85,7 +85,9 @@ void _linked(MostHomeState s) {
 
 void _sending(MostHomeState s) {
   _linked(s);
-  s.batch = [PlatformFile(name: 'raport-2026.pdf', size: 50331648)];
+  s.batch = [for (final name in ['wakacje.zip', 'raport-2026.pdf', 'zdjecie z wycieczki.jpg', 'lista.txt'])
+    PlatformFile(name: name, size: 50331648)];
+  s.batchSent = 1;
   s.outgoingName = 'raport-2026.pdf';
   s.transferPhase = 'sending';
   s.transferTotal = 50331648;
@@ -108,6 +110,33 @@ void main() {
     '08_drop_start': (wide, (s) { _nearby(s); s.hoverPeer = 'b'; }),
     '09_sending': (wide, (s) { _sending(s); s.page = 'transfer'; }),
     '10_moving': (wide, _sending),
+    '24_sending_one': (const Size(1264, 681), (s) {
+      _sending(s);
+      s.page = 'transfer';
+      s.batch = [s.batch[1]];
+      s.batchSent = 0;
+      s.transferBytes = 11505856;
+    }),
+    '25_device_moving': (wide, (s) { _sending(s); s.page = 'device'; }),
+    '26_offer_risky': (wide, (s) {
+      _linked(s);
+      s.incomingName = 'instalator.exe';
+      s.transferTotal = 88080384;
+      s.transferPhase = 'incoming';
+    }),
+    '27_offer_many': (const Size(1264, 681), (s) {
+      _linked(s);
+      s.incomingName = 'IMG_0001.jpg';
+      s.incomingCount = 4;
+      s.incomingIndex = 1;
+      s.manifest = [('IMG_0001.jpg', 4200000), ('IMG_0002.jpg', 3900000), ('film z wakacji nad morzem.mp4', 420000000), ('lista.txt', 1200)];
+      s.acceptGroup = true;
+      s.transferTotal = 4200000;
+      s.transferPhase = 'incoming';
+    }),
+    '28_queue': (wide, (s) { _nearby(s); _files(s); s.waitingText = 'Spotkanie: Długa 12, godz. 17:30'; s.page = 'queue'; }),
+    '29_advanced': (const Size(1280, 1500), (s) => s.page = 'advanced'),
+    '30_small_sending': (const Size(440, 640), (s) { _sending(s); s.page = 'transfer'; }),
     '11_received': (wide, (s) {
       _linked(s);
       s.page = 'transfer';

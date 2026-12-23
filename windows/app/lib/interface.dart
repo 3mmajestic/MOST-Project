@@ -17,7 +17,7 @@ extension _Interface on MostHomeState {
         final edge = box.maxWidth < 660 ? 12.0 : 20.0;
         // Lists run to the bottom edge; whole-screen pages keep a margin.
         final inset = EdgeInsets.fromLTRB(edge, 0, edge, edge);
-        final whole = const {'', 'welcome', 'device', 'transfer'}.contains(shownPage);
+        final whole = const {'welcome', 'device', 'transfer'}.contains(shownPage);
         return Stack(fit: StackFit.expand, children: [
           ExcludeFocus(excluding: covered, child: ExcludeSemantics(excluding: covered, child: IgnorePointer(
             ignoring: covered, child: Padding(padding: whole ? inset : inset.copyWith(bottom: 0), child: AnimatedSwitcher(
@@ -26,7 +26,7 @@ extension _Interface on MostHomeState {
                 for (final item in previous) IgnorePointer(child: item),
                 if (current != null) current,
               ]),
-              child: KeyedSubtree(key: ValueKey(shownPage), child: _page()),
+              child: KeyedSubtree(key: ValueKey(shownPage), child: _page(edge)),
             ))))),
           if (_texting) OverlayWindow(
             key: ValueKey(incomingText != null ? 'text-in' : 'text-out'),
@@ -84,7 +84,7 @@ extension _Interface on MostHomeState {
   Widget _windowButton(Glyph glyph, String label, VoidCallback onPressed) =>
       RoundButton(glyph, label: label, size: 40, fill: Colors.transparent, ink: look.muted, onPressed: onPressed);
 
-  Widget _page() => switch (shownPage) {
+  Widget _page(double edge) => switch (shownPage) {
     'welcome' => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1180), child: welcomeScreen())),
     'device' => deviceScreen(),
     'transfer' => transferScreen(),
@@ -94,7 +94,7 @@ extension _Interface on MostHomeState {
     'settings' => _settingsPage(),
     'security' => _securityPage(),
     'advanced' => _advancedPage(),
-    _ => startScreen(),
+    _ => startScreen(edge),
   };
 
   // ------------------------------------------------------- Pieces of a page

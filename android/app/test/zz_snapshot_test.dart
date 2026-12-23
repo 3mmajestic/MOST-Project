@@ -185,6 +185,37 @@ void main() {
       s.transferTotal = 50331648;
       s.transferBytes = 32505856;
     }),
+    '33_tablet_offer': (const Size(1100, 760), (s) {
+      _linked(s);
+      s.incomingName = 'zdjecia-domek.zip';
+      s.transferTotal = 88080384;
+      s.transferPhase = 'incoming';
+    }),
+    '34_side_sending': (const Size(860, 400), (s) {
+      _linked(s);
+      s.page = 'transfer';
+      s.batch = [PlatformFile(name: 'raport-2026.pdf', size: 50331648)];
+      s.outgoingName = 'raport-2026.pdf';
+      s.transferPhase = 'sending';
+      s.transferTotal = 50331648;
+      s.transferBytes = 32505856;
+    }),
+    '35_side_code': (const Size(860, 400), (s) {
+      _nearby(s);
+      s.connection = _Peer();
+      s.verificationCode = '4F2A91C7D03E7B58';
+      s.approveSession = () async {};
+      s.peerIdentity = PeerIdentity('AAAA', 'A1B2 C3D4 E5F6 0718 9A0B');
+    }),
+    '36_device_moving': (phone, (s) {
+      _linked(s);
+      s.page = 'device';
+      s.outgoingName = 'raport-2026.pdf';
+      s.batch = [PlatformFile(name: 'raport-2026.pdf', size: 50331648)];
+      s.transferPhase = 'sending';
+      s.transferTotal = 50331648;
+      s.transferBytes = 32505856;
+    }),
     '32_transferdiag': (const Size(412, 1300), (s) {
       s.page = 'transferdiag';
       s.transferDiag.records.add(TransferRecord(sent: false, size: 1326291000, at: DateTime(2026, 12, 17))
