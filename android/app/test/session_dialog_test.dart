@@ -184,6 +184,24 @@ void main() {
     expect(state.verified, isFalse);
   });
 
+  testWidgets('With another key behind a known name, disconnecting comes first', (tester) async {
+    final state = await _mount(tester);
+    final client = state.connect();
+    state.update(() {
+      state.peerIdentity = PeerIdentity('AAAA', 'A1B2 C3D4 E5F6 0718 9A0B');
+      state.identityWarning = true;
+    });
+    await tester.pumpAndSettle();
+    expect(find.textContaining('inny klucz'), findsWidgets);
+    final no = find.byKey(const ValueKey('code-differs')), yes = find.byKey(const ValueKey('code-same'));
+    expect(tester.getTopLeft(no).dy, lessThan(tester.getTopLeft(yes).dy));
+    expect(tester.getSize(no).height, greaterThan(tester.getSize(yes).height));
+    await tester.tap(no);
+    await tester.pumpAndSettle();
+    expect(client.closed, isTrue);
+    expect(state.accepts, 0);
+  });
+
   testWidgets('A code held back for a trusted device is not flashed on screen', (tester) async {
     final state = await _mount(tester);
     state.codeHeld = true;

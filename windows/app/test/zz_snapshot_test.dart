@@ -160,6 +160,14 @@ void main() {
       s.approveSession = () async {};
       s.peerIdentity = PeerIdentity('AAAA', 'A1B2 C3D4 E5F6 0718 9A0B');
     }),
+    '31_code_warning': (wide, (s) {
+      _nearby(s);
+      s.connection = _Peer();
+      s.verificationCode = '4F2A91C7D03E7B58';
+      s.approveSession = () async {};
+      s.peerIdentity = PeerIdentity('AAAA', 'A1B2 C3D4 E5F6 0718 9A0B');
+      s.identityWarning = true;
+    }),
     '14_link': (const Size(1280, 900), (s) { _nearby(s); s.page = 'link'; }),
     '15_history': (wide, (s) { _linked(s); s.page = 'history'; }),
     '16_settings': (const Size(1280, 2400), (s) => s.page = 'settings'),

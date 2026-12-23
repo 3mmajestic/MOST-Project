@@ -8,7 +8,7 @@
 - „Dorzuć” (`following`): pliki dodane w trakcie idą jako kolejny transfer. Pliki, które trafiły na listę inaczej, czekają na osobne kliknięcie.
 - Upuszczanie na start, na urządzenie i na otwarte połączenie zamiast okna Szybki zrzut.
 - Pytanie o kod pojawia się dopiero wtedy, gdy jest co porównać: zaufane urządzenie i QR mają chwilę, żeby potwierdzić się same (`codeHeld`).
-- W szerokim oknie plik, który może uruchomić kod, ma duży przycisk „Odrzuć” zamiast „Odbierz”; tak samo „Różni się, rozłącz” przy ostrzeżeniu o innym kluczu.
+- W szerokim oknie plik, który może uruchomić kod, ma duży przycisk „Odrzuć” zamiast „Odbierz”. Przy ostrzeżeniu o innym kluczu pierwsza i czerwona jest odpowiedź „Różni się, rozłącz”.
 - Historia zapisuje też nazwę drugiego urządzenia (piąte pole wpisu); starsze wpisy nadal się czytają.
 - Czcionki Bricolage Grotesque i DM Sans (SIL OFL 1.1) w `shared/fonts`, dołączane przez workflowy.
 - Szyfrowanie, parowanie i protokół transferu bez zmian.

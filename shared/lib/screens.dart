@@ -212,8 +212,9 @@ extension Screens on MostHomeState {
       final others = (odd ? 0 : 72 + gap) + (moving ? 118 + gap : 0) + 72 + 64;
       final room = (high - hero - others - gap * (rows + 1)) / rows;
       final height = room.clamp(156.0, wide ? 320.0 : 230.0).toDouble();
+      final large = wide && height >= 190;
       Widget cell(int i) => Expanded(child: i < shown.length
-          ? deviceTile(shown[i].$1, shown[i].$2, shown[i].$3, big: wide) : _addTile(wide));
+          ? deviceTile(shown[i].$1, shown[i].$2, shown[i].$3, big: large) : _addTile(large));
       final list = <Widget>[
         if (shown.isEmpty) _nobodyTile(height)
         else for (var row = 0; row < rows; row++) SizedBox(height: height, child: Row(
@@ -440,6 +441,7 @@ extension Screens on MostHomeState {
     return LayoutBuilder(builder: (context, box) {
       final wide = isWide(box);
       final gap = tileGap(wide);
+      final low = wide && box.maxHeight < 480;
       return TileScreen(
         main: dropZone(session: true, child: TileBox(
           key: const ValueKey('device'),
@@ -447,7 +449,7 @@ extension Screens on MostHomeState {
           padding: wide ? const EdgeInsets.fromLTRB(36, 24, 24, 34) : const EdgeInsets.fromLTRB(24, 14, 14, 20),
           outline: dragging && ready ? brandOrange : null,
           // Beside the name on a phone, above it in a wide window.
-          art: [if (wide) Positioned(left: 0, right: 0, top: 84, height: max(box.maxHeight - 396, box.maxHeight * .4),
+          art: [if (wide) Positioned(left: 0, right: 0, top: 84, height: max(box.maxHeight - (low ? 286 : 396), 40.0),
               child: GlyphArt(peer.glyph, color: peer.tone.shade, limit: 500, over: 50))
             else Positioned(right: -30, top: 34, child: LineIcon(peer.glyph, size: 210, color: peer.tone.shade, weight: 1.6))],
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -462,7 +464,8 @@ extension Screens on MostHomeState {
                 fill: peer.tone.shade, ink: tileInk, onPressed: connection == null ? null : disconnectConnection),
             ]),
             Expanded(child: Align(alignment: Alignment.bottomLeft,
-              child: BigTitle(dragging && ready ? tr('Upuść\ntutaj', 'Drop\nhere') : inTwoLines(peer.name), size: wide ? 104 : 50))),
+              child: BigTitle(dragging && ready ? tr('Upuść\ntutaj', 'Drop\nhere') : inTwoLines(peer.name),
+                size: low ? 64 : wide ? 104 : 50))),
             SizedBox(height: wide ? 14 : 6),
             Row(children: [
               if (ready) ...[LineIcon(Glyph.lock, size: wide ? 24 : 20), const SizedBox(width: 8)],
@@ -636,6 +639,7 @@ extension Screens on MostHomeState {
           level: level, tone: peer.tone, radius: wide ? 40 : 32, wing: wide ? 420 : 250,
           padding: wide ? const EdgeInsets.fromLTRB(36, 20, 36, 34) : const EdgeInsets.fromLTRB(24, 16, 24, 26),
           outline: dragging && (sending || done) ? brandOrange : null,
+          rise: Duration(milliseconds: animate ? 180 : 0),
           top: Row(children: [
             RoundButton(Glyph.back, key: const ValueKey('back'), label: tr('Wróć', 'Back'),
               fill: reached ? peer.tone.shade : Color.lerp(peer.tone.deep, tilePaper, .14),
@@ -773,8 +777,22 @@ extension Screens on MostHomeState {
       final wide = isWide(box);
       // A phone on its side: everything has to fit in half the height.
       final low = box.maxHeight < 480;
+      // A known name with another key: disconnecting is the large answer
+      // and comes first.
+      final careful = identityWarning && !waiting;
+      final same = ActionTile(key: const ValueKey('code-same'), big: !careful, color: careful ? null : brandOrange,
+        glyph: waiting ? Glyph.clock : Glyph.check,
+        label: waiting ? tr('Czekam na drugie urządzenie', 'Waiting for the other device') : tr('Tak, taki sam', 'Yes, the same'),
+        onPressed: waiting ? null : () {
+          final approve = approveSession;
+          if (current() && approve != null && !localApproved && !approvalSending) unawaited(approve());
+        });
+      final differs = ActionTile(key: const ValueKey('code-differs'), big: careful, color: careful ? riskRed : null, glyph: Glyph.close,
+        label: waiting ? tr('Rozłącz', 'Disconnect') : tr('Różni się, rozłącz', 'It differs, disconnect'),
+        onPressed: () {
+          if (current()) disconnectConnection(reason: waiting ? 'Rozłączono' : 'Połączenie odrzucone');
+        });
       return TileScreen(
-        tall: identityWarning && !waiting ? 1 : 0,
         main: TileBox(key: const ValueKey('code'), color: peer.tone.tile, radius: wide ? 40 : 32,
           padding: EdgeInsets.fromLTRB(wide ? 36 : 22, low ? 14 : 20, wide ? 36 : 22, low ? 14 : wide ? 32 : 20),
           child: ScrollFill(fromEnd: true, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -808,19 +826,7 @@ extension Screens on MostHomeState {
             fingerprint: peerIdentity?.fingerprint, remember: trustOnApprove,
             onRemember: (value) => update(() => trustOnApprove = value)),
         ],
-        answers: [
-          ActionTile(key: const ValueKey('code-same'), big: true, color: brandOrange, glyph: waiting ? Glyph.clock : Glyph.check,
-            label: waiting ? tr('Czekam na drugie urządzenie', 'Waiting for the other device') : tr('Tak, taki sam', 'Yes, the same'),
-            onPressed: waiting ? null : () {
-              final approve = approveSession;
-              if (current() && approve != null && !localApproved && !approvalSending) unawaited(approve());
-            }),
-          ActionTile(key: const ValueKey('code-differs'), glyph: Glyph.close,
-            label: waiting ? tr('Rozłącz', 'Disconnect') : tr('Różni się, rozłącz', 'It differs, disconnect'),
-            onPressed: () {
-              if (current()) disconnectConnection(reason: waiting ? 'Rozłączono' : 'Połączenie odrzucone');
-            }),
-        ],
+        answers: careful ? [differs, same] : [same, differs],
       );
     });
   }

@@ -125,7 +125,7 @@ class ActionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final fill = color ?? look.panel;
-    final ink = color == null ? look.ink : tileInk;
+    final ink = color == null ? look.ink : color == riskRed ? Colors.white : tileInk;
     if (tall) return _tall(look, fill, ink);
     final icon = glyph;
     return FilledButton(
@@ -326,7 +326,8 @@ class TileScreen extends StatelessWidget {
 // written on it changes from light to dark where the colour reaches it.
 class LevelTile extends StatelessWidget {
   const LevelTile({super.key, required this.level, required this.tone, required this.child, this.top,
-    this.radius = 32, this.wing = 250, this.padding = const EdgeInsets.fromLTRB(24, 16, 24, 26), this.outline});
+    this.radius = 32, this.wing = 250, this.padding = const EdgeInsets.fromLTRB(24, 16, 24, 26), this.outline,
+    this.rise = Duration.zero});
   // From 0 to 1.
   final double level;
   final DeviceTone tone;
@@ -338,10 +339,19 @@ class LevelTile extends StatelessWidget {
   final EdgeInsets padding;
   // As on TileBox: it is about to take dropped files.
   final Color? outline;
+  // How long the colour takes to reach a new level.
+  final Duration rise;
 
+  // Only the colour and its edge move; the words are built once.
   @override
-  Widget build(BuildContext context) {
-    final full = level.clamp(0.0, 1.0).toDouble();
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(end: level.clamp(0.0, 1.0).toDouble()), duration: rise,
+    builder: (_, full, words) => _at(full, words!),
+    child: IconTheme.merge(data: const IconThemeData(color: tilePaper), child: DefaultTextStyle.merge(
+      style: const TextStyle(color: tilePaper), child: Padding(padding: padding, child: child))),
+  );
+
+  Widget _at(double full, Widget words) {
     final head = top, ring = outline;
     return ClipRRect(borderRadius: BorderRadius.circular(radius), child: ColoredBox(color: tone.deep,
       child: Stack(fit: StackFit.expand, children: [
@@ -355,9 +365,7 @@ class LevelTile extends StatelessWidget {
             begin: Alignment.bottomCenter, end: Alignment.topCenter,
             colors: const [tileInk, tileInk, tilePaper, tilePaper], stops: [0, full, full, 1],
           ).createShader(bounds),
-          child: IconTheme.merge(data: const IconThemeData(color: tilePaper), child: DefaultTextStyle.merge(
-            style: const TextStyle(color: tilePaper),
-            child: Padding(padding: padding, child: child))),
+          child: words,
         ),
         if (head != null) Align(alignment: Alignment.topCenter,
           child: Padding(padding: const EdgeInsets.fromLTRB(14, 14, 14, 0), child: head)),

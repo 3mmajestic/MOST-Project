@@ -464,7 +464,7 @@ extension _Mobile on MostHomeState {
     card([
       cardTitle(tr('Co nowego', 'What’s new')),
       const SizedBox(height: 4),
-      for (final item in changelog.first.items) _bullet(tr(item.$1, item.$2)),
+      for (final item in changelog.first.items.take(5)) _bullet(tr(item.$1, item.$2)),
     ]),
     ActionTile(key: const ValueKey('about-news'), glyph: Glyph.clock, chevron: true,
       label: tr('Etap rozwoju i dziennik zmian', 'Development stage and changelog'), onPressed: () => openPage('changelog')),
