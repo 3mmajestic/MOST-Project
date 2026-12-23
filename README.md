@@ -4,7 +4,7 @@
 
 Flit shares files and text directly between Windows and Android over the local network: encrypted end to end, without accounts, cloud storage or telemetry.
 
-Flit was called MOST until versions 0.1.28 (Windows) and 0.3.30 (Android), the latest published ones. It is the same app; package ids, protocol texts and download file names keep the old name so that updates and older versions keep working.
+Flit was called MOST up to and including versions 0.1.28 (Windows) and 0.3.30 (Android). It is the same app; package ids, protocol texts and download file names keep the old name so that updates and older versions keep working.
 
 > **Development build.** Flit is still being tested and has not had an independent security audit. Do not send confidential data or the only copy of a file.
 

@@ -1,4 +1,4 @@
-# MOST Android — release checklist
+# Flit Android — release checklist
 
 ## Before a public beta
 
@@ -7,7 +7,7 @@
 - [ ] Run Flutter analysis and all automated tests.
 - [ ] Install the APK on several physical Android versions and device manufacturers.
 - [ ] Verify Android ↔ Windows discovery and bidirectional transfers.
-- [ ] Test empty, small and maximum-size files, cancellation, rejection and disconnects.
+- [ ] Test empty, small and multi-gigabyte files, cancellation, rejection and disconnects.
 - [ ] Test Wi-Fi changes, mobile data, screen lock and app background/foreground transitions.
 - [ ] Confirm the foreground transfer notification appears and the transfer continues with the screen locked and app backgrounded.
 - [ ] Confirm the transfer service stops and releases its wake lock after completion, cancellation and disconnect.
@@ -19,9 +19,9 @@
 
 - [ ] Pair Windows and Android from both sides with Settings scrolled down, landscape orientation and large text. Decline a code and a file, then retry. Verify both decisions stay accessible.
 - [ ] Watch the Windows device list while entering a name, leaving without saving and then saving. Only the saved name should appear.
-- [ ] On two Android devices, scan a MOST QR, deny camera permission and try manual IP entry. Compare codes in every case.
+- [ ] On two Android devices that do not trust each other yet, deny camera permission, connect by manual IP entry and compare the codes. Then forget the device on both sides and scan a Flit QR code: it replaces the code comparison and saves the trust.
 - [ ] Send a queue to Windows and between two Android devices. Check per-file decisions, full-list approval, changed second offer, pause, disconnect and retry.
-- [ ] Test sharing from another app with MOST closed and open. Try a nested folder, duplicate names, an oversized file and a ZIP exceeding the limit.
+- [ ] Test sharing from another app with Flit closed and open. Try a nested folder, duplicate names, and a file and a folder larger than the free space.
 - [ ] Confirm destination persistence, revoked folder access, cancelled save and insufficient space. Check the original file survives any name conflict.
 - [ ] Check the launcher icon, both languages, themes, reduced motion and notification progress on a physical phone.
 - [ ] Test history off, on, trimmed and cleared after restart. Check that failed transfers appear only in diagnostics.
@@ -60,6 +60,6 @@ The CI workflow creates a signed APK and Android App Bundle only when all four s
 ## Known items not yet production-ready
 
 - Android foreground-service support with a persistent user-visible notification is implemented. Background reliability, screen-lock behavior and wake-lock release still need verification on physical devices and multiple Android versions.
-- File transfer currently buffers a complete file in memory and is limited to 16 MiB. Do not raise this limit until streaming-to-disk transfer is implemented and tested.
+- Files travel in encrypted blocks of up to 64 KiB (16 KiB with older versions). They are decrypted on arrival: files up to 64 KiB stay in memory, larger ones are written to a private part file. The whole file is checked with SHA-256 before it is saved. There is no fixed size limit in practice; free space is the limit. A new transfer to the phone needs twice the file size plus 16 MiB, because the checked file is then copied to the chosen place; a resumed one needs less by the part already kept. Behavior with very large files and nearly full storage still needs verification on more devices.
 - The cryptographic protocol has not received an independent security audit.
 - The current CI APK without upload-key secrets is not suitable for Play Store publication.

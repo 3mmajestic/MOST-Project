@@ -4,7 +4,7 @@
 
 Flit przesyła pliki i tekst bezpośrednio między Windows a Androidem w sieci lokalnej: szyfrowane od końca do końca, bez kont, chmury i telemetrii.
 
-Do wersji 0.1.28 (Windows) i 0.3.30 (Android), czyli ostatnich opublikowanych, Flit nazywał się MOST. To ta sama aplikacja; identyfikatory pakietów, teksty protokołu i nazwy pobieranych plików zachowują starą nazwę, żeby działały aktualizacje i starsze wersje.
+Do wersji 0.1.28 (Windows) i 0.3.30 (Android) włącznie Flit nazywał się MOST. To ta sama aplikacja; identyfikatory pakietów, teksty protokołu i nazwy pobieranych plików zachowują starą nazwę, żeby działały aktualizacje i starsze wersje.
 
 > **Wersja rozwojowa.** Flit jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Nie wysyłaj poufnych danych ani jedynej kopii pliku.
 
