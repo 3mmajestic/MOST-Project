@@ -6,7 +6,7 @@ Flit Android to wersja Flit na Androida: bezpośrednie, szyfrowane przesyłanie 
 
 > **Wersja rozwojowa.** Flit jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Każda nowa wersja zaczyna od ostrzeżenia o ryzyku. Nie przesyłaj poufnych danych ani jedynych kopii plików.
 
-**Aktualna wersja: 0.3.33-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Historia wersji przed 0.3.19](CHANGELOG.md) · [English](README.md)
+**Aktualna wersja: 0.3.34-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Historia wersji przed 0.3.19](CHANGELOG.md) · [English](README.md)
 
 ## Co już działa
 

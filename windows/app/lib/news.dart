@@ -14,6 +14,14 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.1.32-dev', '23.12.2026', [
+    ('Do urządzenia idzie tylko to, co czekało, gdy je klikasz. Plik albo tekst dodany później, także przed potwierdzeniem połączenia, zostaje na ekranie startowym i czeka na osobne kliknięcie.',
+      'A device gets only what was waiting when you clicked it. A file or a text added later, also before the connection is confirmed, stays on the start screen and waits for a click of its own.'),
+    ('Aktualizacje lepiej chronią Twoje pliki: pobranie nowej wersji nie usuwa kopii zapasowej po niedokończonej aktualizacji. Działa to od następnej aktualizacji.',
+      'Updates protect your files better: downloading a new version does not remove the backup of an unfinished update. This works from the next update on.'),
+    ('Aktualizacja działa też w folderach z polskimi literami w nazwie, również od następnej aktualizacji.',
+      'Updating also works in folders with Polish letters in their names, from the next update on as well.'),
+  ]),
   ChangeEntry('0.1.31-dev', '23.12.2026', [
     ('Odebrane pliki lądują prosto w wybranym folderze, bez podfolderów MOST-xxxx. Zajęta nazwa dostaje numer, np. „raport (2).pdf”, więc nic nie jest nadpisywane. Pliki, które mogą uruchomić kod, dalej trafiają do własnego podfolderu.',
       'Received files land straight in the chosen folder, without MOST-xxxx subfolders. A name that is taken gets a number, like “report (2).pdf”, so nothing is overwritten. Files that can run code still get a subfolder of their own.'),
