@@ -292,7 +292,8 @@ ThemeData flitTheme(Look look) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: brandOrange, linearTrackColor: look.inner,
       linearMinHeight: 8, borderRadius: BorderRadius.circular(4)),
-    listTileTheme: ListTileThemeData(iconColor: look.accent, textColor: look.ink,
+    // No textColor: it would colour the hints under the titles too.
+    listTileTheme: ListTileThemeData(iconColor: look.accent,
       subtitleTextStyle: TextStyle(fontFamily: textFont, color: look.muted, fontSize: 13.5, height: 1.4)),
     tooltipTheme: TooltipThemeData(
       decoration: BoxDecoration(color: look.ink, borderRadius: BorderRadius.circular(10)),
@@ -316,14 +317,22 @@ String shortSize(int bytes, bool english) {
   return '${english ? trimmed : trimmed.replaceFirst('.', ',')} ${units[unit]}';
 }
 
-// "1 plik", "3 pliki", "5 plików".
-String filesWord(int count, bool english) {
-  if (english) return '$count ${count == 1 ? 'file' : 'files'}';
+// A number with the right Polish form: 1 plik, 3 pliki, 5 plików, 22 pliki.
+String polishCount(int count, String one, String few, String many) {
   final ten = count % 10, hundred = count % 100;
-  final word = count == 1 ? 'plik'
-      : ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14) ? 'pliki' : 'plików';
-  return '$count $word';
+  return '$count ${count == 1 ? one : ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14) ? few : many}';
 }
+
+String filesWord(int count, bool english) => english
+    ? '$count ${count == 1 ? 'file' : 'files'}' : polishCount(count, 'plik', 'pliki', 'plików');
+
+String lettersWord(int count, bool english) => english
+    ? '$count ${count == 1 ? 'character' : 'characters'}' : polishCount(count, 'znak', 'znaki', 'znaków');
+
+// How many entries of the history are shown.
+String entriesWord(int shown, int all, bool english) => shown < all
+    ? english ? '$shown of $all' : '$shown z $all'
+    : english ? '$all ${all == 1 ? 'entry' : 'entries'}' : polishCount(all, 'wpis', 'wpisy', 'wpisów');
 
 // A name for a big title: broken where its two lines come out even.
 String inTwoLines(String name) {

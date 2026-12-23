@@ -124,6 +124,12 @@ void main() {
     expect(state.files, hasLength(3));
     expect(state.following.single.name, 'c.txt');
     expect(state.sent, ['offer']);
+    // On the start tile it only waits.
+    final fourth = await tester.runAsync(() async =>
+        (await File('${folder.path}${Platform.pathSeparator}d.txt').writeAsBytes([5])).path);
+    await tester.runAsync(() => state.dropped(_drop([fourth!])));
+    expect(state.waitingFiles.single.name, 'd.txt');
+    expect(state.following.single.name, 'c.txt');
     state.closeConnectionTransport();
     await tester.pumpWidget(const SizedBox.shrink());
   });

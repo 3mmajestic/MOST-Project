@@ -43,9 +43,9 @@ void main() {
     final state = await openHistory(tester, items, width: 320);
     await tester.enterText(find.byType(TextField), ' łÓdź ');
     await tester.pumpAndSettle();
-    expect(find.text('2 / 3'), findsOneWidget);
+    expect(find.text('2 z 3'), findsOneWidget);
     await press(tester, find.text('Wysłane'));
-    expect(find.text('1 / 3'), findsOneWidget);
+    expect(find.text('1 z 3'), findsOneWidget);
     expect(find.text('ŁÓDŹ.pdf'), findsOneWidget);
     expect(find.text('Łódź.zip'), findsNothing);
     await press(tester, find.text('Odebrane'));
@@ -55,7 +55,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Brak pasujących wpisów'), findsOneWidget);
     await press(tester, find.text('Wyczyść filtry'));
-    expect(find.text('3 / 3'), findsOneWidget);
+    expect(find.text('3 wpisy'), findsOneWidget);
     expect(state.recent, hasLength(3));
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getStringList('recent'), items.map((e) => e.encode()).toList());
@@ -159,7 +159,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '499');
     await tester.pumpAndSettle();
     expect(find.text('report-499.pdf'), findsOneWidget);
-    expect(find.text('1 / 500'), findsOneWidget);
+    expect(find.text('1 z 500'), findsOneWidget);
   });
 
   testWidgets('Expired entries disappear from storage and search', (tester) async {

@@ -109,7 +109,7 @@ extension DesktopActions on MostHomeState {
     });
     if (details.files.isEmpty || pickerBusy || decisionPending || connecting) return;
     putAway();
-    final sending = transferPhase != 'idle' && incomingName == null;
+    final sending = sendingNow;
     // On its page or on its tile of the start screen.
     final here = session || peer != null && linkedAddress != null && peers[peer]?.$2 == linkedAddress;
     if (here && sending) {
@@ -120,7 +120,8 @@ extension DesktopActions on MostHomeState {
       await follow([for (final file in selection) if (files.any((item) => identical(item, file))) file], link);
       return;
     }
-    if (transferPhase != 'idle') {
+    // On the start tile they can wait for the end of a transfer.
+    if (transferPhase != 'idle' && (peer != null || session)) {
       error(tr('Poczekaj, aż skończy się bieżący transfer.', 'Wait until the current transfer ends.'));
       return;
     }

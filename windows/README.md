@@ -6,7 +6,7 @@ Flit for Windows: direct, encrypted file sharing with Android and other computer
 
 > **Development build.** Flit is still being tested and has not had an independent security audit. Every new version starts with a risk warning. Do not send confidential data or the only copy of a file.
 
-**Current version: 0.1.29-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Roadmap](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Version history](CHANGELOG.md)
+**Current version: 0.1.30-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Roadmap](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Version history](CHANGELOG.md)
 
 ## What works today
 

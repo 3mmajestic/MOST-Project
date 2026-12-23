@@ -68,6 +68,12 @@ void main() {
       expect(filesWord(count, false), text);
     }
     expect(filesWord(1, true), '1 file');
+    expect(lettersWord(1, false), '1 znak');
+    expect(lettersWord(33, false), '33 znaki');
+    expect(lettersWord(37, false), '37 znaków');
+    expect(entriesWord(3, 3, false), '3 wpisy');
+    expect(entriesWord(2, 3, false), '2 z 3');
+    expect(entriesWord(1, 1, true), '1 entry');
     expect(inTwoLines('Laptop salon'), 'Laptop\nsalon');
     expect(inTwoLines('DESKTOP-KUBA'), 'DESKTOP-\nKUBA');
     expect(inTwoLines('Pixel 9'), 'Pixel 9');

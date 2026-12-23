@@ -42,6 +42,10 @@ extension SendAgain on MostHomeState {
         await offerFile(only: [file]);
         return;
       }
+      if (file != null && sendingNow && waitingFiles.any((item) => identical(item, file))) {
+        await follow([file], connection);
+        return;
+      }
     }
     update(showQueue);
     error('Dodano plik do kolejki');

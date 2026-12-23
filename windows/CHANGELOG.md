@@ -1,5 +1,12 @@
 # Historia zmian MOST
 
+## 0.1.30-dev · v45 · 23.12.2026
+
+- W trakcie transferu działa ekran startowy: pliki i foldery czekają na liście (`waitingFiles`), a kliknięcie połączonego urządzenia ustawia je za wysyłanymi (`_sendMeanwhile`, `follow`). Gdy ten komputer odbiera, czekają do końca. „Wyczyść” nie rusza plików, które już lecą.
+- Tekst można wysłać w każdej fazie transferu. Protokół bez zmian: starsze wersje już go tak przyjmują.
+- Pauza (`pauseSending`, `pauseAfter`) przeniesiona z Androida do `transfer_flow.dart` i włączona na Windows. Limit 75 s zostaje, bo odbiorca czeka na dane 2 minuty.
+- Opisy pod przełącznikami w kolorze przygaszonym (motyw bez `textColor`), odmiana liczebników (`polishCount`), więcej nazw na liście do wysłania.
+
 ## 0.1.29-dev · v44 · 23.12.2026
 
 - GUI 3.0: nowy wygląd z kafli. Ekrany są teraz wspólne dla obu aplikacji (`look.dart`: kolory, czcionki, ikony kreskowe, motyw; `tiles.dart`: kafle i przyciski; `screens.dart`: start, urządzenie, transfer, kod, prośba o odbiór, lista do wysłania). W `interface.dart` zostały pasek okna, ustawienia i bezpieczeństwo. Zniknęły `transfers.dart`, `artwork.dart`, dolna i boczna nawigacja, fale i wykres prędkości.

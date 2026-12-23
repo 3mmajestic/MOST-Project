@@ -102,7 +102,12 @@ extension Screens on MostHomeState {
       // An older version ends the session with each file.
       if (connection != null) {
         openPage('device');
-        if (verified && transferPhase == 'idle') await sendWaiting();
+        if (!verified) return;
+        if (transferPhase == 'idle') {
+          await sendWaiting();
+        } else {
+          await _sendMeanwhile();
+        }
         return;
       }
     }
@@ -135,6 +140,14 @@ extension Screens on MostHomeState {
     if (mounted && files.isNotEmpty) await offerFile();
   }
 
+  // A tap on the connected device while a file moves: a text needs no turn,
+  // files follow the ones on their way. While this side receives, they wait.
+  Future<void> _sendMeanwhile() async {
+    final text = waitingText, link = connection;
+    if (text != null && await sendText(text)) update(() => waitingText = null);
+    if (sendingNow) await follow(waitingFiles, link);
+  }
+
   // What [choose] added to the list.
   Future<List<PlatformFile>> _added(Future<void> Function() choose) async {
     final before = Set<PlatformFile>.identity()..addAll(files);
@@ -153,9 +166,9 @@ extension Screens on MostHomeState {
 
   // "Add more" while files are on their way: they follow as the next
   // transfer, which the recipient accepts or declines like any other.
-  Future<void> addMore() async {
+  Future<void> addMore([Future<void> Function()? choose]) async {
     final link = connection;
-    final added = await _added(() => pick(more: true));
+    final added = await _added(choose ?? () => pick(more: true));
     await follow(added, link);
   }
 
@@ -181,18 +194,27 @@ extension Screens on MostHomeState {
   // A finished transfer blocks nothing: it is put away when something new
   // is chosen.
   bool get transferBusy => transferPhase != 'idle' && !transferDone;
+  // Files of this device are on their way, or about to be.
+  bool get sendingNow => transferBusy && incomingName == null;
   void putAway() {
     if (transferDone) finishTransfer();
   }
 
+  // Also during a transfer: then they wait on the list for a tap.
   void _pickFiles() {
     putAway();
-    unawaited(pick());
+    unawaited(pick(more: transferBusy));
   }
 
   void _pickFolder() {
     putAway();
-    unawaited(pickFolder());
+    unawaited(pickFolder(more: transferBusy));
+  }
+
+  // Never what is on its way or follows it.
+  void _clearWaiting() {
+    final rows = waitingFiles;
+    files.removeWhere((file) => rows.any((row) => identical(row, file)));
   }
 
   // ----------------------------------------------------------------- Start
@@ -248,8 +270,7 @@ extension Screens on MostHomeState {
   Widget _startTile(bool wide, double height) {
     final list = waitingFiles;
     final waiting = list.isNotEmpty || waitingText != null;
-    final idle = !transferBusy;
-    final free = idle && !pickerBusy;
+    final free = !pickerBusy;
     final title = list.isEmpty
         ? waitingText == null ? tr('Co\nwysyłamy?', 'What are\nwe sending?') : tr('Tekst\ngotowy', 'Text\nready')
         : waitingText == null ? filesWord(list.length, english)
@@ -278,8 +299,8 @@ extension Screens on MostHomeState {
           if (list.isNotEmpty) Pill(tr('Lista', 'List'), key: const ValueKey('start-list'), glyph: Glyph.file,
             fill: orangeShade, ink: tileInk, onPressed: () => openPage('queue')),
           Pill(tr('Wyczyść', 'Clear'), key: const ValueKey('start-clear'), glyph: Glyph.close,
-            fill: orangeShade, ink: tileInk, onPressed: !idle ? null : () => update(() {
-              files.clear();
+            fill: orangeShade, ink: tileInk, onPressed: () => update(() {
+              _clearWaiting();
               waitingText = null;
             })),
         ] : [
@@ -288,7 +309,7 @@ extension Screens on MostHomeState {
           Pill(folderWord, key: const ValueKey('start-folder'), glyph: folderGlyph, fill: orangeShade, ink: tileInk,
             onPressed: free ? _pickFolder : null),
           Pill(tr('Tekst', 'Text'), key: const ValueKey('start-text'), glyph: Glyph.text, fill: orangeShade, ink: tileInk,
-            onPressed: idle ? () => update(() => composingText = true) : null),
+            onPressed: () => update(() => composingText = true)),
         ]),
         if (pickerBusy) ...[
           const SizedBox(height: 10),
@@ -300,13 +321,9 @@ extension Screens on MostHomeState {
 
   int _bytesOf(List<PlatformFile> list) => list.fold<int>(0, (sum, file) => sum + file.size);
 
-  // "a.zip, b.pdf i 3 inne"
-  String _namesOf(List<PlatformFile> list) {
-    final names = [for (final file in list.take(2)) file.name];
-    final more = list.length - names.length;
-    final tail = more == 0 ? '' : tr(' i $more ${more == 1 ? 'inny' : 'inne'}', ' and $more more');
-    return names.join(', ') + tail;
-  }
+  // As many names as fit; how many files there are is the title above.
+  String _namesOf(List<PlatformFile> list) =>
+      [for (final file in list.take(8)) file.name].join(', ') + (list.length > 8 ? '…' : '');
 
   static const _cellPadding = EdgeInsets.fromLTRB(20, 18, 20, 16);
 
@@ -431,7 +448,7 @@ extension Screens on MostHomeState {
     final peer = sessionPeer;
     final ready = connection != null && verified && sendFrame != null;
     final free = ready && !transferBusy && !pickerBusy;
-    final sending = ready && transferBusy && incomingName == null;
+    final sending = ready && sendingNow;
     final waiting = waitingFiles.length;
     final address = linkedAddress;
     final state = !ready ? tr('Łączenie…', 'Connecting…')
@@ -482,7 +499,10 @@ extension Screens on MostHomeState {
           if (transferPhase != 'idle' && !asksOffer) _movingTile(),
           sending
               ? ActionTile(key: const ValueKey('device-more'), big: true, color: brandOrange, glyph: Glyph.plus,
-                  label: tr('Dorzuć', 'Add more'), onPressed: pickerBusy ? null : () => unawaited(addMore()))
+                  label: waiting == 0 ? tr('Dorzuć', 'Add more')
+                      : tr('Dorzuć ${filesWord(waiting, false)}', 'Add ${filesWord(waiting, true)}'),
+                  onPressed: pickerBusy ? null
+                      : () => unawaited(waiting == 0 ? addMore() : follow(waitingFiles, connection)))
               : waiting > 0
               ? ActionTile(key: const ValueKey('device-send'), big: true, color: brandOrange, glyph: Glyph.sent,
                   label: tr('Wyślij ${filesWord(waiting, false)}', 'Send ${filesWord(waiting, true)}'),
@@ -493,14 +513,16 @@ extension Screens on MostHomeState {
             Expanded(child: waiting > 0
                 ? ActionTile(glyph: Glyph.file, label: tr('Lista', 'List'), onPressed: () => openPage('queue'))
                 : ActionTile(key: const ValueKey('device-folder'), glyph: folderGlyph, label: folderWord,
-                    onPressed: free ? () => sendChosen(pickFolder) : null)),
+                    onPressed: free ? () => sendChosen(pickFolder)
+                        : sending && !pickerBusy ? () => unawaited(addMore(() => pickFolder(more: true))) : null)),
             SizedBox(width: gap),
+            // A text needs no turn: it goes between the pieces of a file.
             Expanded(child: ActionTile(key: const ValueKey('text-open'), glyph: Glyph.text, label: tr('Tekst', 'Text'),
-              onPressed: free ? () => update(() => composingText = true) : null)),
+              onPressed: ready ? () => update(() => composingText = true) : null)),
           ]),
         ],
         rest: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(child: _recentTile(rows, peer.tone, free)),
+          Expanded(child: _recentTile(rows, peer.tone, free || sending && !pickerBusy)),
           if (wide) for (var i = 0; i < others.length && i < 4; i += 2) Padding(padding: EdgeInsets.only(top: gap),
             child: Row(children: [
               for (final (n, other) in others.skip(i).take(2).indexed) ...[
@@ -650,7 +672,7 @@ extension Screens on MostHomeState {
             Expanded(child: Text(sending ? tr('Do: ${peer.name}', 'To: ${peer.name}') : tr('Od: ${peer.name}', 'From: ${peer.name}'),
               maxLines: 1, overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: reached ? tileInk : tilePaper))),
-            if (canPause && phase == 'sending') RoundButton(paused ? Glyph.play : Glyph.pause,
+            if (phase == 'sending') RoundButton(paused ? Glyph.play : Glyph.pause,
               key: const ValueKey('transfer-pause'), label: paused ? tr('Wznów', 'Resume') : tr('Wstrzymaj', 'Pause'),
               fill: reached ? peer.tone.shade : Color.lerp(peer.tone.deep, tilePaper, .14),
               ink: reached ? tileInk : tilePaper, onPressed: () => togglePause(wasPaused)),
@@ -688,7 +710,7 @@ extension Screens on MostHomeState {
           }),
         ))),
         notes: [
-          if (canPause && sending && !done && batchSent + 1 < batchCount) PanelTile(
+          if (sending && !done && batchSent + 1 < batchCount) PanelTile(
             padding: const EdgeInsets.fromLTRB(20, 4, 12, 4),
             child: SwitchListTile(contentPadding: EdgeInsets.zero, value: pauseAfter,
               title: Text(tr('Pauza po tym pliku', 'Pause after this file')),
@@ -965,8 +987,7 @@ extension Screens on MostHomeState {
     ]))));
 
   Widget queuePage() {
-    final idle = !transferBusy;
-    final free = idle && !pickerBusy;
+    final free = !pickerBusy;
     final look = Look.mode(light);
     final rows = waitingFiles;
     final text = waitingText;
@@ -990,7 +1011,7 @@ extension Screens on MostHomeState {
                 : tr('Tego pliku nie da się wysłać. Usuń go z listy.', 'This file cannot be sent. Remove it from the list.'),
             muted: validTransferSize(file.size) && validTransferName(file.name) ? null : look.bad,
             trailing: RoundButton(Glyph.close, label: tr('Usuń z listy', 'Remove from the list'), fill: look.inner, size: 44,
-              onPressed: idle ? () => update(() => files.remove(file)) : null)),
+              onPressed: () => update(() => files.removeWhere((item) => identical(item, file))))),
         ])),
       Row(children: [
         Expanded(child: ActionTile(glyph: Glyph.plus, color: brandOrange, label: tr('Dodaj pliki', 'Add files'),
@@ -999,7 +1020,7 @@ extension Screens on MostHomeState {
         Expanded(child: ActionTile(glyph: folderGlyph, label: folderWord, onPressed: free ? _pickFolder : null)),
       ]),
       if (rows.isNotEmpty) ActionTile(glyph: Glyph.close, label: tr('Wyczyść listę', 'Clear the list'),
-        onPressed: idle ? () => update(files.clear) : null),
+        onPressed: () => update(_clearWaiting)),
     ], subtitle: tr('Pliki polecą po kolei do urządzenia, które wybierzesz na ekranie startowym.',
         'The files go one by one to the device you choose on the start screen.'));
   }

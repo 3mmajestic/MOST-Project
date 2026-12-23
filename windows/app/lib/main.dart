@@ -134,9 +134,9 @@ Future<void> main() async {
 // Largest exactly representable integer across JSON implementations.
 const maxFileBytes = 0x1fffffffffffff;
 const chunkBytes = 16 * 1024;
-const appVersion = '0.1.29-dev';
+const appVersion = '0.1.30-dev';
 // Build number of this version. CI builds and publishes with it.
-const appBuild = 44;
+const appBuild = 45;
 
 bool validTransferName(String name) =>
     name.isNotEmpty &&
@@ -574,6 +574,10 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   QueueConsent? consent;
   List<(String,int)> manifest = const [];
   bool acceptGroup = false;
+  // Pausing (transfer_flow.dart): now, or after the current file.
+  Completer<void>? resumeGate;
+  Timer? pauseTimer;
+  bool pauseAfter = false;
   // Monotonic across sessions, even when two consecutive names match.
   int offerSerial = 0;
   bool get canContinue => transferPhase == 'done' && repeatAllowed && verified;
@@ -658,9 +662,6 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   Future<void> transferActive(bool active, {bool receiving = false}) async {}
   void measure(int bytes) => transferBytes = bytes;
   void measureFrom(int from) {}
-  Future<void>? get sendingPaused => null;
-  void endPause() {}
-  bool get holdQueue => false;
   bool get copiedAfterwards => false;
   String spaceMessage(String need, String free) => tr('Za mało miejsca na dysku: potrzeba $need, wolne $free.',
       'Not enough disk space: $need needed, $free free.');
@@ -687,11 +688,6 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   String sessionName = '';
   bool get pickerBusy => picking || packing;
   bool get historyOn => keepHistory;
-  // Pausing is only on Android so far.
-  bool get canPause => false;
-  bool get paused => false;
-  bool pauseAfter = false;
-  void togglePause(bool seen) {}
   void pulse() {} // no haptics on a computer
   void pageOpened(String value) {}
   String get thisDevice => tr('Ten komputer', 'This computer');

@@ -265,8 +265,8 @@ extension SessionFlow on MostHomeState {
           'Skipped a text from $from: $_maxWaitingTexts others are waiting to be read');
       return;
     }
-    securityLog.add(SecurityLevel.info, 'Odebrano tekst od $from ($count znaków)',
-        'Received a text from $from ($count characters)');
+    securityLog.add(SecurityLevel.info, 'Odebrano tekst od $from (${lettersWord(count, false)})',
+        'Received a text from $from (${lettersWord(count, true)})');
     if (composingText) error('Otrzymano tekst. Pokaże się po zamknięciu tego okna.');
     update(() {
       textQueue.add((text, from));
@@ -327,8 +327,8 @@ extension SessionFlow on MostHomeState {
       return false;
     }
     final count = text.characters.length;
-    securityLog.add(SecurityLevel.info, 'Wysłano tekst ($count znaków), zaszyfrowany AES-256-GCM',
-        'Sent a text ($count characters), encrypted with AES-256-GCM');
+    securityLog.add(SecurityLevel.info, 'Wysłano tekst (${lettersWord(count, false)}), zaszyfrowany AES-256-GCM',
+        'Sent a text (${lettersWord(count, true)}), encrypted with AES-256-GCM');
     if (mounted) error('Tekst wysłany');
     return true;
   }

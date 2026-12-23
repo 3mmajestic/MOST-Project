@@ -75,7 +75,7 @@ Future<void> main() async {
 // Largest exactly representable integer across JSON implementations.
 const maxFileBytes = 0x1fffffffffffff;
 const chunkBytes = 16 * 1024;
-const appVersion = '0.3.31-dev';
+const appVersion = '0.3.32-dev';
 
 bool validTransferName(String name) =>
     name.isNotEmpty &&
@@ -200,6 +200,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused && frozenSoon) sayGoodbye();
     if (appVisible && !wasVisible && socket != null) announce();
   }
+  @override
+  void didChangeLocales(List<Locale>? locales) => update(() {});
   // Only a short, generic text: no names, addresses or codes on the lock screen.
   void notifyBackground(String kind) {
     if (appVisible || !androidTransfers || !widget.live) return;
@@ -253,7 +255,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   // Where the user is and how they got there (screens.dart).
   String page = '';
   final trail = <String>[];
-  bool get english => language == 'en';
+  bool get english => language == 'en' || (language == 'auto' &&
+      WidgetsBinding.instance.platformDispatcher.locale.languageCode != 'pl');
   String tr(String pl, String en) => english ? en : pl;
   String translate(String value) => english ? translateStatus(value) : value;
   bool get light => appearance == 'light' || (appearance == 'auto' &&
@@ -315,7 +318,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   int _noticeAt = 0;
   bool repeatAllowed = false, pauseAfter = false;
   String? outgoingName;
-  bool get paused => resumeGate != null;
+  // Pausing (transfer_flow.dart): now, or after the current file.
   Timer? pauseTimer;
   Completer<void>? resumeGate, preparation;
   List<PlatformFile> batch = const [];
@@ -325,30 +328,6 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   List<(String,int)> manifest = const [];
   bool acceptGroup = false;
   bool get canContinue => verified && repeatAllowed && transferPhase == 'done';
-  // Start the deadline at the tap, even if a chunk is still being flushed.
-  void pauseSending() {
-    if (paused || transferPhase != 'sending') return;
-    final gate = Completer<void>();
-    resumeGate = gate;
-    transferClock.stop();
-    pauseTimer = Timer(const Duration(seconds: 75), () {
-      if (mounted && identical(gate, resumeGate)) setState(resumeSending);
-    });
-  }
-
-  void resumeSending() {
-    if (!paused) return;
-    _releasePause();
-    if (transferPhase == 'sending') transferClock.start();
-  }
-
-  void _releasePause() {
-    pauseTimer?.cancel();
-    pauseTimer = null;
-    resumeGate?.complete();
-    resumeGate = null;
-  }
-
   bool get androidTransfers => Platform.isAndroid;
   // Only on iPhone (ios_support.dart).
   int iosBeat = 0;
@@ -526,8 +505,6 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
 
   // Platform side of transfers.
   void transferCleared({required bool continuing}) {
-    _releasePause();
-    if (!continuing) pauseAfter = false;
     _noticeAt = 0;
     unawaited(setTransferService(false));
   }
@@ -535,9 +512,6 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   Future<void> transferActive(bool active, {bool receiving = false}) =>
       setTransferService(active, receiving: receiving);
   void measureFrom(int from) {}
-  Future<void>? get sendingPaused => resumeGate?.future;
-  void endPause() => _releasePause();
-  bool get holdQueue => pauseAfter;
   // The system save dialog copies the finished file, so Android briefly
   // needs room for the private copy and the saved one.
   bool get copiedAfterwards => androidTransfers;
@@ -568,16 +542,12 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   String? hoverPeer; // only where files can be dropped
   bool get pickerBusy => picking;
   bool get historyOn => history;
-  bool get canPause => true;
-  // [seen]: what the button showed, so a double tap does not undo itself.
-  void togglePause(bool seen) {
-    if (transferPhase == 'sending' && paused == seen) update(seen ? resumeSending : pauseSending);
-  }
   String get thisDevice => tr('Ten telefon', 'This phone');
   String get dropHint => tr('Wybierz, a potem wskaż urządzenie.', 'Choose, then pick a device.');
   String get folderWord => onIphone ? tr('Zdjęcia', 'Photos') : 'Folder';
   Glyph get folderGlyph => onIphone ? Glyph.photo : Glyph.folder;
-  Future<void> pickFolder() => onIphone ? pickPhotos() : folderAction('zipFolder');
+  // [more] as in [pick].
+  Future<void> pickFolder({bool more = false}) => onIphone ? pickPhotos() : folderAction('zipFolder');
   Widget dropZone({required Widget child, String? peer, bool session = false}) => child;
   String get deviceHint => '';
   // A system dialog for the folder is open while an accepted file starts.
@@ -614,6 +584,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       welcome = false;
       autoDiscover = visible;
     });
+    unawaited(persist('language', language));
     unawaited(persist('onboarded', true));
     if (visible) unawaited(startDiscovery());
   }
@@ -1052,7 +1023,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       savedName = prefs.getString('deviceName') ?? Platform.localHostname;
       name.text = savedName;
       appearance = prefs.getString('appearance') ?? 'dark';
-      language = prefs.getString('language') ?? 'pl';
+      // A new installation follows the phone; one from before 0.3.32 keeps
+      // the Polish it started with.
+      final fresh = widget.live && !(prefs.getBool('onboarded') ?? false);
+      language = prefs.getString('language') ?? (fresh ? 'auto' : 'pl');
       autoDiscover = prefs.getBool('autoDiscover') ?? false;
       motion = prefs.getBool('motion') ?? true;
       progressNotice = prefs.getBool('progressNotice') ?? true;

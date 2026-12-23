@@ -467,6 +467,66 @@ void main() {
     state.closeConnectionTransport();
   });
 
+  testWidgets('During a transfer files wait on the start screen until their device is tapped', (tester) async {
+    final state = await _mount(tester);
+    state.socket = _Udp();
+    state.peers['a'] = ('Laptop salon', '192.168.1.24', DateTime.now());
+    state.connect(approved: true);
+    PlatformFile file(String name) => PlatformFile(name: name, size: 1, bytes: Uint8List(1));
+    final moving = file('film.mp4');
+    void start({required bool receiving}) => state.update(() {
+      state.files..clear()..addAll([if (!receiving) moving]);
+      state.batch = [if (!receiving) moving];
+      state.outgoingName = receiving ? null : 'film.mp4';
+      state.incomingName = receiving ? 'film.mp4' : null;
+      state.transferPhase = receiving ? 'receiving' : 'sending';
+      state.transferTotal = 1000;
+      state.transferBytes = 250;
+    });
+    start(receiving: false);
+    await tester.pumpAndSettle();
+    expect(find.text('Co\nwysyłamy?'), findsOneWidget);
+    // A cleared list keeps the file that is on its way.
+    state.picked = [file('a.txt'), file('b.txt')];
+    await tester.tap(find.byKey(const ValueKey('start-files')));
+    await tester.pumpAndSettle();
+    expect(find.text('2 pliki'), findsOneWidget);
+    expect(state.following, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('start-clear')));
+    await tester.pumpAndSettle();
+    expect(state.files, [moving]);
+    // A tap on the device: the text goes at once, the files next.
+    await tester.tap(find.byKey(const ValueKey('start-files')));
+    state.update(() => state.waitingText = 'adres: Długa 12');
+    await tester.pumpAndSettle();
+    expect(state.sent, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('peer-a')));
+    await tester.pumpAndSettle();
+    expect(state.shownPage, 'device');
+    expect(state.sent, ['text']);
+    expect(state.waitingText, isNull);
+    expect(state.following.map((item) => item.name), ['a.txt', 'b.txt']);
+    expect(state.waitingFiles, isEmpty);
+    // While this side receives they stay on the list, and a text still goes.
+    state.goBack();
+    state.update(state.following.clear);
+    start(receiving: true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('start-files')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('peer-a')));
+    await tester.pumpAndSettle();
+    expect(state.sent, ['text']);
+    expect(state.following, isEmpty);
+    expect(state.waitingFiles, hasLength(2));
+    final send = tester.widget<ActionTile>(find.byKey(const ValueKey('device-send')));
+    final text = tester.widget<ActionTile>(find.byKey(const ValueKey('text-open')));
+    expect(send.onPressed, isNull);
+    expect(text.onPressed, isNotNull);
+    state.closeConnectionTransport();
+    await tester.pumpAndSettle();
+  });
+
   for (final action in ['timeout', 'resume twice', 'cancel']) {
     testWidgets('Pause during a pending chunk write: $action', (tester) async {
       final state = await _mount(tester);

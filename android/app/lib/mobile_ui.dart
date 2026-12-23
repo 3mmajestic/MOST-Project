@@ -263,8 +263,8 @@ extension _Mobile on MostHomeState {
     ]),
     card([
       cardTitle(tr('Wygląd', 'Appearance')),
-      choice(tr('Język', 'Language'), language, {'pl': 'Polski', 'en': 'English'}, (v) => change('language', v, () => language = v)),
-      choice(tr('Motyw', 'Theme'), appearance, {'dark': tr('Ciemny', 'Dark'), 'light': tr('Jasny', 'Light'), 'auto': tr('Systemowy', 'System')},
+      choice(tr('Język', 'Language'), language, {'auto': tr('Systemowy', 'System'), 'pl': 'Polski', 'en': 'English'}, (v) => change('language', v, () => language = v)),
+      choice(tr('Motyw', 'Theme'), appearance, {'auto': tr('Systemowy', 'System'), 'dark': tr('Ciemny', 'Dark'), 'light': tr('Jasny', 'Light')},
         (v) => change('appearance', v, () => appearance = v)),
       toggle(tr('Animacje', 'Animations'), motion, (v) => change('motion', v, () => motion = v)),
       toggle(tr('Wibracje', 'Haptics'), haptic, (v) => change('haptic', v, () => haptic = v)),

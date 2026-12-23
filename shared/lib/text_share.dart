@@ -153,7 +153,7 @@ class ReceivedTextCard extends StatelessWidget {
     final link = looksLikeLink(text);
     return _TextPanel(children: [
       _textHeader(context, t('Otrzymany tekst', 'Received text'),
-        t('Od: $peerName, ${text.characters.length} znaków', 'From: $peerName, ${text.characters.length} characters')),
+        '${t('Od', 'From')}: $peerName, ${lettersWord(text.characters.length, english)}'),
       const SizedBox(height: 16),
       Container(
         constraints: const BoxConstraints(maxHeight: 320),

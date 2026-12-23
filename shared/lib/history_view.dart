@@ -177,7 +177,7 @@ class _HistoryViewState extends State<HistoryView> {
         else
           Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Padding(padding: const EdgeInsets.only(left: 8),
-              child: Text('$count / ${widget.entries.length}', style: TextStyle(color: look.muted))),
+              child: Text(entriesWord(count, widget.entries.length, widget.english), style: TextStyle(color: look.muted))),
             TextButton(onPressed: () => request(action: _HistoryAction.clear),
               child: Text(tr('Wyczyść historię', 'Clear history'))),
           ]),

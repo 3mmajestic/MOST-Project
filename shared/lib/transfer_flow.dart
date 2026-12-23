@@ -36,6 +36,8 @@ extension TransferFlow on MostHomeState {
     transferDiag.abort();
     meter.reset();
     incomingIndex = incomingCount = 0;
+    releasePause();
+    if (!continuing) pauseAfter = false;
     transferTimer?.cancel();
     transferClock.stop();
     // Everything was sent but never confirmed. The recipient may have found
@@ -250,8 +252,8 @@ extension TransferFlow on MostHomeState {
     await for (final data in source.chunks(binary: binaryChunks, start: from)) {
       if (!active() || _cancelling) return;
       // A second pause can be requested before the first wait resumes.
-      while (active() && sendingPaused != null) {
-        await sendingPaused;
+      while (active() && resumeGate != null) {
+        await resumeGate?.future;
       }
       if (!active()) return;
       final end = offset + data.length;
@@ -265,12 +267,44 @@ extension TransferFlow on MostHomeState {
     if (!active()) return;
     transferDiag.transferred(transferClock.elapsedMilliseconds);
     update(() {
-      endPause();
+      releasePause();
       transferClock.stop();
       transferPhase = 'awaiting';
       transferStatus = 'Oczekiwanie na potwierdzenie zapisu';
     });
     await send({'type':'end'});
+  }
+
+  // Pausing. The recipient gives up after 2 minutes of silence, so a pause
+  // ends by itself after 75 s. The deadline starts at the tap, even if a
+  // chunk is still being flushed.
+  bool get paused => resumeGate != null;
+  void pauseSending() {
+    if (paused || transferPhase != 'sending') return;
+    final gate = Completer<void>();
+    resumeGate = gate;
+    transferClock.stop();
+    pauseTimer = Timer(const Duration(seconds: 75), () {
+      if (mounted && identical(gate, resumeGate)) update(resumeSending);
+    });
+  }
+
+  void resumeSending() {
+    if (!paused) return;
+    releasePause();
+    if (transferPhase == 'sending') transferClock.start();
+  }
+
+  void releasePause() {
+    pauseTimer?.cancel();
+    pauseTimer = null;
+    resumeGate?.complete();
+    resumeGate = null;
+  }
+
+  // [seen]: what the button showed, so a double tap does not undo itself.
+  void togglePause(bool seen) {
+    if (transferPhase == 'sending' && paused == seen) update(seen ? resumeSending : pauseSending);
   }
 
   // ----------------------------------------------------------- Receiving
@@ -606,7 +640,7 @@ extension TransferFlow on MostHomeState {
     });
     await transferActive(false);
     if (!mounted || !identical(connection, client)) return;
-    if (canContinue && batchSent < batchCount && !holdQueue) {
+    if (canContinue && batchSent < batchCount && !pauseAfter) {
       clearTransfer(continuing: true);
       await offerNext();
     } else {

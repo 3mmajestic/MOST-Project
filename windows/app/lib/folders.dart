@@ -116,8 +116,9 @@ extension Folders on MostHomeState {
     }
   }
 
-  Future<void> pickFolder() async {
-    if (picking || packing || decisionPending || transferPhase != 'idle') return;
+  // [more]: during a transfer, for the next one.
+  Future<void> pickFolder({bool more = false}) async {
+    if (picking || packing || decisionPending || (!more && transferPhase != 'idle')) return;
     String? folder;
     update(() => picking = true);
     try {

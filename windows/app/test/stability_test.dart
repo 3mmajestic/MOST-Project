@@ -403,6 +403,43 @@ void main() {
     });
   }, timeout: const Timeout(Duration(minutes: 6)));
 
+  testWidgets('Pause: nothing moves, a text still gets through, then the file goes on', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      final sender = pair.left, receiver = pair.right;
+      final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
+      receiver.downloadDir = target.path;
+      const size = 48 * 1024 * 1024 + 5;
+      final source = await _writePattern('${root.path}${Platform.pathSeparator}film.bin', size, 31);
+      await pair.connect();
+      sender.addFiles([PlatformFile(name: 'film.bin', size: size, path: source.path)]);
+      await sender.offerFile();
+      await pair.waitFor('offer', () => receiver.transferPhase == 'incoming', limit: const Duration(minutes: 1));
+      final accepted = receiver.answerOffer(true);
+      await pair.waitFor('sending', () => sender.transferPhase == 'sending');
+      sender.togglePause(false);
+      expect(sender.paused, isTrue);
+      // What was already on its way arrives, then nothing more.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await accepted;
+      final before = receiver.incomingFile!.length;
+      expect(before, lessThan(size));
+      expect(await sender.sendText('w trakcie pauzy'), isTrue);
+      await pair.waitFor('text', () => receiver.incomingText == 'w trakcie pauzy');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(receiver.incomingFile!.length, before);
+      // The recipient can answer while it receives.
+      sender.togglePause(true);
+      expect(await receiver.sendText('widzę'), isTrue);
+      await pair.waitFor('transfer', () => sender.transferPhase == 'done' && receiver.transferPhase == 'done',
+          limit: const Duration(minutes: 2));
+      expect(sender.incomingText, 'widzę');
+      expect(sender.pauseTimer, isNull);
+      final saved = await _received(target);
+      await _expectPattern(saved.single, size, 31);
+      await _expectNoLeftovers(target);
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   testWidgets('Stability: 8 sessions in a row, both directions', (tester) async {
     await _withPair(tester, (pair, root) async {
       final target = await Directory('${root.path}${Platform.pathSeparator}received').create();

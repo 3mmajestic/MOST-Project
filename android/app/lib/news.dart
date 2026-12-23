@@ -14,6 +14,16 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.3.32-dev', '23.12.2026', [
+    ('W trakcie transferu nic nie jest już zablokowane: na ekranie startowym wybierzesz kolejne pliki, folder albo tekst. Dotknij urządzenia, a pliki polecą zaraz po obecnych.',
+      'Nothing is locked during a transfer any more: choose more files, a folder or a text on the start screen. Tap the device and the files follow the current ones.'),
+    ('Tekst dociera od razu, także gdy w tym czasie leci duży plik.',
+      'A text arrives right away, even while a large file is moving.'),
+    ('Język „Systemowy”, tak jak na Windows. Nowa instalacja mówi od razu w języku telefonu; Twój wybór zostaje.',
+      'A “System” language, as on Windows. A new installation speaks the language of the phone; your choice stays.'),
+    ('Czytelniej: opisy pod przełącznikami są przygaszone, na liście do wysłania widać więcej nazw plików, a liczebniki się odmieniają („37 znaków”, „3 wpisy”).',
+      'Easier to read: hints under switches are dimmed, the files to send show more names, and counts are written out (“3 entries”).'),
+  ]),
   ChangeEntry('0.3.31-dev', '23.12.2026', [
     ('MOST nazywa się teraz Flit i ma nowe logo: skrzydło. To ta sama aplikacja: ustawienia, zaufane urządzenia i historia zostają, a połączenie z urządzeniem, które ma jeszcze MOST 0.1.27 / 0.3.29 lub nowszy, działa jak dotąd.',
       'MOST is now called Flit and has a new logo: a wing. It is the same app: settings, trusted devices and history stay, and connecting to a device that still has MOST 0.1.27 / 0.3.29 or newer works as before.'),

@@ -96,6 +96,17 @@ void main() {
     expect(state.page, 'about');
   });
 
+  testWidgets('The system language follows the phone', (tester) async {
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    tester.platformDispatcher.localeTestValue = const Locale('de');
+    final state = await _home(tester);
+    expect(state.english, isFalse);
+    state.update(() => state.language = 'auto');
+    expect(state.english, isTrue);
+    tester.platformDispatcher.localeTestValue = const Locale('pl');
+    expect(state.english, isFalse);
+  });
+
   testWidgets('Segmented choices switch language and theme', (tester) async {
     final state = await _home(tester);
     state.update(() => state.page = 'settings');
