@@ -18,6 +18,25 @@ class PeerLook {
   final DeviceTone tone;
 }
 
+// What waits on the start screen for a device: a text, files, or both.
+typedef Waiting = ({String? text, int round, List<PlatformFile> files});
+
+// The text that waits. The round is over when the text is taken back or
+// replaced; a text that joins it on the next line (putText) stays in it.
+// Equal words are not enough to tell: taken back and written anew, they may
+// be meant for another device.
+class HeldText {
+  String? _text;
+  int _round = 0;
+  String? get text => _text;
+  int get round => _round;
+  set text(String? next) {
+    final now = _text;
+    if (now != null && next != now && !(next?.startsWith('$now\n') ?? false)) _round++;
+    _text = next;
+  }
+}
+
 extension Screens on MostHomeState {
   // ----------------------------------------------------------- Moving around
 
@@ -96,17 +115,17 @@ extension Screens on MostHomeState {
   Future<void> openDevice(String id) async {
     final target = peers[id];
     if (target == null || connecting || starting) return;
-    final waiting = waitingFiles.isNotEmpty || waitingText != null;
+    final waiting = waitingNow;
     if (connection != null && linkedAddress == target.$2) {
-      if (waiting) putAway();
+      if (waiting != null) putAway();
       // An older version ends the session with each file.
       if (connection != null) {
         openPage('device');
-        if (!verified) return;
+        if (!verified || waiting == null) return;
         if (transferPhase == 'idle') {
-          await sendWaiting();
+          await sendWaiting(waiting);
         } else {
-          await _sendMeanwhile();
+          await _sendMeanwhile(waiting);
         }
         return;
       }
@@ -123,29 +142,58 @@ extension Screens on MostHomeState {
     openPage('device');
     await connectPeer();
     if (!mounted || connection != null) return;
-    sendOnConnect = false;
+    sendOnConnect = null;
     update(leaveSession);
   }
 
   // Both sides confirmed the session (session_flow.dart).
   void sessionReady() {
-    if (!sendOnConnect) return;
-    sendOnConnect = false;
-    unawaited(sendWaiting());
+    final waiting = sendOnConnect;
+    if (waiting == null) return;
+    sendOnConnect = null;
+    unawaited(sendWaiting(waiting));
   }
 
-  Future<void> sendWaiting() async {
-    final text = waitingText;
-    if (text != null && await sendText(text)) update(() => waitingText = null);
-    if (mounted && files.isNotEmpty) await offerFile();
+  // What waits on the start screen at this moment. A tap on a device sends
+  // this and nothing more: what is added later, also before the session is
+  // confirmed, was not meant for that device and waits for a tap of its own.
+  Waiting? get waitingNow {
+    final text = waitingText, rows = waitingFiles;
+    return text == null && rows.isEmpty ? null : (text: text, round: heldText.round, files: rows);
+  }
+  String? get waitingText => heldText.text;
+  set waitingText(String? text) => heldText.text = text;
+
+  Future<void> sendWaiting(Waiting waiting) async {
+    final link = connection;
+    await _sendWaitingText(waiting);
+    if (!mounted || !identical(connection, link)) return;
+    final rows = _stillWaiting(waiting.files);
+    if (rows.isNotEmpty) await offerFile(only: rows);
+  }
+
+  // Without what was taken off the list since the tap.
+  List<PlatformFile> _stillWaiting(List<PlatformFile> chosen) {
+    final now = waitingFiles;
+    return [for (final file in chosen) if (now.any((item) => identical(item, file))) file];
+  }
+
+  // Not when the text was taken back since the tap. A text that joined it
+  // (putText) stays.
+  Future<void> _sendWaitingText(Waiting waiting) async {
+    final text = waiting.text;
+    bool waits() => waitingText != null && heldText.round == waiting.round;
+    if (text == null || !waits() || !await sendText(text) || !mounted || !waits()) return;
+    final rest = waitingText!.substring(text.length);
+    update(() => waitingText = rest.isEmpty ? null : rest.substring(1));
   }
 
   // A tap on the connected device while a file moves: a text needs no turn,
   // files follow the ones on their way. While this side receives, they wait.
-  Future<void> _sendMeanwhile() async {
-    final text = waitingText, link = connection;
-    if (text != null && await sendText(text)) update(() => waitingText = null);
-    if (sendingNow) await follow(waitingFiles, link);
+  Future<void> _sendMeanwhile(Waiting waiting) async {
+    final link = connection;
+    await _sendWaitingText(waiting);
+    if (sendingNow) await follow(_stillWaiting(waiting.files), link);
   }
 
   // What [choose] added to the list.

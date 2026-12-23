@@ -168,6 +168,8 @@ extension Pairing on MostHomeState {
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
+    // What waits on the start screen goes to the device behind the code.
+    final waiting = waitingNow;
     if (socket == null) await startDiscovery();
     if (!mounted || shownPage != 'link' || pairingBusy) return;
     if (socket == null) {
@@ -179,8 +181,7 @@ extension Pairing on MostHomeState {
       error(tr('To adres tego telefonu.', 'This is this phone’s address.'));
       return;
     }
-    // What waits on the start screen goes to the device behind the code.
-    sendOnConnect = files.isNotEmpty || waitingText != null;
+    sendOnConnect = waiting;
     await connectPeer(address);
     if (!mounted || shownPage != 'link') return;
     if (connection != null) {
@@ -189,7 +190,7 @@ extension Pairing on MostHomeState {
         page = 'device';
       });
     } else {
-      sendOnConnect = false;
+      sendOnConnect = null;
       error(tr('Nie udało się połączyć. Sprawdź, czy oba urządzenia są w tej samej sieci.',
           'Could not connect. Check that both devices are on the same network.'));
     }
