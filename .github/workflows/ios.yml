@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS runner (another one when macos-15 is busy)
-        default: macos-15
+        description: macOS runner (another one when this one is busy)
+        default: macos-15-intel
 permissions:
   contents: read
 concurrency:
@@ -17,7 +17,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: ${{ inputs.runner || 'macos-15' }}
+    # An Intel Mac: GitHub is short of Apple silicon ones, and jobs for them
+    # waited for hours or were never picked up.
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 60
     # The iPhone app is the mobile app of android/app/lib with shared/lib and
     # its own native side in ios/app.
