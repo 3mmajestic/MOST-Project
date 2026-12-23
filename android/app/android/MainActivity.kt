@@ -51,6 +51,11 @@ class MainActivity : FlutterActivity() {
         private const val ZIP_TREE = 7522
         private const val MAX = 9007199254740991L
         private const val CREATE_DOCUMENT_REQUEST = 7421
+        // Private copies of files to send: made by file_picker (each in a
+        // folder of its own) and by cacheItem below.
+        private const val PICKED = "file_picker"
+        private const val OUTGOING = "most-outgoing"
+        private var swept = false
         private const val INSTALL_ACTION = "pl.majestic.most.UPDATE_STATUS"
 
         // One worker for the whole process: a save started by a closed
@@ -78,7 +83,39 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         openActivities++
+        // Before anything of this start can be copied there.
+        if (!swept) {
+            swept = true
+            // Some Android versions round file times down to a second.
+            val started = System.currentTimeMillis() - 2000
+            worker.execute { sweepCopies(started) }
+        }
         super.onCreate(savedInstanceState)
+    }
+
+    // The list of files to send lives only as long as the process, so copies
+    // from before it have no owner: a crash or a forced close left them.
+    private fun sweepCopies(started: Long) {
+        fun old(file: File) = file.lastModified() < started
+        runCatching {
+            File(cacheDir, OUTGOING).listFiles()?.filter { it.isFile && old(it) }?.forEach { it.delete() }
+            File(cacheDir, PICKED).listFiles()?.filter { it.isDirectory && old(it) }?.forEach { folder ->
+                folder.listFiles()?.filter { it.isFile && old(it) }?.forEach { it.delete() }
+                folder.delete() // only when empty
+            }
+        }
+    }
+
+    // One copy that the app no longer needs. Anything outside the two
+    // folders of copies is left alone.
+    private fun dropCopy(path: String) {
+        runCatching {
+            val file = File(path).canonicalFile
+            val folder = file.parentFile ?: return
+            val picked = folder.parentFile == File(cacheDir, PICKED).canonicalFile
+            if (!file.isFile || (!picked && folder != File(cacheDir, OUTGOING).canonicalFile)) return
+            if (file.delete() && picked) folder.delete() // only when empty
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -176,6 +213,11 @@ class MainActivity : FlutterActivity() {
                     }
                     "stopTransferService" -> {
                         stopService(Intent(this, MostTransferService::class.java))
+                        result.success(null)
+                    }
+                    "dropCopies" -> {
+                        val paths = call.argument<List<String>>("paths").orEmpty()
+                        worker.execute { paths.forEach { dropCopy(it) } }
                         result.success(null)
                     }
                     "saveFile" -> launchSaveDialog(call, result)
@@ -484,9 +526,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun cacheItem(name: String, write: (File) -> Unit): Map<String, Any> {
-        val dir = File(cacheDir, "most-outgoing").apply { mkdirs() }
-        val cutoff = System.currentTimeMillis() - 24 * 3600000L
-        dir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+        val dir = File(cacheDir, OUTGOING).apply { mkdirs() }
         val file = File.createTempFile("out", ".tmp", dir)
         try {
             write(file)

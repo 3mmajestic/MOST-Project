@@ -49,6 +49,7 @@ extension _Tools on MostHomeState {
     }
     if (recent.length > capacity) recent.removeRange(capacity, recent.length);
     sentFiles.removeWhere((entry, _) => !recent.contains(entry));
+    dropUnusedCopies();
     unawaited(persist('recent', recent.map((e) => e.encode()).toList()));
   }
 

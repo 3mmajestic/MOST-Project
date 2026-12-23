@@ -30,6 +30,7 @@ part 'records.dart';
 part 'history_view.dart';
 part 'mobile_ui.dart';
 part 'mobile_tools.dart';
+part 'phone_copies.dart';
 part 'updater.dart';
 part 'news.dart';
 part 'diagnostics.dart';
@@ -255,6 +256,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   final recent = <TransferEntry>[];
   // Where files sent since the start are, for "Send again" (send_again.dart).
   final sentFiles = <TransferEntry, PlatformFile>{};
+  // Private copies of chosen files made since the start (phone_copies.dart).
+  final copies = <String>{};
+  late bool ownsCopies = Platform.isAndroid && widget.live;
   Timer? purgeTimer;
   final phones = <String,PhoneProfile>{};
   String hardwareModel = '';
@@ -494,10 +498,13 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   void transferCleared({required bool continuing}) {
     _noticeAt = 0;
     unawaited(setTransferService(false));
+    dropUnusedCopies();
   }
   // The service keeps a moving file alive in the background.
-  Future<void> transferActive(bool active, {bool receiving = false}) =>
-      setTransferService(active, receiving: receiving);
+  Future<void> transferActive(bool active, {bool receiving = false}) {
+    if (!active) dropUnusedCopies();
+    return setTransferService(active, receiving: receiving);
+  }
   void measureFrom(int from) {}
   // The system save dialog copies the finished file, so Android briefly
   // needs room for the private copy and the saved one.
@@ -514,6 +521,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     if (!incoming) _enter('transfer');
   }
   void showQueue() => page = '';
+  void listTrimmed() => dropUnusedCopies();
 
   // Platform side of the screens (screens.dart).
   // The code is known but not shown yet (session_flow.dart).
@@ -1120,6 +1128,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     // Large files start hashing now, while a device is chosen and verified.
     for (final file in incoming) {
       FileHashes.warm(file.path, file.size);
+      if (ownsCopies && file.path != null) copies.add(file.path!);
     }
     setState(() => addToList(files, incoming, moving: batch));
   }

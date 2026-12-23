@@ -670,6 +670,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     if (!incoming) _enter('transfer');
   }
   void showQueue() => page = '';
+  void listTrimmed() {} // Windows sends the user's own files, not copies
   void stopOutgoing(String reason) {
     update(() => clearTransfer(status: reason));
     error(reason);
