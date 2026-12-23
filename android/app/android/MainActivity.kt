@@ -150,6 +150,7 @@ class MainActivity : FlutterActivity() {
                                 .putExtra("progress", call.argument<Boolean>("progress") == true)
                                 .putExtra("receiving", call.argument<Boolean>("receiving") == true)
                                 .putExtra("busy", call.argument<Boolean>("busy") != false)
+                                .putExtra("connected", call.argument<Boolean>("connected") != false)
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 startForegroundService(intent)
                             } else {
@@ -169,6 +170,7 @@ class MainActivity : FlutterActivity() {
                             val manager = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
                             manager.cancel(NOTICE_CONNECT)
                             manager.cancel(NOTICE_OFFER)
+                            manager.cancel(NOTICE_TEXT)
                         }
                         result.success(null)
                     }
