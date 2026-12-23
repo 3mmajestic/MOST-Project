@@ -172,6 +172,8 @@ void main() {
     final second = IncomingFile(size, binary: true, resume: File(path));
     expect(await second.restore(), split);
     await feed(second, size);
+    // A final write failure must surface while the download can still resume.
+    expect(await File(path).length(), size);
     final hash = FileDigest(size: size);
     await hash.add(data);
     await second.save(destination: root, name: 'tail.bin', expectedHash: await hash.base64(),

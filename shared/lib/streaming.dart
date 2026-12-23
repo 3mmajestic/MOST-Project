@@ -145,6 +145,7 @@ class _PartialFile {
   Future<void> _write(List<int> data, bool batch) async {
     if (_writer == null) await _open();
     if (!batch) {
+      if (_used != 0) await _drain();
       await _writer!.writeFrom(data);
       return;
     }
@@ -502,7 +503,9 @@ class IncomingFile {
       append(offset, data);
     } else {
       _validate(offset, data);
-      await part.write(data, batch: binary && size >= FileDigest.backgroundBytes);
+      // Write the tail before leaving the resumable receiving phase.
+      final more = length + data.length < size;
+      await part.write(data, batch: binary && size >= FileDigest.backgroundBytes && more);
       await _hash.add(data);
       length += data.length;
     }
