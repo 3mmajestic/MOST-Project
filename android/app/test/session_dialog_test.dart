@@ -202,6 +202,21 @@ void main() {
     expect(state.accepts, 0);
   });
 
+  for (final (page, after) in [('link', 'device'), ('settings', 'settings')]) {
+    testWidgets('A device that confirms itself while the $page page is open', (tester) async {
+      final state = await _mount(tester);
+      state.openPage(page);
+      state.connect();
+      state.codeHeld = true;
+      state.approval.local = true;
+      state.peerApproves();
+      await tester.pumpAndSettle();
+      expect(state.verified, isTrue);
+      expect(state.shownPage, after);
+      state.closeConnectionTransport();
+    });
+  }
+
   testWidgets('A code held back for a trusted device is not flashed on screen', (tester) async {
     final state = await _mount(tester);
     state.codeHeld = true;

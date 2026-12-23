@@ -117,7 +117,9 @@ extension Screens on MostHomeState {
     sendOnConnect = waiting;
     openPage('device');
     await connectPeer();
-    if (mounted && connection == null) update(leaveSession);
+    if (!mounted || connection != null) return;
+    sendOnConnect = false;
+    update(leaveSession);
   }
 
   // Both sides confirmed the session (session_flow.dart).

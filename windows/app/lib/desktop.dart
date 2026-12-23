@@ -110,7 +110,9 @@ extension DesktopActions on MostHomeState {
     if (details.files.isEmpty || pickerBusy || decisionPending || connecting) return;
     putAway();
     final sending = transferPhase != 'idle' && incomingName == null;
-    if (session && sending) {
+    // On its page or on its tile of the start screen.
+    final here = session || peer != null && linkedAddress != null && peers[peer]?.$2 == linkedAddress;
+    if (here && sending) {
       final link = connection;
       final selection = await _dropped(details);
       if (selection == null || !mounted) return;

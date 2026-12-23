@@ -241,12 +241,13 @@ extension SessionFlow on MostHomeState {
   }
 
   // Both sides confirmed: the screen of the device follows a question that
-  // was answered, but never interrupts something else.
+  // was answered or the QR code that was scanned, but never interrupts
+  // something else.
   void sessionConfirmed() {
     final asked = !codeHeld;
     codeHeld = false;
     sessionName = sessionPeer.name;
-    if (asked) _enter('device');
+    if (asked || shownPage == 'link') _enter('device');
   }
 
   // Text sharing (text_share.dart). A text never replaces one that is still
