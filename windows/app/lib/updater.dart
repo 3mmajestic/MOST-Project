@@ -157,7 +157,7 @@ $word = if ($Recover) { 'recover' } else { 'started' }
 # Written to the disk itself before the name appears.
 function Write-Durable([string]$path, [string]$text) {
   $bytes = $utf8.GetBytes($text)
-  $temp = "$path$suffix"
+  $temp = "$path." + [Guid]::NewGuid().ToString('N')
   $stream = New-Object System.IO.FileStream($temp, 'CreateNew', 'Write', 'None')
   try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
   [System.IO.File]::Move($temp, $path)
@@ -225,8 +225,16 @@ function Restore-Previous($rows) {
           if ($now -ne $row.Old) {
             $copy = Join-Path $backup $row.Name
             if ((Get-Sum $copy) -ne $row.Old) { throw 'The saved copy is damaged.' }
-            Copy-Durable $copy "$path$suffix"
-            Move-Over $path
+            # A partial copy from a previous recovery has no verifiable
+            # owner. Keep it and use a free slot under the plan nonce.
+            $base = $suffix
+            for ($slot = 1; [IO.File]::Exists("$path$suffix"); $slot++) {
+              $suffix = "$base.$slot"
+            }
+            try {
+              Copy-Durable $copy "$path$suffix"
+              Move-Over $path
+            } finally { Remove-Prepared $path }
             if ((Get-Sum $path) -ne $row.Old) { throw 'The restored file differs.' }
           }
         } elseif ($now -and $now -eq $row.New) {
@@ -879,8 +887,7 @@ class UpdateController extends ChangeNotifier {
         return false;
       }
       if (appBuild != plan.from && appBuild != plan.to) {
-        // Another version was unpacked here since then.
-        await _clear(dir);
+        // A different build cannot safely settle the previous plan.
         return false;
       }
       return await _launch(File(_inside(dir, 'MOST-${plan.to}.zip')), from: plan.from, to: plan.to, recover: true) == null;
@@ -925,6 +932,7 @@ class UpdateController extends ChangeNotifier {
         'restored' || 'incomplete' || 'cancelled' => words.first,
         _ => 'failed',
       };
+      if (plan != null && result == 'failed') return result;
       if (result == 'incomplete') {
         // The saved files stay, and so does the log for whoever looks into it.
         await log.rename(_inside(work, 'update-failed.log'));

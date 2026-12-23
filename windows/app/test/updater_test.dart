@@ -197,6 +197,7 @@ void main() {
       await plan();
       await write('update.log', 'replaced');
       expect(await result(build: 45), 'failed');
+      expect(await UpdateController.prepareDownload(work, app.path), 'incomplete');
     });
 
     test('says what happened to the files', () async {
@@ -323,6 +324,20 @@ void main() {
       final run = await Process.run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script.path]);
       expect(run.exitCode, 0, reason: '${run.stderr}');
       expect(await File('${work.path}\\out').readAsString(), contains(path));
+    });
+
+    test('a partial temp file cannot block the next recovery', () async {
+      final zip = await package({'most.exe': 'new exe'});
+      expect(await apply(zip), 'replaced');
+      final plan = await File('${work.path}\\plan.txt').readAsString();
+      final suffix = RegExp(r'suffix=(\.flit-[a-f0-9]{32})').firstMatch(plan)![1]!;
+      final other = File('${app.path}\\most.exe$suffix');
+      await other.writeAsString('partial');
+      await File('${work.path}\\update.log').delete();
+      await File('${app.path}\\most.exe').delete();
+      expect(await apply(zip, recover: true), startsWith('restored'));
+      expect(read('most.exe'), 'old exe');
+      expect(await other.readAsString(), 'partial');
     });
 
     test('a legacy plan restores the app without claiming a fixed suffix', () async {
