@@ -73,6 +73,7 @@ extension PhoneTools on MostHomeState {
 
   Future<dynamic> onNative(MethodCall call) async {
     if (call.method == 'shared') await importShared();
+    if (call.method == 'pickFiles') await pickFromTile();
     if (call.method == 'updateStatus') updates.nativeStatus(call.arguments);
     if (call.method == 'hashProgress') {
       final args = call.arguments;
@@ -80,6 +81,28 @@ extension PhoneTools on MostHomeState {
         hashProgressListeners[args['id'] as int]?.call(args['done'] as int);
       }
     }
+  }
+
+  // The Flit tile in quick settings: straight to the list of files. During
+  // the start load() asks again, once there is a screen. A question or a
+  // window over the app comes first; the tap is then only a way in.
+  Future<void> pickFromTile() async {
+    if (booting) return;
+    try {
+      if (await androidChannel.invokeMethod<bool>('takePick') != true) return;
+    } catch (_) {
+      return;
+    }
+    // Coming back through the tile closed a list opened before.
+    for (var i = 0; i < 20 && mounted && picking; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    if (!mounted || welcome || _Mobile(this)._covered) return;
+    putAway();
+    final before = Set<PlatformFile>.identity()..addAll(files);
+    await pick(more: transferBusy);
+    if (!mounted || transferPhase != 'idle' || files.every(before.contains)) return;
+    update(showQueue);
   }
 
   Future<void> importShared() async {

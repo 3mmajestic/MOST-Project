@@ -1070,6 +1070,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     setState(() => booting = false);
+    if (widget.live && Platform.isAndroid) unawaited(pickFromTile());
     await refreshNetwork();
     if (mounted && widget.live && Platform.isAndroid && updateCheck && !welcome) unawaited(startupUpdateCheck());
     if (mounted && widget.live && autoDiscover && !welcome && !riskPending) await startDiscovery();
