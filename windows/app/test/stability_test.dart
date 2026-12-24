@@ -572,17 +572,16 @@ void main() {
     await sender.offerFile();
     await pair.waitFor('offer', () => receiver.transferPhase == 'incoming');
     // 60 % on the wire: a little over half of the file reaches the disk.
-    pair.cutAt = pair.relayed + (bytes ?? selection.size * 3 ~/ 5);
+    final wire = bytes ?? selection.size * 3 ~/ 5;
+    pair.cutAt = pair.relayed + wire;
     await receiver.answerOffer(true);
     await pair.waitFor('drop point', () => pair.cut, limit: const Duration(minutes: 1));
     final from = receiver.resumedFrom;
-    // Close only after the receiver worked through all it got: its file has
-    // not grown for half a second.
-    var length = -1;
-    while (receiver.incomingFile != null && receiver.incomingFile!.length != length) {
-      length = receiver.incomingFile!.length;
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    }
+    // Close only after the receiver worked through what it got: all but the
+    // frame cut in two and the few bytes around each one. Waiting until its
+    // file stops growing would end too early on a busy machine.
+    await pair.waitFor('worked through', limit: const Duration(minutes: 1),
+        () => (receiver.incomingFile?.length ?? 0) > from + wire - 3 * binaryChunkBytes);
     pair._cut();
     await pair.waitFor('both noticed', () => sender.connection == null && receiver.connection == null,
         disconnecting: true, limit: const Duration(seconds: 30));
