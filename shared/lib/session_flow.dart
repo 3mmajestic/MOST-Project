@@ -180,6 +180,8 @@ extension SessionFlow on MostHomeState {
           await client.flush();
           if (!checkDeadline(client)) return;
           update(() { session.finish(true); finishApproval(); });
+          // The other side was first: what waits for this session can go now.
+          if (active() && verified && sendFrame != null) sessionReady();
         } catch (_) { fail(); }
       };
       update(() {
@@ -229,7 +231,7 @@ extension SessionFlow on MostHomeState {
         await client.flush();
       });
       update(() => sendFrame = send);
-      sessionReady();
+      if (verified) sessionReady(); // else after the answer here (approveSession)
       while (await reader.moveNext()) {
         if (!active()) return;
         if (!await session.allowFrame() || !active() || !verified) {
