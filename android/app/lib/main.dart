@@ -23,6 +23,7 @@ part 'tiles.dart';
 part 'screens.dart';
 part 'profile_editor.dart';
 part 'queue_consent.dart';
+part 'auto_receive.dart';
 part 'streaming.dart';
 part 'wire_frames.dart';
 part 'metrics.dart';
@@ -319,6 +320,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   QueueConsent? consent;
   List<(String,int)> manifest = const [];
   bool acceptGroup = false;
+  // Accepted for a trusted device, without a question (auto_receive.dart).
+  bool arrivesAlone = false;
   bool get canContinue => verified && repeatAllowed && transferPhase == 'done';
   bool get androidTransfers => Platform.isAndroid;
   // Only on iPhone (ios_support.dart).
@@ -517,6 +520,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       notifyBackground('offer');
       pulse();
     }
+    // Nobody was asked, so a phone in the pocket says that something came.
+    if (kind == 'saved' && arrivesAlone) notifyBackground('saved');
   }
   void showTransfer({bool incoming = false}) {
     if (!incoming) _enter('transfer');
@@ -592,6 +597,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   }
   void recordTransfer(String name, int size, bool received) => record(name, size, received);
   Future<String?> chooseFolder(QueueConsent? grant) async => grant?.folder ?? await receiveFolder();
+  // The folder set for received files; null while none is set. (An iPhone has
+  // one of its own.)
+  Future<String?> readyFolder() async => hasReadyFolder ? await receiveFolder() : null;
+  bool get hasReadyFolder => onIphone || folderLabel.isNotEmpty;
   String stagingFolder(String chosen) => androidTransfers ? Directory.systemTemp.path : chosen;
   Future<void> saveIncoming(IncomingFile buffer, Socket client, String name,
       Future<void> Function(String path, {bool marked}) saved) async {

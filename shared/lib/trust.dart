@@ -231,15 +231,19 @@ class PeerIdentity {
 
 class TrustedDevice {
   TrustedDevice({required this.key, required this.name, required this.fingerprint,
-    required this.added, required this.seen});
+    required this.added, required this.seen, this.auto = false});
   final String key, fingerprint;
   String name;
   final DateTime added;
   DateTime seen;
+  // Its plain files are received without a question (auto_receive.dart).
+  bool auto;
 
   String encode() => jsonEncode({
     'key': key, 'name': name, 'fingerprint': fingerprint,
     'added': added.toUtc().millisecondsSinceEpoch, 'seen': seen.toUtc().millisecondsSinceEpoch,
+    // An older version ignores this and drops it: then it asks again.
+    if (auto) 'auto': true,
   });
 
   static TrustedDevice? decode(String raw) {
@@ -254,7 +258,8 @@ class TrustedDevice {
       }
       return TrustedDevice(key: key, name: name, fingerprint: fingerprint,
         added: DateTime.fromMillisecondsSinceEpoch(added, isUtc: true),
-        seen: DateTime.fromMillisecondsSinceEpoch(seen, isUtc: true));
+        seen: DateTime.fromMillisecondsSinceEpoch(seen, isUtc: true),
+        auto: row['auto'] == true);
     } on FormatException {
       return null;
     }
@@ -408,6 +413,15 @@ class TrustStore extends ChangeNotifier {
     final known = find(key);
     if (known == null) return;
     known.seen = DateTime.now();
+    _save();
+  }
+
+  // Receiving from this device without a question. Only for a device that is
+  // on the list.
+  void receiveAlone(String key, bool value) {
+    final known = find(key);
+    if (known == null || known.auto == value) return;
+    known.auto = value;
     _save();
   }
 

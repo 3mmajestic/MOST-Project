@@ -348,6 +348,7 @@ extension _Mobile on MostHomeState {
           ],
         ],
         trust: trust,
+        folderReady: hasReadyFolder,
         ownFingerprint: identities.fingerprint,
         onNewIdentity: newIdentity,
         session: connection == null ? const [] : [

@@ -42,6 +42,35 @@ void main() {
     expect(securityLog.events.first.pl, 'Test bezpieczeństwa: zaliczono $total z $total');
   });
 
+  testWidgets('Receiving without asking: one device at a time, and only with a folder', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 4000);
+    addTearDown(tester.view.reset);
+    final trust = TrustStore()
+      ..remember(PeerIdentity('a', 'AAAA'), 'Laptop')
+      ..remember(PeerIdentity('b', 'BBBB'), 'Telefon');
+    Future<void> show({required bool folder}) => tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: SingleChildScrollView(child: SecurityCenter(english: false, protections: const [], session: const [],
+        trust: trust, folderReady: folder)))));
+    final laptop = find.byKey(const ValueKey('trust-auto-AAAA'));
+    await show(folder: false);
+    await tester.tap(laptop);
+    await tester.pump();
+    expect(trust.find('a')!.auto, isFalse);
+    expect(find.textContaining('Najpierw wybierz folder'), findsNWidgets(2));
+    await show(folder: true);
+    await tester.tap(laptop);
+    await tester.pumpAndSettle();
+    expect(trust.find('a')!.auto, isTrue);
+    expect(trust.find('b')!.auto, isFalse);
+    expect(securityLog.events.first.pl, 'Włączono odbiór bez pytania od „Laptop”');
+    // Without the folder it can still be turned off.
+    await show(folder: false);
+    await tester.tap(laptop);
+    await tester.pumpAndSettle();
+    expect(trust.find('a')!.auto, isFalse);
+  });
+
   testWidgets('A new identity key needs a second tap', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(900, 4000);

@@ -27,6 +27,7 @@ part 'screens.dart';
 part 'history_view.dart';
 part 'pairing.dart';
 part 'queue_consent.dart';
+part 'auto_receive.dart';
 part 'streaming.dart';
 part 'wire_frames.dart';
 part 'metrics.dart';
@@ -606,6 +607,8 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   QueueConsent? consent;
   List<(String,int)> manifest = const [];
   bool acceptGroup = false;
+  // Accepted for a trusted device, without a question (auto_receive.dart).
+  bool arrivesAlone = false;
   // Pausing (transfer_flow.dart): now, or after the current file.
   Completer<void>? resumeGate;
   Timer? pauseTimer;
@@ -785,6 +788,10 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     if (grant != null || !mounted || !identical(connection, client)) return null;
     return FilePicker.platform.getDirectoryPath();
   }
+  // The folder set for received files; null while none is set or it is gone.
+  Future<String?> readyFolder() async =>
+      downloadDir.isNotEmpty && await Directory(downloadDir).exists() ? downloadDir : null;
+  bool get hasReadyFolder => downloadDir.isNotEmpty;
   String stagingFolder(String chosen) => chosen;
   Future<void> saveIncoming(IncomingFile buffer, Socket client, String name,
       Future<void> Function(String path, {bool marked}) saved) =>

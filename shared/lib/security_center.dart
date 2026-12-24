@@ -200,7 +200,8 @@ String tr2(String pl, String en) => _selfTestEnglish ? en : pl;
 
 class SecurityCenter extends StatefulWidget {
   const SecurityCenter({super.key, required this.english, required this.protections, required this.session,
-    this.extraTests = const [], this.trust, this.ownFingerprint, this.onNewIdentity});
+    this.extraTests = const [], this.trust, this.ownFingerprint, this.onNewIdentity,
+    this.folderReady = false});
   final bool english;
   final List<SecurityItem> protections;
   // Label and value rows about the current connection; empty without one.
@@ -208,6 +209,8 @@ class SecurityCenter extends StatefulWidget {
   final List<SelfTest> extraTests;
   final TrustStore? trust;
   final Future<String>? ownFingerprint;
+  // A folder for received files is set: needed to receive without asking.
+  final bool folderReady;
   // Replaces this device's identity key; null hides the action.
   final Future<void> Function()? onNewIdentity;
 
@@ -314,6 +317,31 @@ class _SecurityCenterState extends State<SecurityCenter> {
 
   String _day(DateTime value) => value.toLocal().toString().substring(0, 16);
 
+  // Receiving without a question, for one device (auto_receive.dart).
+  Widget autoSwitch(TrustStore trust, TrustedDevice device) => SwitchListTile(
+    key: ValueKey('trust-auto-${device.fingerprint}'),
+    contentPadding: const EdgeInsets.only(left: 42),
+    dense: true,
+    value: device.auto,
+    // It can always be turned off.
+    onChanged: !widget.folderReady && !device.auto ? null : (value) {
+      trust.receiveAlone(device.key, value);
+      securityLog.add(SecurityLevel.info,
+          value ? 'Włączono odbiór bez pytania od „${device.name}”' : 'Wyłączono odbiór bez pytania od „${device.name}”',
+          value ? 'Turned on receiving without asking from “${device.name}”'
+              : 'Turned off receiving without asking from “${device.name}”');
+    },
+    title: Text(t('Odbieraj bez pytania', 'Receive without asking'),
+      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+    subtitle: Text(!widget.folderReady
+        ? t('Najpierw wybierz folder pobierania w ustawieniach.', 'First choose a download folder in the settings.')
+        : device.auto
+        ? t('Zwykłe pliki trafiają od razu do folderu pobierania. Kto przejmie to urządzenie, też może je przysłać.',
+            'Plain files go straight to the download folder. Whoever takes over this device can send them too.')
+        : t('Teraz pytam o każdy transfer.', 'You are asked about every transfer.'),
+      style: TextStyle(color: muted, fontSize: 13, height: 1.35)),
+  );
+
   Widget trustedPanel(TrustStore trust) => panel([
     title(t('Zaufane urządzenia', 'Trusted devices'),
       t('Łączą się bez porównywania kodu, bo potwierdzają tożsamość podpisem. Urządzenie nieużywane przez 90 dni jest zapominane. Usuń urządzenie, którego już nie używasz albo nie masz.',
@@ -328,7 +356,11 @@ class _SecurityCenterState extends State<SecurityCenter> {
       Text(t('Brak. Przy porównywaniu kodu zaznacz „Zapamiętaj to urządzenie”.',
           'None yet. Tick “Remember this device” when comparing the code.'), style: TextStyle(color: muted))
     else ...[
-      for (final device in trust.devices) Padding(
+      Padding(padding: const EdgeInsets.only(top: 6, bottom: 4), child: Text(
+        t('Od swojego urządzenia możesz odbierać bez pytania. O programy, skrypty i inne pliki, które mogą coś uruchomić, Flit i tak zapyta.',
+          'You can receive from your own device without being asked. Flit still asks about programs, scripts and other files that can run something.'),
+        style: TextStyle(color: muted, fontSize: 14, height: 1.4))),
+      for (final device in trust.devices) ...[Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(children: [
           dot(good, Icons.verified_rounded),
@@ -350,7 +382,7 @@ class _SecurityCenterState extends State<SecurityCenter> {
             },
           ),
         ]),
-      ),
+      ), autoSwitch(trust, device)],
       const SizedBox(height: 4),
       Align(alignment: Alignment.centerLeft, child: TextButton(
         onPressed: () {

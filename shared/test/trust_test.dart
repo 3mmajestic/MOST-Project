@@ -87,6 +87,48 @@ void main() {
     expect(rows, isEmpty);
   });
 
+  test('Receiving without asking is off, belongs to one key and goes with the device', () async {
+    List<String> rows = const [];
+    final identities = IdentityStore()..load(base64Encode(List<int>.filled(32, 4)));
+    final store = TrustStore()..persist = (value) => rows = value;
+    store.protect(identities.trustKey);
+    await store.ready!;
+    final laptop = PeerIdentity(base64Encode(List<int>.filled(32, 7)), 'AAAA BBBB CCCC DDDD EEEE');
+    final phone = PeerIdentity(base64Encode(List<int>.filled(32, 8)), 'BBBB BBBB CCCC DDDD EEEE');
+    store..remember(laptop, 'Laptop')..remember(phone, 'Telefon');
+    expect(store.devices.any((d) => d.auto), isFalse);
+    // Nothing for a device that is not on the list.
+    store.receiveAlone(base64Encode(List<int>.filled(32, 9)), true);
+    expect(store.devices, hasLength(2));
+    store.receiveAlone(laptop.key, true);
+    // Seen again, also under another name: still on, only for that key.
+    store..touch(laptop.key)..remember(laptop, 'Laptop 2');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final again = TrustStore()..load(rows);
+    again.protect(identities.trustKey);
+    await again.ready!;
+    expect(again.find(laptop.key)!.auto, isTrue);
+    expect(again.find(phone.key)!.auto, isFalse);
+    // Switched on outside Flit: the whole list is dropped.
+    final forged = TrustStore()..load([
+      for (final row in rows) row.contains('Telefon') ? row.replaceFirst('{', '{"auto":true,') : row,
+    ]);
+    forged.protect(identities.trustKey);
+    await forged.ready!;
+    expect(forged.tampered, isTrue);
+    expect(forged.devices, isEmpty);
+    // Forgotten and paired again: off, as for a new device.
+    again..remove(laptop.key)..remember(laptop, 'Laptop');
+    expect(again.find(laptop.key)!.auto, isFalse);
+    // Unused for over 90 days: gone together with the permission.
+    again.receiveAlone(laptop.key, true);
+    expect(again.prune(DateTime.now().add(const Duration(days: 91))), 2);
+    // Only a real "true" counts.
+    final odd = TrustedDevice.decode(TrustedDevice(key: laptop.key, name: 'x', fingerprint: 'y',
+        added: DateTime.now(), seen: DateTime.now(), auto: true).encode().replaceFirst('"auto":true', '"auto":"true"'));
+    expect(odd!.auto, isFalse);
+  });
+
   test('A vault seals the key, the plain copy goes, and a lost box means a new identity', () async {
     final vault = _FakeVault();
     final plain = base64Encode(List<int>.filled(32, 9));

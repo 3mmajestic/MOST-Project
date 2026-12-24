@@ -183,6 +183,13 @@ void main() {
     '15_history': (wide, (s) { _linked(s); s.page = 'history'; }),
     '16_settings': (const Size(1280, 2400), (s) => s.page = 'settings'),
     '17_security': (const Size(1280, 1500), (s) => s.page = 'security'),
+    '17b_trusted': (const Size(1280, 2300), (s) {
+      _nearby(s);
+      s.trust.remember(PeerIdentity('m', '9F8E 7D6C 5B4A 3928 1706'), 'Laptop w pracy');
+      s.trust.receiveAlone('k', true);
+      s.downloadDir = '/home/anna/Pobrane';
+      s.page = 'security';
+    }),
     '18_welcome': (wide, (s) => s.welcome = true),
     '19_risk': (wide, (s) => s.riskPending = true),
     '20_news': (const Size(1280, 1100), (s) { _nearby(s); s.showNews = true; }),
