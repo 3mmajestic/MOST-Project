@@ -87,6 +87,23 @@ void main() {
     expect(rows, isEmpty);
   });
 
+  test('A name stands for a trusted device only while no other one has it', () async {
+    PeerIdentity peer(int i) => PeerIdentity(base64Encode(List<int>.filled(32, i)), 'AAAA BBBB CCCC DDDD $i');
+    final first = peer(1), second = peer(2);
+    final store = TrustStore()..remember(first, 'Biuro');
+    expect(store.named('biuro')?.key, first.key);
+    expect(store.named('Dom'), isNull);
+    // Perhaps the same computer, where Flit was installed again and got a new
+    // key. Perhaps another one, while the first is switched off.
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    store.remember(second, 'BIURO');
+    expect(store.named('Biuro'), isNull);
+    store.remember(second, 'Dom');
+    expect((store.named('Biuro')?.key, store.named('Dom')?.key), (first.key, second.key));
+    store..remember(second, 'Biuro')..remove(first.key);
+    expect(store.named('Biuro')?.key, second.key);
+  });
+
   test('Receiving without asking is off, belongs to one key and goes with the device', () async {
     List<String> rows = const [];
     final identities = IdentityStore()..load(base64Encode(List<int>.filled(32, 4)));

@@ -17,7 +17,7 @@ extension _Interface on MostHomeState {
         final edge = box.maxWidth < 660 ? 12.0 : 20.0;
         // Lists run to the bottom edge; whole-screen pages keep a margin.
         final inset = EdgeInsets.fromLTRB(edge, 0, edge, edge);
-        final whole = const {'welcome', 'device', 'transfer'}.contains(shownPage);
+        final whole = const {'welcome', 'device', 'transfer', 'several'}.contains(shownPage);
         return Stack(fit: StackFit.expand, children: [
           ExcludeFocus(excluding: covered, child: ExcludeSemantics(excluding: covered, child: IgnorePointer(
             ignoring: covered, child: Padding(padding: whole ? inset : inset.copyWith(bottom: 0), child: AnimatedSwitcher(
@@ -85,6 +85,7 @@ extension _Interface on MostHomeState {
     'welcome' => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1180), child: welcomeScreen())),
     'device' => deviceScreen(),
     'transfer' => transferScreen(),
+    'several' => severalScreen(),
     'queue' => queuePage(),
     'link' => linkPage(),
     'history' => _historyPage(),
@@ -327,7 +328,7 @@ extension _Interface on MostHomeState {
     card([
       cardTitle(tr('Transmisja', 'Transport')),
       toggle(tr('Tryb zgodności', 'Compatibility mode'), legacyMode,
-        connection != null ? null : (v) => preference('legacyMode', v, () => legacyMode = v),
+        connection != null || delivering ? null : (v) => preference('legacyMode', v, () => legacyMode = v),
         hint: tr('Bloki 16 KiB w Base64 zamiast binarnych 64 KiB. Wolniej; tylko do szukania problemów ze starszymi wersjami.',
           '16 KiB Base64 blocks instead of binary 64 KiB. Slower; only for troubleshooting older versions.')),
       const SizedBox(height: 6),

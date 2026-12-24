@@ -65,7 +65,7 @@ extension IosDiscovery on MostHomeState {
 
   // iOS stops the app soon after it leaves the screen and closes its ports.
   void iosLifecycle(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && socket != null && connection == null) {
+    if (state == AppLifecycleState.paused && socket != null && connection == null && !delivering) {
       iosResume = true;
       stopDiscovery();
     } else if (state == AppLifecycleState.resumed && iosResume) {

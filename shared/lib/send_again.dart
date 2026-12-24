@@ -38,11 +38,11 @@ extension SendAgain on MostHomeState {
       putAway();
       // Only this file, even when others wait on the list.
       final file = files.where((item) => item.path == path && item.name == sent.name).firstOrNull;
-      if (file != null && verified && sendFrame != null && transferPhase == 'idle') {
+      if (file != null && verified && sendFrame != null && transferPhase == 'idle' && !delivering) {
         await offerFile(only: [file]);
         return;
       }
-      if (file != null && sendingNow && waitingFiles.any((item) => identical(item, file))) {
+      if (file != null && sendingNow && !delivering && waitingFiles.any((item) => identical(item, file))) {
         await follow([file], connection);
         return;
       }

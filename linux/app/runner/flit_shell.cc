@@ -144,6 +144,9 @@ const char* Body(const gchar* kind) {
   if (strcmp(kind, "sent") == 0) return Text("Odbiorca potwierdził zapis.", "The recipient confirmed the save.");
   if (strcmp(kind, "stopped") == 0) return Text("Przesyłanie zatrzymane. Sprawdź Flit.", "Transfer stopped. Check Flit.");
   if (strcmp(kind, "text") == 0) return Text("Otrzymano tekst. Otwórz Flit, aby go zobaczyć.", "A text arrived. Open Flit to see it.");
+  // Sending to several devices (several.dart).
+  if (strcmp(kind, "delivered") == 0) return Text("Wysłane do wszystkich wybranych urządzeń.", "Sent to all the devices you chose.");
+  if (strcmp(kind, "undelivered") == 0) return Text("Nie wszędzie się udało. Otwórz Flit, aby ponowić.", "Not sent everywhere. Open Flit to try the rest again.");
   if (strcmp(kind, "test") == 0) return Text("Powiadomienia Flit są włączone.", "Flit notifications are enabled.");
   return nullptr;
 }
