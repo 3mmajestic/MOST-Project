@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui' show ImageFilter;
+import 'dart:ui' as ui show Codec, Image, ImageDescriptor, ImmutableBuffer;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cryptography/cryptography.dart';
@@ -48,6 +49,7 @@ part 'secure_session.dart';
 part 'session_flow.dart';
 part 'brand.dart';
 part 'send_again.dart';
+part 'thumbnail.dart';
 part 'transfer_flow.dart';
 part 'vault.dart';
 part 'android_save.dart';
@@ -614,6 +616,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
         expectedHash: hash,
         active: active,
         keepWhenCancelled: peerResume && partials.enabled,
+        // The one shown on the last screen.
+        picture: incomingIndex >= incomingCount,
       );
     } on PlatformException catch (error) {
       if (!active()) return;

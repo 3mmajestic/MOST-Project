@@ -713,18 +713,25 @@ extension Screens on MostHomeState {
           padding: wide ? const EdgeInsets.fromLTRB(36, 20, 36, 34) : const EdgeInsets.fromLTRB(24, 16, 24, 26),
           outline: dragging && (sending || done) ? brandOrange : null,
           rise: Duration(milliseconds: animate ? 180 : 0),
-          top: Row(children: [
-            RoundButton(Glyph.back, key: const ValueKey('back'), label: tr('Wróć', 'Back'),
-              fill: reached ? peer.tone.shade : Color.lerp(peer.tone.deep, tilePaper, .14),
-              ink: reached ? tileInk : tilePaper, onPressed: goBack),
-            const SizedBox(width: 12),
-            Expanded(child: Text(sending ? tr('Do: ${peer.name}', 'To: ${peer.name}') : tr('Od: ${peer.name}', 'From: ${peer.name}'),
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: reached ? tileInk : tilePaper))),
-            if (phase == 'sending') RoundButton(paused ? Glyph.play : Glyph.pause,
-              key: const ValueKey('transfer-pause'), label: paused ? tr('Wznów', 'Resume') : tr('Wstrzymaj', 'Pause'),
-              fill: reached ? peer.tone.shade : Color.lerp(peer.tone.deep, tilePaper, .14),
-              ink: reached ? tileInk : tilePaper, onPressed: () => togglePause(wasPaused)),
+          top: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Row(children: [
+              RoundButton(Glyph.back, key: const ValueKey('back'), label: tr('Wróć', 'Back'),
+                fill: reached ? peer.tone.shade : Color.lerp(peer.tone.deep, tilePaper, .14),
+                ink: reached ? tileInk : tilePaper, onPressed: goBack),
+              const SizedBox(width: 12),
+              Expanded(child: Text(sending ? tr('Do: ${peer.name}', 'To: ${peer.name}') : tr('Od: ${peer.name}', 'From: ${peer.name}'),
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: reached ? tileInk : tilePaper))),
+              if (phase == 'sending') RoundButton(paused ? Glyph.play : Glyph.pause,
+                key: const ValueKey('transfer-pause'), label: paused ? tr('Wznów', 'Resume') : tr('Wstrzymaj', 'Pause'),
+                fill: reached ? peer.tone.shade : Color.lerp(peer.tone.deep, tilePaper, .14),
+                ink: reached ? tileInk : tilePaper, onPressed: () => togglePause(wasPaused)),
+            ])),
+            // Received and saved, never before that. Up here, because the words
+            // of this tile are all painted in one colour.
+            if (done && !sending && fileKind(name) == FileKind.image && lastSavedPath != null) Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: FilePicture(name, path: lastSavedPath, size: wide ? 120 : 84, large: true)),
           ]),
           child: LayoutBuilder(builder: (context, tile) {
             final words = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1054,7 +1061,9 @@ extension Screens on MostHomeState {
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('${filesWord(rows.length, english)}, ${shortSize(_bytesOf(rows), english)}', style: displayStyle(20)),
           const SizedBox(height: 4),
-          for (final file in rows) FileRow(name: file.name,
+          for (final (index, file) in rows.indexed) FileRow(key: ObjectKey(file), name: file.name,
+            // Enough to see what is there; a very long list keeps the icons.
+            leading: index < 200 ? FilePicture(file.name, path: file.path, bytes: file.bytes) : null,
             detail: validTransferSize(file.size) && validTransferName(file.name)
                 ? '${fileTypeLabel(file.name, english)}, ${shortSize(file.size, english)}'
                 : tr('Tego pliku nie da się wysłać. Usuń go z listy.', 'This file cannot be sent. Remove it from the list.'),

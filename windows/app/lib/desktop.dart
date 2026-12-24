@@ -97,26 +97,26 @@ extension DesktopActions on MostHomeState {
     }
   }
 
-  // Dropped files and folders, checked like files chosen in the picker.
-  Future<List<PlatformFile>?> _dropped(DropDoneDetails details) async {
+  // Dropped or pasted files and folders, checked like files chosen in the picker.
+  Future<List<PlatformFile>?> _checked(List<String> paths) async {
     try {
       final selection = <PlatformFile>[];
-      for (final item in details.files) {
-        if (await FileSystemEntity.type(item.path) == FileSystemEntityType.directory) {
+      for (final path in paths) {
+        if (await FileSystemEntity.type(path) == FileSystemEntityType.directory) {
           // A folder travels as one ZIP, like on Android.
-          final zip = await addFolder(item.path);
+          final zip = await addFolder(path);
           if (zip == null) return null;
           selection.add(zip);
           continue;
         }
-        final file = File(item.path);
+        final file = File(path), name = path.split(Platform.pathSeparator).last;
         if (!await file.exists()) throw const FormatException();
         final bytes = await file.length();
-        if (!validTransferName(item.name) || !validTransferSize(bytes)) {
+        if (!validTransferName(name) || !validTransferSize(bytes)) {
           if (mounted) error(tr('Sprawdź nazwy i rozmiary plików.', 'Check the file names and sizes.'));
           return null;
         }
-        selection.add(PlatformFile(name: item.name, path: item.path, size: bytes));
+        selection.add(PlatformFile(name: name, path: path, size: bytes));
       }
       return selection;
     } catch (_) {
@@ -134,14 +134,20 @@ extension DesktopActions on MostHomeState {
       dragging = false;
       hoverPeer = null;
     });
-    if (details.files.isEmpty || pickerBusy || decisionPending || connecting) return;
+    if (details.files.isEmpty) return;
+    await _give(() => _checked([for (final item in details.files) item.path]), peer: peer, session: session);
+  }
+
+  // [read] gives the files once it is clear that they can go there.
+  Future<void> _give(Future<List<PlatformFile>?> Function() read, {String? peer, bool session = false}) async {
+    if (pickerBusy || decisionPending || connecting) return;
     putAway();
     final sending = sendingNow;
     // On its page or on its tile of the start screen.
     final here = session || peer != null && linkedAddress != null && peers[peer]?.$2 == linkedAddress;
     if (here && sending) {
       final link = connection;
-      final selection = await _dropped(details);
+      final selection = await read();
       if (selection == null || !mounted) return;
       addFiles(selection);
       await follow([for (final file in selection) if (files.any((item) => identical(item, file))) file], link);
@@ -160,13 +166,13 @@ extension DesktopActions on MostHomeState {
         return true;
       }
       if ((!session && peer == null) || files.isEmpty) return false;
-      error(tr('Wyślij lub wyczyść bieżącą listę przed nowym zrzutem.',
-          'Send or clear the current selection before dropping more files.'));
+      error(tr('Najpierw wyślij lub wyczyść bieżącą listę.',
+          'Send or clear the current list first.'));
       return true;
     }
     if (conflicts()) return;
     final link = connection, target = peers[peer]?.$2;
-    final selection = await _dropped(details);
+    final selection = await read();
     // Reading metadata or packing a folder can take time.
     if (selection == null || selection.isEmpty || !mounted || conflicts()) return;
     addFiles(selection);
