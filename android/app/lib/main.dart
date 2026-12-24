@@ -24,6 +24,7 @@ part 'tiles.dart';
 part 'screens.dart';
 part 'profile_editor.dart';
 part 'queue_consent.dart';
+part 'auto_receive.dart';
 part 'streaming.dart';
 part 'wire_frames.dart';
 part 'metrics.dart';
@@ -243,6 +244,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     await cleanPartials();
   }
   String language = 'pl', appearance = 'dark', folderLabel = '';
+  // The chosen folder was gone when it was last needed (checkFolder), so the
+  // place is asked for, as if none was chosen.
+  bool folderMissing = false;
   // Where the user is and how they got there (screens.dart).
   String page = '';
   final trail = <String>[];
@@ -321,6 +325,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   QueueConsent? consent;
   List<(String,int)> manifest = const [];
   bool acceptGroup = false;
+  // Accepted for a trusted device, without a question (auto_receive.dart).
+  bool arrivesAlone = false;
   bool get canContinue => verified && repeatAllowed && transferPhase == 'done';
   bool get androidTransfers => Platform.isAndroid;
   // Only on iPhone (ios_support.dart).
@@ -519,6 +525,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       notifyBackground('offer');
       pulse();
     }
+    // Nobody was asked, so a phone in the pocket says that something came.
+    if (kind == 'saved' && arrivesAlone) notifyBackground('saved');
   }
   void showTransfer({bool incoming = false}) {
     if (!incoming) _enter('transfer');
@@ -552,14 +560,18 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   bool get asksFolder => !androidTransfers && !onIphone && consent == null;
   VoidCallback? get openSaved => null;
   String get savedWhere => onIphone ? tr('Plik jest w aplikacji Pliki, w folderze Flit.', 'The file is in the Files app, in the Flit folder.')
-      : folderLabel.isEmpty ? tr('Plik jest tam, gdzie go zapisano.', 'The file is where you saved it.')
+      : folderLabel.isEmpty || folderMissing ? tr('Plik jest tam, gdzie go zapisano.', 'The file is where you saved it.')
       : tr('Zapisano w: $folderLabel', 'Saved to: $folderLabel');
   String get receiveWhere => onIphone ? tr('Trafi do folderu Flit w aplikacji Pliki.', 'Goes to the Flit folder in the Files app.')
+      : folderMissing ? tr('Folder „$folderLabel” jest niedostępny. Miejsce zapisu wybierzesz po odebraniu.',
+          'The folder “$folderLabel” is not available. You choose where to save it after receiving.')
       : folderLabel.isNotEmpty ? tr('Trafi do: $folderLabel.', 'Goes to: $folderLabel.')
       : androidTransfers ? tr('Miejsce zapisu wybierzesz po odebraniu.', 'You choose where to save it after receiving.')
       : tr('Folder zapisu wybierzesz za chwilę.', 'You choose the folder next.');
   void pageOpened(String value) {
     if (value == 'history') trimHistory();
+    // Both say whether files have a folder to go to.
+    if (value == 'settings' || value == 'security') unawaited(checkFolder());
   }
   void setHistory(bool on) => change('history', on, () {
     history = on;
@@ -593,7 +605,18 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     error(reason);
   }
   void recordTransfer(String name, int size, bool received) => record(name, size, received);
-  Future<String?> chooseFolder(QueueConsent? grant) async => grant?.folder ?? await receiveFolder();
+  Future<String?> chooseFolder(QueueConsent? grant) async {
+    await checkFolder();
+    return grant?.folder ?? await receiveFolder();
+  }
+  // The folder set for received files; null while none is set or it is gone.
+  // (An iPhone has one of its own.)
+  Future<String?> readyFolder() async {
+    if (!hasReadyFolder) return null;
+    await checkFolder();
+    return folderMissing ? null : await receiveFolder();
+  }
+  bool get hasReadyFolder => onIphone || folderLabel.isNotEmpty;
   String stagingFolder(String chosen) => androidTransfers ? Directory.systemTemp.path : chosen;
   Future<void> saveIncoming(IncomingFile buffer, Socket client, String name,
       Future<void> Function(String path, {bool marked}) saved) async {
@@ -615,6 +638,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
         name: name,
         expectedHash: hash,
         active: active,
+        ask: folderMissing,
         keepWhenCancelled: peerResume && partials.enabled,
         // The one shown on the last screen.
         picture: incomingIndex >= incomingCount,

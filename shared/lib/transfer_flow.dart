@@ -45,7 +45,7 @@ extension TransferFlow on MostHomeState {
       batchSent = 0;
       following.clear();
     }
-    repeatAllowed = false;
+    repeatAllowed = arrivesAlone = false;
     forgetQueue();
     binaryChunks = false;
     _releaseIncoming();
@@ -329,15 +329,20 @@ extension TransferFlow on MostHomeState {
   // ----------------------------------------------------------- Receiving
 
   // [serial]: the offer the user saw; an answer to an older one is ignored.
-  Future<void> answerOffer(bool accept, {int? serial}) async {
+  // [alone]: accepted for a trusted device, without a tap (auto_receive.dart).
+  Future<void> answerOffer(bool accept, {int? serial, bool alone = false}) async {
     if (serial != null && serial != offerSerial) return;
     final client = connection;
     final send = sendFrame;
     if (client == null || send == null || transferPhase != 'incoming') return;
     update(() => transferPhase = 'choosing');
     try {
-      final folder = accept ? await chooseFolder(consent) : null;
+      final folder = !accept ? null : alone ? await readyFolder() : await chooseFolder(consent);
       if (!mounted || !identical(connection, client)) return;
+      if (alone && (folder == null || _sendsAlone == null)) {
+        _askAfterAll();
+        return;
+      }
       if (folder == null) {
         update(() => clearTransfer(status: 'Transfer odrzucony'));
         await send({'type':'reject'});
@@ -549,11 +554,13 @@ extension TransferFlow on MostHomeState {
         hash is! String || base64Decode(hash).length != 32) {
       throw const FormatException('Invalid offer');
     }
-    final next = canContinue ? consent?.advance(message, filename, size) : null;
+    final next = listGoesOn ? consent?.advance(message, filename, size) : null;
+    final alone = next != null && arrivesAlone;
     showTransfer(incoming: true);
     update(() {
       clearTransfer();
       consent = next;
+      arrivesAlone = alone;
       binaryChunks = supportsBinaryChunks && message['binary64'] == true;
       peerResume = resumeProtocol && message['resume'] == true;
       final index = message['index'], count = message['count'];
@@ -579,7 +586,9 @@ extension TransferFlow on MostHomeState {
     transferDiag.begin(sent: false, size: size);
     armTransferTimeout(client);
     if (next != null) {
-      await answerOffer(true, serial: offerSerial);
+      await answerOffer(true, serial: offerSerial, alone: alone);
+    } else if (arrivesWithoutAsking(message)) {
+      await _takeWithoutAsking(offerSerial);
     } else {
       tell('offer');
     }

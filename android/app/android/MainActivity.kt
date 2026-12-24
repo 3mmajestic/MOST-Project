@@ -50,6 +50,7 @@ class MainActivity : FlutterActivity() {
         private const val NOTICE_CONNECT = 45875
         private const val NOTICE_OFFER = 45876
         private const val NOTICE_TEXT = 45877
+        private const val NOTICE_SAVED = 45878
         private const val NOTICE_CHANNEL = "most_requests"
         private const val ZIP_TREE = 7522
         // A plain ZIP holds at most 65535 entries. More would need ZIP64,
@@ -145,6 +146,11 @@ class MainActivity : FlutterActivity() {
                         shares.clear()
                     }
                     "folderLabel" -> result.success(settings.getString("label", ""))
+                    // Not on the worker: packing a folder keeps it busy for minutes.
+                    "folderReady" -> Thread {
+                        val ready = folderReady()
+                        runOnUiThread { result.success(ready) }
+                    }.start()
                     "appBuild" -> result.success(installedBuild())
                     "installUpdate" -> installUpdate(call.argument<String>("path"), result)
                     "forgetFolder" -> {
@@ -216,6 +222,7 @@ class MainActivity : FlutterActivity() {
                             manager.cancel(NOTICE_CONNECT)
                             manager.cancel(NOTICE_OFFER)
                             manager.cancel(NOTICE_TEXT)
+                            manager.cancel(NOTICE_SAVED)
                         }
                         result.success(null)
                     }
@@ -319,6 +326,9 @@ class MainActivity : FlutterActivity() {
             "text" -> Triple(NOTICE_TEXT,
                 if (english) "A text arrived" else "Otrzymano tekst",
                 if (english) "Open Flit to see it." else "Otwórz Flit, aby go zobaczyć.")
+            "saved" -> Triple(NOTICE_SAVED,
+                if (english) "Files arrived" else "Odebrano pliki",
+                if (english) "They came from your trusted device." else "Przyszły z Twojego zaufanego urządzenia.")
             else -> return
         }
         runCatching {
@@ -413,7 +423,8 @@ class MainActivity : FlutterActivity() {
             return
         }
         val payload = Payload(bytes, staged, size, hash)
-        val tree = settings.getString("tree", null)?.let(Uri::parse)
+        // "ask": the chosen folder is gone, so the user picks a place.
+        val tree = if (call.argument<Boolean>("ask") == true) null else settings.getString("tree", null)?.let(Uri::parse)
         if (tree != null) {
             worker.execute {
                 var document: Uri? = null
@@ -523,6 +534,26 @@ class MainActivity : FlutterActivity() {
                     Base64.encodeToString(digest.digest(), Base64.NO_WRAP) != payload.hash) throw IOException()
                 target.flush()
             }
+        }
+    }
+
+    // Whether a file could be saved in the chosen folder now. Its address
+    // stays after the folder was deleted, its card taken out or the access
+    // taken back in the system settings.
+    private fun folderReady(): Boolean {
+        val tree = settings.getString("tree", null)?.let(Uri::parse) ?: return false
+        return try {
+            val type = DocumentsContract.Document.COLUMN_MIME_TYPE
+            val flags = DocumentsContract.Document.COLUMN_FLAGS
+            val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            contentResolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission } &&
+                contentResolver.query(folder, arrayOf(type, flags), null, null, null)?.use {
+                    it.moveToFirst() &&
+                        it.getString(it.getColumnIndexOrThrow(type)) == DocumentsContract.Document.MIME_TYPE_DIR &&
+                        (it.getInt(it.getColumnIndexOrThrow(flags)) and DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE) != 0
+                } == true
+        } catch (_: Exception) {
+            false
         }
     }
 

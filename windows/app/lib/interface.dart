@@ -295,6 +295,7 @@ extension _Interface on MostHomeState {
           if (verified) (tr('Szyfrowanie', 'Encryption'), 'AES-256-GCM · $transportLabel'),
         ],
         trust: trust,
+        folderReady: hasReadyFolder,
         ownFingerprint: identities.fingerprint,
         onNewIdentity: newIdentity,
         extraTests: linuxApp ? const [] : [

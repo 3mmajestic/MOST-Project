@@ -226,6 +226,8 @@ class _DeviceState extends MostHomeState {
   String? folder;
   @override
   Future<String?> receiveFolder() async => folder;
+  @override
+  bool get hasReadyFolder => folder != null;
 }
 
 Future<void> _withPair(WidgetTester tester, Future<void> Function(_Pair pair, Directory root) body) async {
@@ -373,6 +375,46 @@ void main() {
       await pair.waitFor('code notice', () => pair.right.codeNotices > 0);
       await pair.right.approveSession!();
       await pair.waitFor('code compared', () => pair.left.verified && pair.right.verified);
+    });
+  });
+
+  testWidgets('Without asking: a trusted device sends a list, a forgotten one asks again', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      final sender = pair.left, receiver = pair.right;
+      final target = await _target(pair, root);
+      Future<void> send(List<String> names) async {
+        sender.addFiles([for (final (i, name) in names.indexed)
+          PlatformFile(name: name, size: 90000 + i, path:
+              (await _writePattern('${root.path}${Platform.pathSeparator}$name', 90000 + i, i)).path)]);
+        await sender.offerFile();
+      }
+      await pair.attach(remember: true);
+      await pair.left.approveSession!();
+      await pair.right.approveSession!();
+      await pair.waitFor('approval', () => sender.verified && receiver.verified && sender.sendFrame != null);
+      // Trusted from the next connection on, but that alone still asks.
+      await send(['a.txt', 'b.jpg', 'c.pdf']);
+      await pair.waitFor('question', () => receiver.transferPhase == 'incoming');
+      await receiver.answerOffer(false);
+      await pair.waitFor('declined', () => sender.transferPhase == 'idle' && receiver.transferPhase == 'idle');
+      receiver.trust.receiveAlone(receiver.peerIdentity!.key, true);
+      await sender.offerFile();
+      await pair.waitFor('list saved', () => sender.files.isEmpty && receiver.transferPhase == 'done');
+      expect(receiver.arrivesAlone, isTrue);
+      expect(receiver.shownPage, 'transfer');
+      expect(await _received(target), hasLength(3));
+      for (final file in await _received(target)) {
+        final i = const ['a.txt', 'b.jpg', 'c.pdf'].indexOf(file.uri.pathSegments.last);
+        await _expectPattern(file, 90000 + i, i);
+      }
+      // Forgotten in the middle of the session: the next offer asks.
+      receiver.trust.clear();
+      sender.finishTransfer();
+      await send(['d.txt']);
+      await pair.waitFor('question after forgetting', () => receiver.transferPhase == 'incoming');
+      expect(receiver.arrivesAlone, isFalse);
+      expect(await _received(target), hasLength(3));
+      await receiver.answerOffer(false);
     });
   });
 

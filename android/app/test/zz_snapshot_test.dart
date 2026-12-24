@@ -168,6 +168,13 @@ void main() {
     '19_history': (phone, (s) { _linked(s); s.page = 'history'; }),
     '20_settings': (const Size(412, 2700), (s) => s.page = 'settings'),
     '21_security': (const Size(412, 1500), (s) => s.page = 'security'),
+    '21b_trusted': (const Size(412, 2700), (s) {
+      _nearby(s);
+      s.trust.remember(PeerIdentity('m', '9F8E 7D6C 5B4A 3928 1706'), 'Laptop w pracy');
+      s.trust.receiveAlone('k', true);
+      s.folderLabel = 'Pobrane/Flit';
+      s.page = 'security';
+    }),
     '22_about': (const Size(412, 1500), (s) => s.page = 'about'),
     '23_welcome': (phone, (s) => s.welcome = true),
     '24_risk': (phone, (s) => s.riskPending = true),
