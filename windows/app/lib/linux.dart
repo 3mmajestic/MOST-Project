@@ -138,16 +138,20 @@ Future<void> linuxOpen(String target) =>
 
 // Packs a folder with Python's zipfile, which every Mint and Ubuntu desktop
 // has. The paths are separate arguments, never part of a command line. Links
-// are skipped (nothing outside the folder), empty folders are kept.
+// are skipped (nothing outside the folder), empty folders are kept. Flit's
+// own ZIPs are skipped too: the home folder would otherwise pack itself.
 const _linuxPackScript = r'''
 import os, stat, sys, zipfile
-source, target, base = sys.argv[1:4]
+source, target, base, packs = sys.argv[1:5]
+packs = os.stat(packs)
 def add(path, prefix):
     entries = sorted(os.scandir(path), key=lambda e: e.name)
     if not entries:
         out.writestr(zipfile.ZipInfo(prefix + '/'), b'')
     for entry in entries:
-        mode = entry.stat(follow_symlinks=False).st_mode
+        info = entry.stat(follow_symlinks=False)
+        if os.path.samestat(info, packs): continue
+        mode = info.st_mode
         name = prefix + '/' + entry.name
         if stat.S_ISDIR(mode): add(entry.path, name)
         elif stat.S_ISREG(mode): out.write(entry.path, name)
@@ -166,7 +170,8 @@ Future<File> linuxPackFolder(String folder) async {
   var code = -1;
   try {
     final result = await Process.run('/usr/bin/python3', ['-I', '-c', _linuxPackScript,
-      source.absolute.path, target.path, name.substring(0, name.length - 4)]);
+      source.absolute.path, target.path, name.substring(0, name.length - 4),
+      folderPackRoot.path]);
     code = result.exitCode;
   } on ProcessException {
     // No Python: reported below like any other failure.

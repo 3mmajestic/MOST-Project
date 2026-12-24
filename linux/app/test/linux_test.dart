@@ -57,6 +57,18 @@ void main() {
     expect((await linuxCacheFolder.stat()).mode & 0x1ff, 0x1c0);
   });
 
+  test('A folder that holds the ZIPs of Flit does not pack them', () async {
+    await folderPackRoot.create(recursive: true);
+    final beside = await linuxCacheFolder.createTemp('most-test-');
+    addTearDown(() => beside.delete(recursive: true));
+    await File('${beside.path}/a.txt').writeAsString('a');
+    final zip = await packFolder(linuxCacheFolder.path);
+    addTearDown(() => zip.parent.delete(recursive: true));
+    final names = '${(await Process.run('unzip', ['-Z1', zip.path])).stdout}';
+    expect(names, contains('${beside.uri.pathSegments.lastWhere((p) => p.isNotEmpty)}/a.txt'));
+    expect(names, isNot(contains('MOST-zip')));
+  });
+
   test('An unreadable file stops the packing and leaves nothing', () async {
     final root = await Directory.systemTemp.createTemp('most-linux-');
     addTearDown(() => root.delete(recursive: true));
