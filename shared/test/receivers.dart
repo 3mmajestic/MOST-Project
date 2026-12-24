@@ -50,6 +50,7 @@ class Receiver {
   List<int>? token; // it says that it saw the QR code of the app
   void Function()? onChunk, onEnd;
   Socket? _open;
+  bool _over = false; // it cancelled and waits for the app to close
 
   final _kept = <String, Uint8List>{}; // interrupted parts, by the hash of the file
   final _data = BytesBuilder();
@@ -76,6 +77,7 @@ class Receiver {
     // The app closes first most of the time: that is no error of the test.
     socket.done.ignore();
     sessions++;
+    _over = false;
     _open = socket;
     final frames = StreamIterator(transferFrames(socket));
     try {
@@ -129,6 +131,7 @@ class Receiver {
 
   // False when this device ends the connection.
   Future<bool> _handle(Map<String, dynamic> message, Future<void> Function(Map<String, dynamic>) send) async {
+    if (_over) return true;
     switch (message['type']) {
       case 'text':
         texts.add(message['text'] as String);
@@ -149,8 +152,11 @@ class Receiver {
           return false;
         }
         if (habit == Habit.cancels) {
+          // Like the app (cancelWith), it lets the other side close first.
+          // Closing with unread data would reset the connection and could
+          // swallow the message.
+          _over = true;
           await send({'type': 'cancel'});
-          return false;
         }
       case 'end':
         final content = _data.takeBytes();
