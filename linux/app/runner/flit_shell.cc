@@ -62,6 +62,13 @@ void WatcherGone(GDBusConnection*, const gchar*, gpointer) {
   }
 }
 
+// The tray service can stay while the panel that draws the icons is gone.
+void HostChanged(GDBusConnection* connection, const gchar*, const gchar*, const gchar*,
+                 const gchar*, GVariant*, gpointer) {
+  if (window == nullptr || gtk_widget_get_visible(GTK_WIDGET(window))) return;
+  if (!TrayShown()) WatcherGone(connection, kWatcher, nullptr);
+}
+
 void Quit(GtkMenuItem*, gpointer) {
   if (window == nullptr) return;
   quitting = true;
@@ -227,6 +234,12 @@ void flit_shell_attach(GtkWindow* target) {
   if (bus == nullptr) return;
   g_bus_watch_name_on_connection(bus, kWatcher, G_BUS_NAME_WATCHER_FLAGS_NONE, nullptr,
                                  WatcherGone, nullptr, nullptr);
+  g_dbus_connection_signal_subscribe(bus, kWatcher, kWatcher, "StatusNotifierHostUnregistered",
+                                     nullptr, nullptr, G_DBUS_SIGNAL_FLAGS_NONE,
+                                     HostChanged, nullptr, nullptr);
+  g_dbus_connection_signal_subscribe(bus, kWatcher, "org.freedesktop.DBus.Properties",
+                                     "PropertiesChanged", nullptr, kWatcher,
+                                     G_DBUS_SIGNAL_FLAGS_NONE, HostChanged, nullptr, nullptr);
   g_dbus_connection_signal_subscribe(bus, kNotifications, kNotifications, "ActionInvoked",
                                      kNotificationsPath, nullptr, G_DBUS_SIGNAL_FLAGS_NONE,
                                      NoticeClicked, nullptr, nullptr);

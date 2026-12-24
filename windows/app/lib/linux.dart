@@ -164,6 +164,8 @@ Future<File> linuxPackFolder(String folder) async {
   if (!await source.exists()) throw const FileSystemException('No folder');
   await makePrivate(linuxCacheFolder);
   await folderPackRoot.create(recursive: true);
+  final packs = await folderPackRoot.resolveSymbolicLinks(), real = await source.resolveSymbolicLinks();
+  if (real == packs || real.startsWith('$packs/')) throw const FileSystemException('A folder of Flit itself');
   final work = await folderPackRoot.createTemp('pack-');
   final name = folderZipName(folder);
   final target = File('${work.path}/$name');

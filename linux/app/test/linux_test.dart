@@ -67,6 +67,11 @@ void main() {
     final names = '${(await Process.run('unzip', ['-Z1', zip.path])).stdout}';
     expect(names, contains('${beside.uri.pathSegments.lastWhere((p) => p.isNotEmpty)}/a.txt'));
     expect(names, isNot(contains('MOST-zip')));
+    await expectLater(packFolder(folderPackRoot.path), throwsA(isA<FileSystemException>()));
+    await expectLater(packFolder(zip.parent.path), throwsA(isA<FileSystemException>()));
+    final link = Link('${beside.path}/link');
+    await link.create(folderPackRoot.path);
+    await expectLater(packFolder(link.path), throwsA(isA<FileSystemException>()));
   });
 
   test('An unreadable file stops the packing and leaves nothing', () async {

@@ -26,6 +26,7 @@ MENU = 'com.canonical.dbusmenu'
 program = os.path.abspath(sys.argv[1])
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 items = []
+host = True
 
 
 def called(_bus, sender, _path, _interface, _method, arguments, call):
@@ -34,7 +35,7 @@ def called(_bus, sender, _path, _interface, _method, arguments, call):
 
 
 bus.register_object('/StatusNotifierWatcher', Gio.DBusNodeInfo.new_for_xml(WATCHER_XML).interfaces[0],
-                    called, lambda *_: GLib.Variant('b', True), None)
+                    called, lambda *_: GLib.Variant('b', host), None)
 
 
 def desktop(shows_tray):
@@ -154,6 +155,12 @@ with tempfile.TemporaryDirectory() as home:
     desktop(True)
     press_close(windows()[0])
     wait('hidden with the tray back', lambda: not windows())
+    host = False
+    bus.emit_signal(None, '/StatusNotifierWatcher', WATCHER, 'StatusNotifierHostUnregistered', None)
+    wait('the window returns when only the panel goes away', windows)
+    host = True
+    press_close(windows()[0])
+    wait('hidden with the panel back', lambda: not windows())
     choose('Zakończ Flit')
     closed(app, 'the menu ends the app')
 
