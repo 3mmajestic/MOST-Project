@@ -468,12 +468,6 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   bool peerTrusted = false, identityWarning = false;
   // "Remember this device" in the code dialog.
   late bool trustOnApprove = widget.live;
-  String sessionPeerName(String address) {
-    for (final peer in peers.values) {
-      if (peer.$2 == address) return peer.$1;
-    }
-    return address;
-  }
   void finishApproval() {
     if (!verified) return;
     _rememberPeer();
@@ -658,7 +652,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
         ask: folderMissing,
         keepWhenCancelled: peerResume && partials.enabled,
         // The one shown on the last screen.
-        picture: incomingIndex >= incomingCount,
+        picture: lastIncoming,
       );
     } on PlatformException catch (error) {
       if (!active()) return;

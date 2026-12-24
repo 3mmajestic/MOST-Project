@@ -1,5 +1,6 @@
 // Screenshots of chosen screens for visual review. Runs only with
 // MOST_SNAPSHOTS=1 (manual CI run with "snapshots"), never in normal tests.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -140,6 +141,18 @@ void _several(MostHomeState s, {bool over = false, bool code = false}) {
   s.meter..sample(1000, 12000000)..sample(2000, 24500000);
 }
 
+// The question about a trusted key that may belong to another device than the
+// chosen one. [trusted]: names on the list, the first one belongs to that key.
+void _doubt(MostHomeState s, List<String> trusted, {bool warning = false}) {
+  _several(s, code: true);
+  s.delivery!.ended = Completer<String?>();
+  for (final (index, name) in trusted.indexed) {
+    s.trust.remember(PeerIdentity(index == 0 ? 'AAAA' : 'other', 'A1B2 C3D4 E5F6 0718 9A0B'), name);
+  }
+  s.identityWarning = warning;
+  s.page = 'several';
+}
+
 void main() {
   final enabled = Platform.environment['MOST_SNAPSHOTS'] == '1';
   if (enabled) autoUpdateGoldenFiles = true;
@@ -247,6 +260,9 @@ void main() {
     '40_several_over': (wide, (s) { _several(s, over: true); s.page = 'several'; }),
     '41_several_small': (const Size(440, 640), (s) { _several(s); s.page = 'several'; }),
     '42_several_start': (wide, _several),
+    '43_code_other_name': (wide, (s) => _doubt(s, ['Telefon służbowy'])),
+    '44_code_same_name': (wide, (s) => _doubt(s, ['Pixel 9', 'Pixel 9'])),
+    '45_code_taken_small': (const Size(440, 560), (s) => _doubt(s, ['Telefon służbowy', 'Pixel 9'], warning: true)),
     '23_light_device': (wide, (s) { _linked(s); s.appearance = 'light'; s.page = 'device'; }),
   };
 

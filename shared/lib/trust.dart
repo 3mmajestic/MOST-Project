@@ -394,6 +394,16 @@ class TrustStore extends ChangeNotifier {
   bool impersonates(String name, String key) =>
       devices.any((d) => d.key != key && d.name.toLowerCase() == name.toLowerCase());
 
+  // Whether the device with this key is the one called [name]. Not certain
+  // when another trusted one has the same name, unless that one was not seen
+  // since this one was added: the same device, with Flit installed again.
+  bool goesBy(String key, String name) {
+    bool called(TrustedDevice d) => d.name.toLowerCase() == name.toLowerCase();
+    final known = find(key);
+    return known != null && called(known) &&
+        !devices.any((d) => d.key != key && called(d) && !d.seen.isBefore(known.added));
+  }
+
   void remember(PeerIdentity peer, String name) {
     final now = DateTime.now();
     final known = find(peer.key);
@@ -574,13 +584,16 @@ Future<PeerIdentity?> exchangeIdentity({
 }
 
 // Shown with the code to compare: that the other device is trusted, a
-// warning for a known name with another key, or the choice to remember it.
+// warning for a known name with another key, a trusted key that may belong to
+// another device than the chosen one, or the choice to remember it.
 class TrustNotice extends StatelessWidget {
   const TrustNotice({super.key, required this.english, required this.trusted, required this.warning,
-    required this.fingerprint, required this.remember, required this.onRemember});
+    required this.fingerprint, required this.remember, required this.onRemember, this.chosen = '', this.knownAs});
   final bool english, trusted, warning, remember;
   final String? fingerprint;
   final ValueChanged<bool> onRemember;
+  final String chosen;
+  final String? knownAs; // the name of the trusted key, only while it is in doubt
 
   String t(String pl, String en) => english ? en : pl;
 
@@ -596,6 +609,9 @@ class TrustNotice extends StatelessWidget {
         Text(detail, style: const TextStyle(fontSize: 14, height: 1.4)),
       ])),
     ]);
+    final known = knownAs, same = known?.toLowerCase() == chosen.toLowerCase();
+    // A name that another trusted device has stays with that one.
+    final choice = !trusted && (known == null || !same && !warning);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       if (warning) ...[
         TileBox(color: riskRed, ink: Colors.white, padding: const EdgeInsets.all(16), child: words(
@@ -608,7 +624,14 @@ class TrustNotice extends StatelessWidget {
         Icons.verified_rounded, t('Zaufane urządzenie', 'Trusted device'),
         t('Tożsamość potwierdzona podpisem${fingerprint == null ? '' : ' ($fingerprint)'}. Jeśli drugie urządzenie prosi o kod, porównaj go tam.',
           'Identity confirmed by its signature${fingerprint == null ? '' : ' ($fingerprint)'}. If the other device asks for the code, compare it there.')))
-      else PanelTile(
+      else if (known != null) PanelTile(padding: const EdgeInsets.all(16), child: words(
+        Icons.help_outline_rounded, t('Czy to „$chosen”?', 'Is this “$chosen”?'), same
+            ? t('Masz kilka zaufanych urządzeń o tej nazwie. Sprawdź, czy ten sam kod widać na tym, do którego wysyłasz. Nadaj im różne nazwy, żeby Flit nie musiał pytać.',
+                'You have several trusted devices with this name. Check that the one you are sending to shows the same code. Give them different names, so that Flit need not ask.')
+            : t('Flit zna to urządzenie pod nazwą „$known”. Sprawdź, czy ten sam kod widać na tym, do którego wysyłasz.',
+                'Flit knows this device as “$known”. Check that the one you are sending to shows the same code.'))),
+      if (choice && known != null) const SizedBox(height: 10),
+      if (choice) PanelTile(
         key: const ValueKey('trust-remember'),
         padding: const EdgeInsets.fromLTRB(12, 10, 18, 10),
         onTap: () => onRemember(!remember),

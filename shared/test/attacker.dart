@@ -253,11 +253,12 @@ Future<void> leavingScenarios(WidgetTester tester, MostHomeState app) async {
     await until('offer', app, () => app.transferPhase == 'incoming');
     return device;
   }
-  // The person here takes it with the button, and it is saved.
-  Future<Attacker> gives(String name, {bool older = false, Map<String, dynamic> more = const {}}) async {
+  // The person here takes it with the button, and it is saved. [group]: with
+  // everything that comes after it.
+  Future<Attacker> gives(String name, {bool older = false, bool group = false, Map<String, dynamic> more = const {}}) async {
     final device = await offers(name, older: older, more: more);
     app.update(() {
-      app.acceptGroup = more.isNotEmpty;
+      app.acceptGroup = group;
       app.showTransfer();
     });
     unawaited(app.answerOffer(true));
@@ -351,14 +352,22 @@ Future<void> leavingScenarios(WidgetTester tester, MostHomeState app) async {
   app.closeIncomingText();
 
   // Not everything came, or it ended with an error: no page that says all is well.
-  await leaves(await gives('pierwszy.txt', more: {'index': 1, 'count': 2,
-    'manifest': [['pierwszy.txt', 3], ['drugi.txt', 3]]}));
-  expectGone('half a list');
-  final rude = await gives('ostatni.txt');
-  await rude.send({'type': 'format-disk'});
-  await until('error', app, () => app.connection == null);
-  rude.close();
-  expectGone('error', 'Niepoprawny komunikat protokołu');
+  for (final (group, manifest) in [(true, true), (false, true), (false, false)]) {
+    await leaves(await gives('pierwszy.txt', group: group, more: {'index': 1, 'count': 2,
+      if (manifest) 'manifest': [['pierwszy.txt', 3], ['drugi.txt', 3]]}));
+    expectGone('half a list, group: $group, manifest: $manifest');
+  }
+  await leaves(await gives('drugi.txt', more: {'index': 2, 'count': 2}));
+  expectKept('drugi.txt');
+  for (final (what, status) in [('unknown', 'Niepoprawny komunikat protokołu'), ('repeated', 'Połączenie zostało przerwane')]) {
+    final rude = await gives('ostatni.txt');
+    final frame = await rude.send({'type': what == 'unknown' ? 'format-disk' : 'text', 'text': 'Tekst'});
+    if (what == 'repeated') await rude.raw(frame);
+    await until(what, app, () => app.connection == null);
+    rude.close();
+    expectGone(what, status);
+    if (what == 'repeated') app.closeIncomingText();
+  }
 }
 
 // Random input for the parsers of hostile_test.dart, the same every run.

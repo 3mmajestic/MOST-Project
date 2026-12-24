@@ -32,6 +32,8 @@ void addToList(List<PlatformFile> files, Iterable<PlatformFile> chosen, {Iterabl
 
 extension TransferFlow on MostHomeState {
   int get batchCount => batch.length;
+  // Of the files that come in, or the only one.
+  bool get lastIncoming => incomingIndex >= incomingCount;
 
   void releasePreparation() {
     preparation?.complete();
@@ -658,7 +660,7 @@ extension TransferFlow on MostHomeState {
             'File received: SHA-256 matched, saved${marked ? ' with the Mark of the Web' : ''}');
         transferStatus = 'Plik zapisany. Wysyłanie potwierdzenia…';
       });
-      if (incomingCount <= incomingIndex) tell('saved');
+      if (lastIncoming) tell('saved');
       await send({'type':'complete', if (repeatAllowed) 'repeat': true});
       if (!active()) return;
       transferDiag.finish();

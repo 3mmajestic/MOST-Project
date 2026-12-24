@@ -109,8 +109,8 @@ extension Screens on MostHomeState {
   // The device of this session, the one that just left it, or the one being
   // connected to.
   PeerLook get sessionPeer {
-    final parted = partedFrom;
-    if (parted != null) return parted;
+    final certain = partedFrom ?? _turn?.look;
+    if (certain != null) return certain;
     final address = linkedAddress ?? peers[selectedPeer]?.$2;
     for (final entry in peers.entries) {
       if (entry.value.$2 == address) return _lookOf(entry.key, entry.value.$1);
@@ -958,6 +958,7 @@ extension Screens on MostHomeState {
         notes: [
           if (peerIdentity != null) TrustNotice(english: english, trusted: peerTrusted, warning: identityWarning,
             fingerprint: peerIdentity?.fingerprint, remember: trustOnApprove,
+            chosen: peer.name, knownAs: peerTrusted ? null : trust.find(peerIdentity!.key)?.name,
             onRemember: (value) => update(() => trustOnApprove = value)),
         ],
         answers: careful ? [differs, same] : [same, differs],

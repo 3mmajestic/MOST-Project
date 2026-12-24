@@ -47,6 +47,9 @@ class Delivery {
 
 extension Several on MostHomeState {
   bool get delivering => delivery?.moving ?? false;
+  // The device this session is for, from connecting to it until the session
+  // ends. Null in between: a session from before gets nothing of this.
+  Stop? get _turn => delivery?.ended == null ? null : delivery!.current;
 
   // --------------------------------------------------- Choosing the devices
 
@@ -115,13 +118,22 @@ extension Several on MostHomeState {
   List<String> _order(List<String> ids) {
     int turn(String id) {
       final (name, address, _) = peers[id]!;
-      return connection != null && linkedAddress == address ? 0 : trust.knowsName(name) ? 1 : 2;
+      return connection != null && linkedAddress == address && _talksWith(name) ? 0 : trust.knowsName(name) ? 1 : 2;
     }
     return [for (var i = 0; i < 3; i++) for (final id in ids) if (turn(id) == i) id];
   }
 
+  // Whether the open session is with the device of that name: a trusted one
+  // by its key, another one by the name under which its code was compared.
+  bool _talksWith(String name) {
+    final key = peerIdentity?.key;
+    if (key == null) return false;
+    return trust.find(key) == null ? sessionName == name : trust.goesBy(key, name);
+  }
+
   // The same id, else the one device with that name at that address: Flit was
-  // started again there. The key or the code is checked in any case.
+  // started again there. The key or the code is checked in any case, against
+  // the name of the device that was chosen (runSessionHandshake).
   String? _seen(Delivery job, Stop stop) {
     if (peers.containsKey(stop.id)) return stop.id;
     final same = [for (final peer in peers.entries)
@@ -149,6 +161,7 @@ extension Several on MostHomeState {
     unawaited(transferActive(true)); // the phone stays awake until the last device
     for (var stop = _nextStop(job); stop != null && mounted; stop = _nextStop(job)) {
       await _visit(job, stop);
+      job.ended = null;
     }
     if (!mounted) return;
     update(() {
@@ -188,7 +201,7 @@ extension Several on MostHomeState {
     if (id == null) return 'Nie widać tego urządzenia w sieci';
     stop.id = id;
     final open = connection != null && verified && sendFrame != null && transferPhase == 'idle' &&
-        linkedAddress == peers[id]?.$2;
+        linkedAddress == peers[id]?.$2 && _talksWith(stop.look.name);
     if (connection != null && !open) disconnectConnection(); // before job.ended exists
     final ended = job.ended = Completer<String?>();
     if (open) {
@@ -204,14 +217,12 @@ extension Several on MostHomeState {
         disconnectConnection();
       }
     }
-    final reason = await ended.future;
-    job.ended = null;
-    return reason;
+    return ended.future;
   }
 
   // The text first, then the files. Also from sessionReady (screens.dart).
   Future<void> _handOver() async {
-    final job = delivery, stop = job?.current, link = connection;
+    final job = delivery, stop = _turn, link = connection;
     if (job == null || stop == null || stop.state != StopState.active) return;
     bool same() => mounted && identical(connection, link) && identical(job.current, stop) && stop.state == StopState.active;
     final text = stop.text;

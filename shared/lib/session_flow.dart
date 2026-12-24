@@ -69,12 +69,14 @@ extension SessionFlow on MostHomeState {
     // Whether the other side said anything at all in this session.
     var answered = false;
     // [closed]: the other side ended a confirmed session, nothing broke.
-    void fail([String? reason, bool closed = false]) {
+    // [broken]: the link did. Neither changes anything about what was saved.
+    void fail({String? reason, bool closed = false, bool broken = false}) {
       if (!active()) return;
+      final left = closed || broken;
       final fallback = switch (transferPhase) {
         'confirming' => 'Zapisano plik, ale nie udało się potwierdzić odbioru',
         'awaiting' => 'Nie otrzymano potwierdzenia zapisu',
-        'done' => 'Druga strona zakończyła sesję',
+        'done' when left => 'Druga strona zakończyła sesję',
         'idle' when closed => 'Druga strona zakończyła sesję',
         'sending' || 'receiving' when peerResume && transferBytes >= resumeMinimumBytes &&
             (transferPhase == 'sending' || partials.enabled) =>
@@ -84,7 +86,7 @@ extension SessionFlow on MostHomeState {
           'Drugie urządzenie nie przyjęło połączenia. Może być połączone z innym. Rozłącz je tam albo spróbuj za chwilę.',
         _ => 'Połączenie zostało przerwane',
       };
-      final saved = reason == null && !_cancelling && transferDone && incomingName != null;
+      final saved = left && reason == null && !_cancelling && transferDone && lastIncoming && incomingName != null;
       // After our own cancel, the other side closing is expected.
       disconnectConnection(reason: _cancelling ? _cancelReason : reason ?? fallback, parted: saved ? sessionPeer : null);
     }
@@ -98,13 +100,13 @@ extension SessionFlow on MostHomeState {
             'Blocked connections from $peerAddress for 10 minutes after 5 failed attempts');
       }
       if (error is FileSystemException) {
-        fail(transferPhase == 'sending'
+        fail(reason: transferPhase == 'sending'
             ? 'Nie udało się odczytać pliku. Wybierz go ponownie.'
             : 'Błąd zapisu. Sprawdź uprawnienia i wolne miejsce w folderze.');
       } else if (error is FormatException) {
-        fail(switch (error.message) {
-          // The connection ended in the middle of a frame: a broken link.
-          'Incomplete frame' => null,
+        // The connection ended in the middle of a frame.
+        final broken = error.message == 'Incomplete frame';
+        fail(broken: broken, reason: broken ? null : switch (error.message) {
           'Size changed' => 'Rozmiar pliku uległ zmianie. Wybierz go ponownie.',
           'Hash mismatch' => 'Niezgodna suma SHA-256. Plik nie został zapisany.',
           'Invalid public key' => 'Nieprawidłowy klucz urządzenia. Połączenie odrzucone.',
@@ -120,7 +122,7 @@ extension SessionFlow on MostHomeState {
           _ => 'Niepoprawny komunikat protokołu',
         });
       } else {
-        fail();
+        fail(broken: error is SocketException);
       }
     }
     _sessionError = failFor;
@@ -177,17 +179,28 @@ extension SessionFlow on MostHomeState {
       if (checking != null) await checking;
       if (!active()) return;
       final known = trust.find(peer.key);
-      final peerName = sessionPeerName(peerAddress);
+      // Names and addresses come from the network, so when the files go to
+      // several devices (several.dart), a trusted key is the answer only if it
+      // belongs to the chosen one. Any other has its code compared.
+      final chosen = _turn?.look.name, peerName = sessionPeerName(peerAddress);
+      final taken = trust.impersonates(peerName, peer.key);
       peerIdentity = peer;
-      peerTrusted = known != null;
-      identityWarning = known == null && trust.impersonates(peerName, peer.key);
+      peerTrusted = known != null && (chosen == null || trust.goesBy(peer.key, chosen));
+      identityWarning = !peerTrusted && taken && known?.name.toLowerCase() != peerName.toLowerCase();
       if (identityWarning) {
         securityLog.add(SecurityLevel.warning,
             '„$peerName” ma inny klucz niż zaufane urządzenie o tej nazwie. Porównaj kod bardzo uważnie.',
             '“$peerName” has another key than the trusted device of that name. Compare the code very carefully.');
       }
-      // Pairing by QR: the scanned code named the key this device must see.
-      final pairing = initiator ? _takePairing(peerAddress) : null;
+      if (known != null && !peerTrusted) {
+        if (taken) trustOnApprove = false; // that name stays with the other one
+        securityLog.add(SecurityLevel.warning,
+            'Klucz jest zaufany, ale to może być inne urządzenie niż wybrane „$peerName”. Porównaj kod.',
+            'The key is trusted, but this may be another device than the chosen “$peerName”. Compare the code.');
+      }
+      // Pairing by QR: the scanned code named the key this device must see. A
+      // QR code, scanned here or there, says nothing about a chosen device.
+      final pairing = initiator && chosen == null ? _takePairing(peerAddress) : null;
       final viaQr = pairing != null && pairing.verifiable;
       if (viaQr) {
         if (base64Encode(pairing.key!) != peer.key) throw const FormatException('QR mismatch');
@@ -216,7 +229,7 @@ extension SessionFlow on MostHomeState {
         connectionStatus = 'Porównaj kod na obu urządzeniach';
       });
       codeShownAt = handshakeClock.elapsedMilliseconds;
-      if (known != null || viaQr) {
+      if (peerTrusted || viaQr) {
         confirmsItself = true;
         // The other device proved the identity this device trusts, or the
         // key of the QR code this device scanned.
@@ -227,7 +240,8 @@ extension SessionFlow on MostHomeState {
         unawaited(approveSession!());
       }
       if (!await reader.moveNext() || !active()) { fail(); return; }
-      final approved = await secure.readApproval(reader.current, qrTokens: pairingTokens.valid(DateTime.now()));
+      final approved = await secure.readApproval(reader.current,
+          qrTokens: chosen == null ? pairingTokens.valid(DateTime.now()) : const []);
       if (approved.viaQr) {
         // The other device scanned this device's QR code: it saw the screen.
         pairingTokens.consume(approved.qrToken!);
@@ -269,12 +283,23 @@ extension SessionFlow on MostHomeState {
         }
         await handleTransfer(await secure.open(frame), client, send);
       }
-      fail(null, true);
+      fail(closed: true);
     } catch (error) {
       failFor(error);
     } finally {
       await reader.cancel();
     }
+  }
+
+  // What the other device is called: the chosen one while the files go to
+  // several, else the one with that address on the list.
+  String sessionPeerName(String address) {
+    final chosen = _turn;
+    if (chosen != null) return chosen.look.name;
+    for (final peer in peers.values) {
+      if (peer.$2 == address) return peer.$1;
+    }
+    return address;
   }
 
   // Both sides confirmed: the screen of the device follows a question that
@@ -444,11 +469,10 @@ extension SessionFlow on MostHomeState {
   void _rememberPeer() {
     final peer = peerIdentity;
     if (peer == null || !verified) return;
-    if (peerTrusted) {
-      trust.touch(peer.key);
+    if (peerTrusted || !trustOnApprove) {
+      trust.touch(peer.key); // only a trusted one: the others are not on the list
       return;
     }
-    if (!trustOnApprove) return;
     String address;
     try { address = connection?.remoteAddress.address ?? ''; } catch (_) { address = ''; }
     final name = sessionPeerName(address);

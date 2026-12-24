@@ -1,5 +1,6 @@
 // Screenshots of the main screens for visual review. Runs only with
 // MOST_SNAPSHOTS=1 (manual CI run with "snapshots"), never in normal tests.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -125,6 +126,18 @@ void _several(MostHomeState s, {bool over = false, bool code = false}) {
   s.transferTotal = 50331648;
   s.transferBytes = 32505856;
   s.meter..sample(1000, 12000000)..sample(2000, 24500000);
+}
+
+// The question about a trusted key that may belong to another device than the
+// chosen one. [trusted]: names on the list, the first one belongs to that key.
+void _doubt(MostHomeState s, List<String> trusted, {bool warning = false}) {
+  _several(s, code: true);
+  s.delivery!.ended = Completer<String?>();
+  for (final (index, name) in trusted.indexed) {
+    s.trust.remember(PeerIdentity(index == 0 ? 'AAAA' : 'other', 'A1B2 C3D4 E5F6 0718 9A0B'), name);
+  }
+  s.identityWarning = warning;
+  s.page = 'several';
 }
 
 void main() {
@@ -297,6 +310,9 @@ void main() {
     '53_several_side': (const Size(860, 400), (s) { _several(s); s.page = 'several'; }),
     '54_several_start': (phone, _several),
     '55_several_tablet': (const Size(1100, 760), (s) { _several(s, over: true); s.page = 'several'; }),
+    '56_code_other_name': (phone, (s) => _doubt(s, ['Telefon służbowy'])),
+    '57_code_same_name': (phone, (s) => _doubt(s, ['Pixel 9', 'Pixel 9'])),
+    '58_code_taken_small': (const Size(320, 568), (s) => _doubt(s, ['Telefon służbowy', 'Pixel 9'], warning: true)),
     '32_transferdiag': (const Size(412, 1300), (s) {
       s.page = 'transferdiag';
       s.transferDiag.records.add(TransferRecord(sent: false, size: 1326291000, at: DateTime(2026, 12, 17))
