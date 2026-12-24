@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart' show SnackBar;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
@@ -51,6 +52,10 @@ class Receiver {
   void Function()? onChunk, onEnd;
   Socket? _open;
   bool _over = false; // it cancelled and waits for the app to close
+  // Like Flit it has one session at a time and closes any other connection at
+  // once. When the app ends the session, that is noticed a little later.
+  bool _taken = false;
+  int turnedAway = 0;
 
   final _kept = <String, Uint8List>{}; // interrupted parts, by the hash of the file
   final _data = BytesBuilder();
@@ -68,6 +73,13 @@ class Receiver {
   int get port => _server.port;
   bool get connected => _open != null;
 
+  // Until it noticed the end of its last session.
+  Future<void> free() async {
+    while (_taken) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+  }
+
   Future<void> close() async {
     _open?.destroy();
     await _server.close();
@@ -76,12 +88,23 @@ class Receiver {
   Future<void> _serve(Socket socket) async {
     // The app closes first most of the time: that is no error of the test.
     socket.done.ignore();
+    if (_taken) {
+      turnedAway++;
+      socket.destroy();
+      return;
+    }
     sessions++;
+    if (habit == Habit.busy) {
+      socket.destroy();
+      return;
+    }
+    _taken = true;
     _over = false;
     _open = socket;
     final frames = StreamIterator(transferFrames(socket));
+    var left = false;
     try {
-      await _session(socket, frames);
+      left = await _session(socket, frames);
     } on SocketException {
       // The app closed the connection.
     } on FormatException catch (error) {
@@ -91,33 +114,38 @@ class Receiver {
     } catch (error) {
       errors.add(error);
     } finally {
+      _open = null;
+      if (left) _taken = false;
       socket.destroy();
-      if (identical(_open, socket)) _open = null;
       await frames.cancel();
+      if (!left) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        _taken = false;
+      }
     }
   }
 
-  Future<void> _session(Socket socket, StreamIterator<TransferFrame> frames) async {
+  // True when this device ends the session itself.
+  Future<bool> _session(Socket socket, StreamIterator<TransferFrame> frames) async {
     Future<String?> nextLine() async => await frames.moveNext() ? frames.current.text : null;
-    if (habit == Habit.busy) return;
     if (habit == Habit.silent) {
       while (await frames.moveNext()) {}
-      return;
+      return false;
     }
     if (habit == Habit.ancient) {
       await nextLine();
       socket.writeln('MOST2-key ${base64Encode(List<int>.filled(32, 9))}');
       await nextLine();
-      return;
+      return false;
     }
     final keys = await exchangeKeys(initiator: false, nextLine: nextLine, sendLine: socket.writeln, active: () => true);
-    if (keys == null) return;
+    if (keys == null) return false;
     final secure = await SecureSession.start(keys, initiator: false);
     final app = await exchangeIdentity(initiator: false, shared: keys.shared, transcript: keys.transcript,
         own: _identity, nextLine: nextLine, sendLine: socket.writeln, active: () => true);
-    if (app == null) return;
+    if (app == null) return false;
     socket.writeln(await secure.approvalLine(qrToken: token));
-    if (!await frames.moveNext()) return;
+    if (!await frames.moveNext()) return false;
     await secure.readApproval(frames.current);
     Future<void> send(Map<String, dynamic> message) async {
       socket.add(await secure.seal(message, binaryChunks: false));
@@ -129,8 +157,9 @@ class Receiver {
       await send({'type': 'offer', 'name': 'odwrotnie.txt', 'size': 0, 'hash': hash, 'repeat': true});
     }
     while (await frames.moveNext()) {
-      if (!await _handle(await secure.open(frames.current), send)) return;
+      if (!await _handle(await secure.open(frames.current), send)) return true;
     }
+    return false;
   }
 
   // False when this device ends the connection.
@@ -200,7 +229,8 @@ class Receiver {
 // Leads a connection to the device with that address. The port of the app is
 // never used: a Flit that runs on this computer may listen there.
 class _Network extends IOOverrides {
-  _Network(this.devices, this.slow);
+  _Network(this.app, this.devices, this.slow);
+  final MostHomeState app;
   final List<Receiver> devices;
   final Map<Receiver, Future<void>> slow;
 
@@ -209,6 +239,11 @@ class _Network extends IOOverrides {
       {sourceAddress, int sourcePort = 0, Duration? timeout}) async {
     for (final device in devices) {
       if (device.address != host) continue;
+      // The app gave the device a moment after their last session. When this
+      // computer is busy, the device may be late all the same: it runs in the
+      // same process, so it stood still for as long as the app did.
+      final since = app.endedSessions.since(device.address);
+      if (app.connection == null && since != null && since.inMilliseconds > 250) await device.free();
       await slow[device];
       return super.socketConnect(host, device.port, timeout: timeout);
     }
@@ -257,6 +292,8 @@ class Around {
     expect((app.sessionPeer.name, app.peerTrusted, app.identityWarning), (name, false, warning));
     await look();
     expect(find.descendant(of: key('code'), matching: find.text(name)), findsOneWidget);
+    await look();
+    expect(find.byType(SnackBar), findsNothing); // it would lie on the answers
   }
 
   Future<PlatformFile> file(String name, int size) async {
@@ -1143,6 +1180,29 @@ void severalScenarios(Future<MostHomeState> Function(WidgetTester tester) mount)
     expect((phone.sessions, home.sessions), (3, 0));
   });
 
+  scenario('a single one: a new message replaces those that wait, and none lies on the answers', (all) async {
+    final app = all.app;
+    // The old one leaves, then the new one comes: two frames for each.
+    Future<void> shown() async {
+      for (var i = 0; i < 4; i++) {
+        await all.look();
+      }
+    }
+    app.error('Pierwsza');
+    await shown();
+    app.error('Druga');
+    app.error('Trzecia');
+    await shown();
+    expect([for (final text in ['Pierwsza', 'Druga', 'Trzecia']) find.text(text).evaluate().length], [0, 0, 1]);
+    await all.device('Telefon', known: false);
+    await all.choose({'a.txt': 10});
+    app.error('Czwarta');
+    all.open('Telefon');
+    await all.question('Telefon', warning: false);
+    await all.tap('code-differs');
+    await all.ended();
+  });
+
   scenario('a single one: a tap before the question appears leaves the session alone', (all) async {
     final app = all.app;
     final phone = await all.device('Telefon', id: '1', known: false);
@@ -1233,11 +1293,12 @@ extension AroundDevices on WidgetTester {
     final done = await runAsync(() async {
       final folder = await Directory.systemTemp.createTemp('flit-several-');
       final all = Around(this, app, folder);
-      IOOverrides.global = _Network(all.devices, all.slow);
+      IOOverrides.global = _Network(app, all.devices, all.slow);
       try {
         await body(all);
         for (final device in all.devices) {
           expect(device.errors, isEmpty, reason: device.name);
+          expect(device.turnedAway, 0, reason: device.name);
         }
         return true;
       } finally {

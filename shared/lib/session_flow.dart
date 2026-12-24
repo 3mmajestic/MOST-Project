@@ -12,6 +12,31 @@ const guardedFailures = {
   'QR mismatch', 'QR expired', 'Unverified transfer', 'Handshake timeout', 'Handshake frame too large',
 };
 
+// The socket of a session closes in the background, maybe after the next one
+// to that device opened, and Flit refuses a second connection. So the device
+// gets a moment to notice the end.
+class EndedSessions {
+  static const moment = Duration(milliseconds: 300);
+  final _clock = Stopwatch()..start();
+  final _ended = <String, Duration>{};
+
+  void add(String? address) {
+    if (address != null) _ended[address] = _clock.elapsed;
+  }
+
+  // How long ago the last session with [address] ended.
+  Duration? since(String address) {
+    final ended = _ended[address];
+    return ended == null ? null : _clock.elapsed - ended;
+  }
+
+  // Before the next connection to [address].
+  Future<void> noticed(String address) async {
+    final since = this.since(address);
+    if (since != null && since < moment) await Future<void>.delayed(moment - since);
+  }
+}
+
 extension SessionFlow on MostHomeState {
   // Settings → Security → "New identity key": a new key, and no device is
   // trusted any more (trust.dart).
@@ -44,6 +69,7 @@ extension SessionFlow on MostHomeState {
     // The field first: closing ends the reading of this session at once, and
     // that must not look like the other side leaving.
     final link = connection;
+    endedSessions.add(linkedAddress);
     connection = null;
     link?.destroy();
   }

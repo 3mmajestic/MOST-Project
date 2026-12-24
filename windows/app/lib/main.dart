@@ -324,10 +324,10 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     final bar = messenger.currentState;
     final context = messenger.currentContext;
     if (bar == null || context == null) return;
-    bar.hideCurrentSnackBar();
+    bar.clearSnackBars(); // also those that wait: this one is newer
     bar.showSnackBar(mostToast(context, translate(message), look: look));
   }
-  void hideMessage() => messenger.currentState?.hideCurrentSnackBar();
+  void hideMessage() => messenger.currentState?.clearSnackBars();
   Future<void> persist(String key, Object value) async {
     final store = prefs;
     if (store == null) return;
@@ -745,6 +745,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   Waiting? sendOnConnect;
   // The device whose tile opened this session (several.dart).
   Choice? tapped;
+  final endedSessions = EndedSessions(); // session_flow.dart
   // Files added during a transfer follow it.
   final following = <PlatformFile>[];
   // A text written before a device was chosen (waitingText in screens.dart).
@@ -862,6 +863,8 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     final generation = connectionGeneration;
     setState(() { connecting = true; connectionStatus = 'Łączenie…'; });
     try {
+      await endedSessions.noticed(peer.$2);
+      if (!mounted || generation != connectionGeneration) return;
       final client = await Socket.connect(peer.$2, 45874, timeout: const Duration(seconds: 5));
       if (!mounted || generation != connectionGeneration || socket == null) { client.destroy(); return; }
       attachConnection(client, initiator: true);

@@ -545,6 +545,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   Waiting? sendOnConnect;
   // The device whose tile opened this session (several.dart).
   Choice? tapped;
+  final endedSessions = EndedSessions(); // session_flow.dart
   // Files added during a transfer follow it.
   final following = <PlatformFile>[];
   // A text written before a device was chosen (waitingText in screens.dart).
@@ -719,6 +720,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     final generation = connectionGeneration;
     setState(() { connecting = true; connectionStatus = 'Łączenie…'; });
     try {
+      await endedSessions.noticed(address);
+      if (!mounted || generation != connectionGeneration) return;
       final client = await Socket.connect(address, 45874, timeout: const Duration(seconds: 5));
       if (!mounted || generation != connectionGeneration || socket == null) { client.destroy(); return; }
       attachConnection(client, initiator: true);
@@ -1172,10 +1175,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   }
   void error(String message) {
     final bar = ScaffoldMessenger.of(context);
-    bar.hideCurrentSnackBar();
+    bar.clearSnackBars(); // also those that wait: this one is newer
     bar.showSnackBar(mostToast(context, translate(message), look: look));
   }
-  void hideMessage() => ScaffoldMessenger.of(context).hideCurrentSnackBar();
+  void hideMessage() => ScaffoldMessenger.of(context).clearSnackBars();
   void addFiles(List<PlatformFile> incoming) {
     if (!mounted) return;
     // Large files start hashing now, while a device is chosen and verified.
