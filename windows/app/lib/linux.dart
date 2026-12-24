@@ -5,14 +5,18 @@ part of 'main.dart';
 // Platform.isLinux or linuxApp, so Windows keeps its own paths.
 
 // Numbers of the Linux app. CI builds and publishes with them.
-const linuxVersion = '0.1.0-dev';
-const linuxBuild = 1;
+const linuxVersion = '0.1.1-dev';
+const linuxBuild = 2;
 
 // Shows the Linux screens in tests, where the app is not live.
 @visibleForTesting
 bool linuxScreens = false;
 
 const linuxChangelog = <ChangeEntry>[
+  ChangeEntry('0.1.1-dev', '24.12.2026', [
+    ('Archiwum TAR.GZ rozpakowuje się do folderu „flit-transfer”, a nie „Flit”. Program nie zmiesza się z folderem na odebrane pliki, jeśli też nazywa się „Flit”.',
+      'The TAR.GZ archive unpacks to the folder “flit-transfer” instead of “Flit”. The program does not mix with your folder for received files if that one is called “Flit” too.'),
+  ]),
   ChangeEntry('0.1.0-dev', '24.12.2026', [
     ('Pierwsza wersja testowa dla Linuksa. Ma te same ekrany, szyfrowanie i protokół co wersja dla Windows, więc łączy się z komputerami i telefonami, które już mają Flit.',
       'The first test version for Linux. It has the same screens, encryption and protocol as the Windows version, so it connects to the computers and phones that already have Flit.'),
