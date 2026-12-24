@@ -6,6 +6,16 @@
 
 using namespace most_clipboard;
 
+template <class Action>
+static void ExpectError(Failure expected, Action action) {
+  try {
+    action();
+    assert(false);
+  } catch (Failure actual) {
+    assert(actual == expected);
+  }
+}
+
 static Bytes Dib(uint32_t header, uint32_t width, uint32_t height) {
   Bytes bytes(header + 4);
   memcpy(bytes.data(), &header, 4);
@@ -38,6 +48,7 @@ static void Paths(unsigned count) {
   const auto* start = reinterpret_cast<const uint8_t*>(name.c_str());
   for (unsigned i = 0; i < count; ++i)
     data.insert(data.end(), start, start + (name.size() + 1) * sizeof(wchar_t));
+  if (count > 1) data[sizeof(drop) + 2] = 'x';  // Relative path.
   data.resize(data.size() + sizeof(wchar_t));
   Memory files(data);
   Bytes bmp;
@@ -45,10 +56,10 @@ static void Paths(unsigned count) {
     assert(format == CF_HDROP);  // No image request, even if both are offered.
     return files.handle;
   }, bmp);
-  if (count > 100) assert(result.paths.empty());
-  else {
+  {
     assert(result.paths.size() == count);
-    assert(result.paths.front() == "C:\\test\\\xc5\x82.png");
+    assert(result.paths.front().empty());
+    assert(result.paths.back() == "C:\\test\\\xc5\x82.png");
   }
 }
 
@@ -82,8 +93,13 @@ int main() {
   assert(Dimensions(8000, 8000) && !Dimensions(8000, 8001));
   for (auto width : {0u, 0x80000000u, 0xffffffffu, 64000001u}) {
     auto bytes = Dib(40, width, 1);
-    assert(!Inspect(bytes.data(), bytes.size(), out));
+    if (width == 0) assert(!Inspect(bytes.data(), bytes.size(), out));
+    else ExpectError(Failure::too_large, [&] { Inspect(bytes.data(), bytes.size(), out); });
   }
+  int calls = 0, waits = 0;
+  Open([&] { return ++calls == 3; }, [&] { ++waits; });
+  assert(calls == 3 && waits == 2);
+  ExpectError(Failure::busy, [] { Open([] { return false; }, [] {}); });
   auto top = Dib(40, 1, 0xffffffffu);
   assert(Inspect(top.data(), top.size(), out));
   Bytes png(58);
@@ -95,13 +111,18 @@ int main() {
   memcpy(png.data() + 50, "IEND", 4);
   assert(PngLength(png.data(), png.size()) == 58);
   for (size_t n = 0; n < png.size(); ++n) assert(!PngLength(png.data(), n));
+  png[16] = 4;
+  ExpectError(Failure::too_large, [&] { PngLength(png.data(), png.size()); });
+  png[16] = 0;
   png[33] = 255;
   assert(!PngLength(png.data(), png.size()));
+  png.resize(limit + 1);
+  ExpectError(Failure::too_large, [&] { PngLength(png.data(), png.size()); });
 #ifdef _WIN32
   const auto hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   assert(SUCCEEDED(hr));
-  Paths(100);
-  Paths(101);
+  Paths(1000);
+  ExpectError(Failure::too_many, [] { Paths(1001); });
   Image(CF_DIB, 40);
   Image(CF_DIBV5, 124);
   CoUninitialize();

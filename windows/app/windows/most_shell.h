@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 #include <windows.h>
@@ -114,8 +115,14 @@ inline void Bind(HWND hwnd, flutter::BinaryMessenger* messenger) {
           map.emplace(Value("image"), Value(std::move(paste.image)));
         }
         if (!map.empty()) answer = Value(std::move(map));
+      } catch (most_clipboard::Failure reason) {
+        using Failure = most_clipboard::Failure;
+        result->Error(reason == Failure::too_many ? "too-many" :
+                      reason == Failure::too_large ? "too-large" : "busy");
+        return;
       } catch (const std::bad_alloc&) {
-        // A clipboard image may be too large for the available memory.
+        result->Error("busy");
+        return;
       }
       result->Success(answer);
     } else if (call.method_name() == "configure" && arg) {

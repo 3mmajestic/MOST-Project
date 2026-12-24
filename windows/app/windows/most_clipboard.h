@@ -23,6 +23,17 @@ namespace most_clipboard {
 using Bytes = std::vector<uint8_t>;
 constexpr uint32_t limit = 64 * 1024 * 1024;
 
+enum class Failure { too_many, too_large, busy };
+
+template <class TryOpen, class Wait>
+inline void Open(TryOpen attempt, Wait wait) {
+  for (int i = 0; i < 4; ++i) {
+    if (attempt()) return;
+    if (i < 3) wait();
+  }
+  throw Failure::busy;
+}
+
 inline uint32_t Big(const uint8_t* p) {
   return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3];
 }
@@ -33,18 +44,20 @@ inline bool Dimensions(uint32_t w, uint32_t h) {
 
 // GlobalSize may include unused bytes. Never forward them to another device.
 inline size_t PngLength(const uint8_t* p, size_t n) {
-  if (n > limit) n = limit;
+  const bool oversized = n > limit;
+  if (oversized) n = limit;
   if (n < 33 || memcmp(p, "\x89PNG\r\n\x1a\n", 8) ||
-      Big(p + 8) != 13 || memcmp(p + 12, "IHDR", 4) ||
-      !Dimensions(Big(p + 16), Big(p + 20))) return 0;
+      Big(p + 8) != 13 || memcmp(p + 12, "IHDR", 4)) return 0;
+  if (!Dimensions(Big(p + 16), Big(p + 20))) throw Failure::too_large;
   bool data = false;
   for (size_t i = 33; n - i >= 12;) {
     const uint32_t len = Big(p + i);
-    if (len > n - i - 12) return 0;
+    if (len > n - i - 12) break;
     if (len && !memcmp(p + i + 4, "IDAT", 4)) data = true;
     if (!memcmp(p + i + 4, "IEND", 4)) return data && !len ? i + 12 : 0;
     i += 12 + len;
   }
+  if (oversized) throw Failure::too_large;
   return 0;
 }
 
@@ -67,7 +80,8 @@ inline bool Inspect(const uint8_t* p, size_t n, Layout& out) {
   const auto w = Word(p + 4), raw = Word(p + 8);
   const bool top = raw > 0x7fffffff;
   const auto h = top ? 0u - raw : raw;
-  if (!Dimensions(w, h) || p[12] != 1 || p[13] || p[15]) return false;
+  if (w && h && !Dimensions(w, h)) throw Failure::too_large;
+  if (!w || !h || p[12] != 1 || p[13] || p[15]) return false;
   const unsigned bits = p[14], kind = Word(p + 16);
   if (bits != 1 && bits != 4 && bits != 8 && bits != 16 && bits != 24 && bits != 32) return false;
   if (kind && !(kind == 3 && (bits == 16 || bits == 32))) return false;
@@ -110,9 +124,13 @@ inline Bytes Encode(Bytes& bmp) {
       FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) ||
       FAILED(encoder->Initialize(output.Get(), WICBitmapEncoderNoCache)) ||
       FAILED(encoder->CreateNewFrame(&frame, nullptr)) ||
-      FAILED(frame->Initialize(nullptr)) || FAILED(frame->SetSize(w, h)) ||
-      FAILED(frame->WriteSource(source.Get(), nullptr)) ||
-      FAILED(frame->Commit()) || FAILED(encoder->Commit())) return {};
+      FAILED(frame->Initialize(nullptr)) || FAILED(frame->SetSize(w, h))) return {};
+  HRESULT status = frame->WriteSource(source.Get(), nullptr);
+  if (SUCCEEDED(status)) status = frame->Commit();
+  if (SUCCEEDED(status)) status = encoder->Commit();
+  if (status == STG_E_MEDIUMFULL || status == WINCODEC_ERR_STREAMWRITE ||
+      status == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)) throw Failure::too_large;
+  if (FAILED(status)) return {};
   png.resize(PngLength(png.data(), png.size()));
   return png;
 }
@@ -147,6 +165,29 @@ struct Paste {
   Bytes image;
 };
 
+// Parse the bounded list once. Preserve the position of unreadable entries.
+inline std::string Path(const uint8_t* data, size_t length, bool wide) {
+  if (!length || length > 32767) return {};
+  std::wstring path(length, 0);
+  if (wide) {
+    memcpy(path.data(), data, length * sizeof(wchar_t));
+  } else {
+    const int n = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS,
+        reinterpret_cast<const char*>(data), static_cast<int>(length),
+        path.data(), static_cast<int>(length));
+    if (!n) return {};
+    path.resize(n);
+  }
+  const bool drive = path.size() >= 3 && path[1] == L':' && (path[2] == L'\\' || path[2] == L'/');
+  if (!drive && path.compare(0, 2, L"\\\\") != 0) return {};
+  std::string utf8(length * 4, 0);
+  const int written = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.data(),
+      static_cast<int>(path.size()), utf8.data(), static_cast<int>(utf8.size()), nullptr, nullptr);
+  if (!written) return {};
+  utf8.resize(written);
+  return utf8;
+}
+
 inline Paste Files(HGLOBAL memory) {
   Lock block(memory);
   if (!block.data) return {};
@@ -158,36 +199,17 @@ inline Paste Files(HGLOBAL memory) {
   const auto* start = block.data + drop.pFiles;
   const auto left = size - drop.pFiles;
   if (drop.fWide && (drop.pFiles % 2)) return {};
-  // Bound the list before asking the shell to convert legacy ANSI paths.
   const size_t unit = drop.fWide ? 2 : 1;
-  size_t end = 0, count = 0, length = 0;
-  for (; end < left / unit; ++end) {
-    if (start[end * unit] || (drop.fWide && start[end * unit + 1])) {
-      if (++length > 32767) return {};
-    } else {
-      if (!length) break;
-      if (++count > 100) return {};
-      length = 0;
-    }
-  }
-  if (!count || end == left / unit) return {};
   Paste paste;
-  const auto files = static_cast<HDROP>(block.handle);
-  for (UINT i = 0; i < count; ++i) {
-    const UINT n = DragQueryFileW(files, i, nullptr, 0);
-    if (!n || n > 32767) return {};
-    std::wstring path(n + 1, 0);
-    if (DragQueryFileW(files, i, path.data(), n + 1) != n) return {};
-    const bool drive = n >= 3 && path[1] == L':' && (path[2] == L'\\' || path[2] == L'/');
-    if (!drive && path.compare(0, 2, L"\\\\") != 0) return {};
-    std::string utf8(n * 4, 0);
-    const int written = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.data(),
-        static_cast<int>(n), utf8.data(), static_cast<int>(utf8.size()), nullptr, nullptr);
-    if (!written) return {};
-    utf8.resize(written);
-    paste.paths.push_back(std::move(utf8));
+  size_t begin = 0;
+  for (size_t end = 0; end < left / unit; ++end) {
+    if (start[end * unit] || (drop.fWide && start[end * unit + 1])) continue;
+    if (begin == end) return paste;
+    if (paste.paths.size() == 1000) throw Failure::too_many;
+    paste.paths.push_back(Path(start + begin * unit, end - begin, drop.fWide != FALSE));
+    begin = end + 1;
   }
-  return paste;
+  return {};  // Missing final terminator.
 }
 
 // Fetch formats lazily. Encoding runs only after the clipboard has closed.
@@ -210,7 +232,7 @@ inline Paste Collect(Fetch fetch, Bytes& bmp) {
 inline Paste Read(HWND window) {
   Bytes bmp;
   {
-    if (!OpenClipboard(window)) return {};
+    Open([window] { return OpenClipboard(window) != FALSE; }, [] { Sleep(5); });
     struct Close { ~Close() { CloseClipboard(); } } close;
     auto paste = Collect([](UINT format) -> HGLOBAL {
       return IsClipboardFormatAvailable(format) ? GetClipboardData(format) : nullptr;
