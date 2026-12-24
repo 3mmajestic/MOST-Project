@@ -112,6 +112,12 @@ with tempfile.TemporaryDirectory() as home:
         'flutter.riskAccepted': version, 'flutter.newsSeen': version,
         'flutter.toTray': True, 'flutter.notices': True}))
 
+    def saved(name):
+        try:
+            return json.loads(settings.read_text())['flutter.' + name]
+        except ValueError:
+            return None  # The app is writing the file right now.
+
     desktop(True)
     app = start(environment)
     first = wait('the window opens', windows)[0]
@@ -167,9 +173,8 @@ with tempfile.TemporaryDirectory() as home:
     desktop(False)
     app = start(environment)
     wait('the window opens without a tray', windows)
-    wait('the tray setting is off again', lambda: not json.loads(settings.read_text())['flutter.toTray'])
-    if not json.loads(settings.read_text())['flutter.notices']:
-        sys.exit('FAILED: notifications were turned off as well')
+    wait('the tray setting is off again', lambda: saved('toTray') is False)
+    wait('and notifications are still on', lambda: saved('notices'))
     press_close(windows()[0])
     closed(app, 'the close button ends the app')
     if (settings.parent.stat().st_mode & 0o777) != 0o700:
