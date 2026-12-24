@@ -204,6 +204,9 @@ void NoticeClicked(GDBusConnection*, const gchar*, const gchar*, const gchar*, c
 constexpr guint kMostPaths = 1000;
 constexpr gsize kMostImage = 64 << 20;
 constexpr gint64 kMostPixels = 64 * 1000 * 1000;
+// The best first. PNG comes as it is; the others are turned into one. Without
+// GIF: a large one would stop the window for minutes, only to lose its animation.
+constexpr const char* kPictures[] = {"image/png", "image/bmp", "image/jpeg"};
 
 void Found(FlMethodCall* call, const char* kind, FlValue* value) {
   g_autoptr(FlValue) result = fl_value_new_map();
@@ -228,19 +231,37 @@ void PngReceived(GtkClipboard*, GtkSelectionData* selection, gpointer data) {
   }
 }
 
-void ImageReceived(GtkClipboard*, GdkPixbuf* image, gpointer data) {
+// Comes before the loader takes memory for the pixels. Zero stops it there.
+void SizeKnown(GdkPixbufLoader* loader, gint width, gint height, gpointer too_large) {
+  if (static_cast<gint64>(width) * height <= kMostPixels) return;
+  *static_cast<bool*>(too_large) = true;
+  gdk_pixbuf_loader_set_size(loader, 0, 0);
+}
+
+// Not gtk_clipboard_request_image, which decodes a picture of any size.
+void ImageReceived(GtkClipboard*, GtkSelectionData* selection, gpointer data) {
   g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
-  if (image == nullptr) {
+  gint length = 0;
+  const guchar* raw = gtk_selection_data_get_data_with_length(selection, &length);
+  if (raw == nullptr || length <= 0) {
     fl_method_call_respond_success(call, nullptr, nullptr);
     return;
   }
-  if (static_cast<gint64>(gdk_pixbuf_get_width(image)) * gdk_pixbuf_get_height(image) > kMostPixels) {
-    Refuse(call, "too-large");
-    return;
-  }
+  bool too_large = false;
+  g_autoptr(GdkPixbufLoader) loader = gdk_pixbuf_loader_new();
+  g_signal_connect(loader, "size-prepared", G_CALLBACK(SizeKnown), &too_large);
+  const bool written = gdk_pixbuf_loader_write(loader, raw, length, nullptr);
+  // A loader must be closed also after an error.
+  const bool whole = gdk_pixbuf_loader_close(loader, nullptr) && written;
+  GdkPixbuf* stored = whole ? gdk_pixbuf_loader_get_pixbuf(loader) : nullptr;
+  // A photo can lie on its side, with a note how to turn it. PNG has no such note.
+  g_autoptr(GdkPixbuf) image = stored == nullptr ? nullptr : gdk_pixbuf_apply_embedded_orientation(stored);
   g_autofree gchar* bytes = nullptr;
   gsize size = 0;
-  if (!gdk_pixbuf_save_to_buffer(image, &bytes, &size, "png", nullptr, "compression", "3", nullptr)) {
+  if (too_large) {
+    Refuse(call, "too-large");
+  } else if (image == nullptr || !gdk_pixbuf_save_to_buffer(image, &bytes, &size, "png", nullptr,
+                                                            "compression", "3", nullptr)) {
     Refuse(call, "unreadable");
   } else if (size > kMostImage) {
     Refuse(call, "too-large");
@@ -253,29 +274,21 @@ void ImageReceived(GtkClipboard*, GdkPixbuf* image, gpointer data) {
 // asked inside a callback can lose its answer to that, so each one waits a turn.
 GtkClipboard* Board() { return gtk_clipboard_get(GDK_SELECTION_CLIPBOARD); }
 
-gboolean AskPng(gpointer data) {
-  gtk_clipboard_request_contents(Board(), gdk_atom_intern_static_string("image/png"),
-                                 PngReceived, data);
-  return G_SOURCE_REMOVE;
-}
-
 gboolean AskImage(gpointer data) {
-  gtk_clipboard_request_image(Board(), ImageReceived, data);
+  const char* kind = static_cast<const char*>(g_object_get_data(G_OBJECT(data), "kind"));
+  gtk_clipboard_request_contents(Board(), gdk_atom_intern_static_string(kind),
+                                 kind == kPictures[0] ? PngReceived : ImageReceived, data);
   return G_SOURCE_REMOVE;
 }
 
 void LookForImage(GtkClipboard*, GdkAtom* kinds, gint count, gpointer data) {
-  // PNG comes as it is; other pictures are turned into one.
-  const GdkAtom png = gdk_atom_intern_static_string("image/png");
-  for (gint i = 0; kinds != nullptr && i < count; i++) {
-    if (kinds[i] == png) {
-      g_idle_add(AskPng, data);
+  for (const char* kind : kPictures) {
+    for (gint i = 0; kinds != nullptr && i < count; i++) {
+      if (kinds[i] != gdk_atom_intern_static_string(kind)) continue;
+      g_object_set_data(G_OBJECT(data), "kind", const_cast<char*>(kind));
+      g_idle_add(AskImage, data);
       return;
     }
-  }
-  if (kinds != nullptr && gtk_targets_include_image(kinds, count, FALSE)) {
-    g_idle_add(AskImage, data);
-    return;
   }
   g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
   fl_method_call_respond_success(call, nullptr, nullptr);

@@ -72,17 +72,32 @@ with tempfile.TemporaryDirectory() as home:
     owner.offer({'image/bmp': bmp}); idle(1.1); key('ctrl+v')
     second = wait('another kind becomes PNG', lambda: len(pasted()) == 2 and pasted())[1]
     idle(.3); assert second.read_bytes()[:4] == b'\x89PNG'
-    # 3. web address of an image plus the image
+    # 3. a photo stored on its side, with a note how to turn it
+    jpeg = pb.scale_simple(300, 200, 2).save_to_bufferv('jpeg', [], [])[1]
+    turn = b'Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0'
+    jpeg = jpeg[:2] + b'\xff\xe1' + (len(turn) + 2).to_bytes(2, 'big') + turn + jpeg[2:]
+    owner.offer({'image/jpeg': jpeg}); idle(1.1); key('ctrl+v')
+    third = wait('a photo becomes PNG', lambda: len(pasted()) == 3 and pasted())[2]
+    idle(.3); assert third.read_bytes()[16:24] == (200).to_bytes(4, 'big') + (300).to_bytes(4, 'big'), 'not upright'
+    # 4. more pixels than allowed: refused before the memory for them is taken
+    big = GdkPixbuf.Pixbuf.new(0, False, 8, 9000, 9000); big.fill(0x336699ff)
+    owner.offer({'image/jpeg': big.save_to_bufferv('jpeg', [], [])[1]}); del big
+    memory = lambda: int(pathlib.Path(f'/proc/{app.pid}/status').read_text().split('VmHWM:')[1].split()[0]) >> 10
+    pathlib.Path(f'/proc/{app.pid}/clear_refs').write_text('5')  # the peak starts again from now
+    before = memory(); key('ctrl+v'); idle(1.5); shot('clip_large')
+    print('the largest picture took', memory() - before, 'MiB', flush=True)
+    assert len(pasted()) == 3 and memory() - before < 100, 'decoded before the check'
+    # 5. web address of an image plus the image
     owner.offer({'text/uri-list': b'https://example.com/a.png\r\n', 'image/png': png}); idle(1.1); key('ctrl+v')
-    wait('a web address falls back to the picture', lambda: len(pasted()) == 3)
-    # 4. files with odd names, and a folder
+    wait('a web address falls back to the picture', lambda: len(pasted()) == 4)
+    # 6. files with odd names, and a folder
     d = pathlib.Path(home, 'pliki'); d.mkdir(); f = d / 'zażółć #1 %20 & co.jpg'; pb.savev(str(f), 'jpeg', [], [])
     owner.offer({'text/uri-list': (GLib.filename_to_uri(str(f)) + '\r\n').encode()}); key('ctrl+v'); idle(1.5)
     shot('clip_start')
     subprocess.run(['xdotool', 'mousemove', '--window', win, '300', '400', 'click', '1']); shot('clip_list')
-    # 5. empty, then text
+    # 7. empty, then text
     owner.offer({'application/x-nothing': b'x'}); key('ctrl+v'); shot('clip_none')
     owner.offer({'UTF8_STRING': 'Długa 12, 17:30'.encode(), 'image/png': png}); key('ctrl+v'); shot('clip_text')
-    assert len(pasted()) == 3 and app.poll() is None
+    assert len(pasted()) == 4 and app.poll() is None
     app.terminate(); app.wait()
 print('All good.')
