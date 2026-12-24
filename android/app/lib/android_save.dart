@@ -27,8 +27,8 @@ extension AndroidSave on IncomingFile {
       // Only the system can open the saved file, so its small picture is made
       // from the checked copy, before that is removed.
       if (picture && saved != null) {
-        final image = await Thumbnails.of(name, path: staged?.path, bytes: staged == null ? bytes : null,
-          side: Thumbnails.largeSide).timeout(const Duration(seconds: 3), onTimeout: () => null);
+        final image = await Thumbnails.within(const Duration(seconds: 3), (wanted) => Thumbnails.of(name,
+          path: staged?.path, bytes: staged == null ? bytes : null, side: Thumbnails.largeSide, wanted: wanted));
         if (image != null) Thumbnails.remember(saved, image);
       }
       return saved;

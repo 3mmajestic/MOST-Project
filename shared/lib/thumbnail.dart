@@ -36,6 +36,8 @@ Future<ui.Image?> decodeSmall(ui.ImmutableBuffer buffer, {required int side, req
     codec = await picture.instantiateCodec(
       targetWidth: small || width > height ? null : side,
       targetHeight: small || width <= height ? null : side);
+    // The frames of an animation always come in full size, so it keeps its icon.
+    if (codec.frameCount != 1) return null;
     return (await codec.getNextFrame()).image;
   } catch (_) {
     return null; // Damaged, or not a picture at all.
@@ -51,15 +53,30 @@ bool _startsAsJpeg(List<int> start) => start.length > 1 && start[0] == 0xff && s
 // The last small pictures, so a list that is opened again does not decode
 // them again. One picture is decoded at a time.
 class Thumbnails {
-  static const room = 120, side = 132, largeSide = 264;
+  // Both limits count: a panorama takes many times more than a usual photo.
+  static const room = 120, roomBytes = 24 << 20, side = 132, largeSide = 264;
   static final _kept = <String, ui.Image>{};
+  static int _bytes = 0;
   static Future<void> _turn = Future.value();
 
+  @visibleForTesting
+  static (int, int) get kept => (_kept.length, _bytes);
+
+  static int _weight(ui.Image image) => image.width * image.height * 4;
+
+  static void _drop(String key) {
+    final image = _kept.remove(key);
+    if (image == null) return;
+    _bytes -= _weight(image);
+    image.dispose();
+  }
+
   static void _keep(String key, ui.Image image) {
-    _kept.remove(key)?.dispose();
+    _drop(key);
     _kept[key] = image;
-    while (_kept.length > room) {
-      _kept.remove(_kept.keys.first)?.dispose();
+    _bytes += _weight(image);
+    while (_kept.length > room || _bytes > roomBytes) {
+      _drop(_kept.keys.first);
     }
   }
 
@@ -95,8 +112,9 @@ class Thumbnails {
       final start = await file.openRead(0, 2).expand((part) => part).toList();
       final image = await decodeSmall(await ui.ImmutableBuffer.fromFilePath(path), side: side, jpeg: _startsAsJpeg(start));
       if (image == null) return null;
+      final copy = image.clone();
       _keep(key, image);
-      return image.clone();
+      return copy;
     } catch (_) {
       return null; // Moved, deleted or not readable: the icon stays.
     } finally {
@@ -105,6 +123,19 @@ class Thumbnails {
   }
 
   static void remember(String address, ui.Image image) => _keep('$largeSide $address', image);
+
+  // For a caller that cannot wait longer than [limit]. Without a turn by then
+  // the picture is not made at all; one that comes too late is let go. Never
+  // fails: the file itself is already saved.
+  static Future<ui.Image?> within(Duration limit, Future<ui.Image?> Function(bool Function() wanted) make) {
+    var late = false;
+    final made = make(() => !late).then<ui.Image?>((image) => image, onError: (Object _) => null);
+    return made.timeout(limit, onTimeout: () {
+      late = true;
+      unawaited(made.then((image) => image?.dispose()));
+      return null;
+    });
+  }
 }
 
 // The picture of a photo, or the usual icon. A [large] one only adds to a
