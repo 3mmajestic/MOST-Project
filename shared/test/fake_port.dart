@@ -125,9 +125,12 @@ Future<void> staysVisible(WidgetTester tester, FakeNetwork app) async {
   expect(app.discoveryStatus, 'Wyszukiwanie aktywne');
   expect(looking, findsOneWidget);
   expect(visible, findsOneWidget);
-  app.ports.last.arrive('192.168.77.12', {
-    'protocol': 'most-discovery-1', 'id': 'someone', 'kind': 'hello', 'device': 'linux', 'name': 'Laptop salon'});
-  await tester.pump();
+  Future<void> laptop(String kind, String from) {
+    app.ports.last.arrive(from, {
+      'protocol': 'most-discovery-1', 'id': 'someone', 'kind': kind, 'device': 'linux', 'name': 'Laptop salon'});
+    return tester.pump();
+  }
+  await laptop('hello', '192.168.77.12');
   expect(find.byKey(const ValueKey('peer-someone')), findsOneWidget);
   expect(app.ports.last.sent, contains('192.168.77.12'), reason: 'the answer');
 
@@ -161,6 +164,11 @@ Future<void> staysVisible(WidgetTester tester, FakeNetwork app) async {
   expect(nowhere, findsNWidgets(2), reason: 'the tile and the switch');
   expect(visible, findsNothing);
   expect(looking, findsNothing);
+  await laptop('hello', '169.254.7.12');
+  expect(nowhere, findsNothing, reason: 'at once: somebody is in sight');
+  expect(visible, findsOneWidget);
+  await laptop('bye', '169.254.7.12');
+  expect(nowhere, findsNWidgets(2));
   app.blocked.remove(ours);
   app.networks.add(ours);
   app.wakeDiscovery();

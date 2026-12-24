@@ -1057,7 +1057,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   // are read again, and a session whose local address is gone ends with a
   // clear message instead of hanging until the timeout.
   Set<String>? _knownAddresses;
-  bool noNetwork = false;
+  bool noAddress = false; // see noNetwork
   bool _watchingNetwork = false;
   Future<void> watchNetwork() async {
     if (_watchingNetwork || socket == null) return;
@@ -1115,7 +1115,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   void stopDiscovery() {
     sayGoodbye();
     _knownAddresses = null;
-    noNetwork = false;
+    noAddress = false;
     closeConnectionTransport();
     sweep?.cancel();
     beacon?.cancel();

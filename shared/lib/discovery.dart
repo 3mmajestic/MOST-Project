@@ -163,7 +163,7 @@ extension Discovery on MostHomeState {
     } else if (!noNetwork || !costlyTargets || port.reopened % 4 == 0) {
       // Nobody to announce to: perhaps there is a new network by now. Without
       // an address Windows is asked every fourth time, so every two minutes:
-      // often enough for two computers joined by a cable, see noteNetwork.
+      // often enough for two computers joined by a cable, see noNetwork.
       unawaited(refreshDiscovery());
     }
   }
@@ -171,9 +171,11 @@ extension Discovery on MostHomeState {
   // Nowhere to look around: no address, no network to announce in and nobody
   // in sight. The address alone does not decide, because dart:io leaves out
   // the kind that two computers joined by a cable give themselves.
+  bool get noNetwork => noAddress && peers.isEmpty;
+
   void noteNetwork({required bool hasAddress}) {
-    final none = !hasAddress && broadcastTargets.length < 2 && peers.isEmpty;
-    if (none != noNetwork) update(() => noNetwork = none);
+    final none = !hasAddress && broadcastTargets.length < 2;
+    if (none != noAddress) update(() => noAddress = none);
   }
 
   void wakeDiscovery() {
