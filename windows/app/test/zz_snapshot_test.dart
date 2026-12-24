@@ -161,6 +161,8 @@ void main() {
     '01_start': (wide, (s) { _nearby(s); s.keepHistory = true; s.recent.add(TransferEntry('wakacje.zip', 5, false, DateTime.now())); }),
     '02_start_files': (wide, (s) { _nearby(s); _files(s); }),
     '03_start_empty': (wide, (s) {}),
+    '03b_no_network': (wide, (s) { s.socket = _Udp(); s.noAddress = true; }),
+    '03c_no_network_small': (const Size(440, 640), (s) { s.socket = _Udp(); s.noAddress = true; }),
     '04_start_small': (const Size(440, 640), _nearby),
     '05_start_default': (const Size(1264, 681), _nearby),
     '06_device': (wide, (s) { _linked(s); s.page = 'device'; }),
