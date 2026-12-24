@@ -5,14 +5,24 @@ part of 'main.dart';
 // Platform.isLinux or linuxApp, so Windows keeps its own paths.
 
 // Numbers of the Linux app. CI builds and publishes with them.
-const linuxVersion = '0.1.1-dev';
-const linuxBuild = 2;
+const linuxVersion = '0.1.2-dev';
+const linuxBuild = 3;
 
 // Shows the Linux screens in tests, where the app is not live.
 @visibleForTesting
 bool linuxScreens = false;
 
 const linuxChangelog = <ChangeEntry>[
+  ChangeEntry('0.1.2-dev', '24.12.2026', [
+    ('Ctrl+V: skopiuj pliki w menedżerze plików albo zrób zrzut ekranu do schowka i wklej je do Flita. Na ekranie połączonego urządzenia pliki idą od razu do niego. Skopiowany tekst otworzy okno „Wyślij tekst” i poczeka na Twój przycisk.',
+      'Ctrl+V: copy files in the file manager or take a screenshot to the clipboard and paste them into Flit. On the screen of a connected device the files go to it right away. Copied text opens “Send text” and waits for your button.'),
+    ('Miniatury zdjęć na liście do wysłania i po odebraniu zdjęcia. Flit robi je tylko w pamięci, a samego pliku nie zmienia.',
+      'Photo previews on the list to send and after a photo arrives. Flit makes them in memory only and does not change the file.'),
+    ('Odbiór bez pytania od Twoich zaufanych urządzeń. Włączasz go osobno przy każdym: Ustawienia → Bezpieczeństwo → Zaufane urządzenia. O programy, skrypty i inne pliki, które mogą coś uruchomić, Flit i tak zapyta.',
+      'Receiving without asking from your trusted devices. You turn it on for each one separately: Settings → Security → Trusted devices. Flit still asks about programs, scripts and other files that can run something.'),
+    ('Więcej rodzajów plików wymaga osobnego „Odbierz”, bo mogą coś uruchomić, na przykład programy dla Linuksa i skrypty popularnych programów.',
+      'More kinds of files need an “Accept” of their own because they can run something, for example programs for Linux and scripts of popular programs.'),
+  ]),
   ChangeEntry('0.1.1-dev', '24.12.2026', [
     ('Archiwum TAR.GZ rozpakowuje się do folderu „flit-transfer”, a nie „Flit”. Program nie zmiesza się z folderem na odebrane pliki, jeśli też nazywa się „Flit”.',
       'The TAR.GZ archive unpacks to the folder “flit-transfer” instead of “Flit”. The program does not mix with your folder for received files if that one is called “Flit” too.'),

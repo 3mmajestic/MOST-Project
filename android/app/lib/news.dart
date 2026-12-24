@@ -14,6 +14,18 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.3.39-dev', '24.12.2026', [
+    ('Kafelek „Flit” w szybkich ustawieniach telefonu: jedno dotknięcie otwiera listę plików do wysłania. Aby go dodać, rozwiń górny panel telefonu, wejdź w edycję przycisków (zwykle ołówek) i przeciągnij „Flit” do używanych. Zablokowany telefon najpierw poprosi o odblokowanie.',
+      'A “Flit” tile in the quick settings of the phone: one tap opens the list of files to send. To add it, pull down the panel at the top of the phone, edit its buttons (usually a pencil) and drag “Flit” to the active ones. A locked phone asks you to unlock it first.'),
+    ('Miniatury zdjęć na liście do wysłania i po odebraniu zdjęcia. Flit robi je tylko w pamięci, a samego pliku nie zmienia.',
+      'Photo previews on the list to send and after a photo arrives. Flit makes them in memory only and does not change the file.'),
+    ('Odbiór bez pytania od Twoich zaufanych urządzeń. Włączasz go osobno przy każdym: Ustawienia → Bezpieczeństwo → Zaufane urządzenia. O programy, skrypty i inne pliki, które mogą coś uruchomić, Flit i tak zapyta.',
+      'Receiving without asking from your trusted devices. You turn it on for each one separately: Settings → Security → Trusted devices. Flit still asks about programs, scripts and other files that can run something.'),
+    ('Gdy folder pobierania zniknął albo Flit stracił do niego dostęp, dowiesz się o tym przed odbiorem, a nie dopiero na końcu. Miejsce na plik wskażesz wtedy w oknie telefonu.',
+      'If the download folder is gone or Flit has lost access to it, you learn that before receiving, not at the very end. You then choose a place for the file in a window of the phone.'),
+    ('Więcej rodzajów plików wymaga osobnego „Odbierz”, bo mogą coś uruchomić, na przykład programy dla Linuksa i skrypty popularnych programów.',
+      'More kinds of files need an “Accept” of their own because they can run something, for example programs for Linux and scripts of popular programs.'),
+  ]),
   ChangeEntry('0.3.38-dev', '24.12.2026', [
     ('Pliki o tej samej nazwie: numer trafia przed rozszerzenie, na przykład „Pobrane (1).zip” zamiast „Pobrane.zip (1)”. Dzięki temu łatwiej otworzysz taki plik na telefonie i komputerze.',
       'Files with the same name: the number goes before the extension, for example “Downloads (1).zip” instead of “Downloads.zip (1)”. That makes such a file easier to open on the phone and the computer.'),

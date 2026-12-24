@@ -14,6 +14,16 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.1.36-dev', '24.12.2026', [
+    ('Ctrl+V: skopiuj pliki w Eksploratorze albo zrób zrzut ekranu i wklej je do Flita. Na ekranie połączonego urządzenia pliki idą od razu do niego. Skopiowany tekst otworzy okno „Wyślij tekst” i poczeka na Twój przycisk.',
+      'Ctrl+V: copy files in File Explorer or take a screenshot and paste them into Flit. On the screen of a connected device the files go to it right away. Copied text opens “Send text” and waits for your button.'),
+    ('Miniatury zdjęć na liście do wysłania i po odebraniu zdjęcia. Flit robi je tylko w pamięci, a samego pliku nie zmienia.',
+      'Photo previews on the list to send and after a photo arrives. Flit makes them in memory only and does not change the file.'),
+    ('Odbiór bez pytania od Twoich zaufanych urządzeń. Włączasz go osobno przy każdym: Ustawienia → Bezpieczeństwo → Zaufane urządzenia. O programy, skrypty i inne pliki, które mogą coś uruchomić, Flit i tak zapyta.',
+      'Receiving without asking from your trusted devices. You turn it on for each one separately: Settings → Security → Trusted devices. Flit still asks about programs, scripts and other files that can run something.'),
+    ('Więcej rodzajów plików wymaga osobnego „Odbierz”, bo mogą coś uruchomić, na przykład programy dla Linuksa i skrypty popularnych programów.',
+      'More kinds of files need an “Accept” of their own because they can run something, for example programs for Linux and scripts of popular programs.'),
+  ]),
   ChangeEntry('0.1.35-dev', '24.12.2026', [
     ('Odbieranie dużych plików: Flit zapisuje dane na dysk większymi porcjami, więc robi to rzadziej. Sprawdzanie, czy plik dotarł w całości, jest takie samo. Ile zyskasz, zależy od sieci i urządzeń.',
       'Receiving large files: Flit writes data to storage in larger portions, so it does so less often. The check that a file arrived complete stays the same. How much you gain depends on the network and the devices.'),
