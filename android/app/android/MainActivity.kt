@@ -53,6 +53,7 @@ class MainActivity : FlutterActivity() {
         private const val NOTICE_OFFER = 45876
         private const val NOTICE_TEXT = 45877
         private const val NOTICE_SAVED = 45878
+        private const val NOTICE_SENT = 45879
         private const val NOTICE_CHANNEL = "most_requests"
         private const val ZIP_TREE = 7522
         // A plain ZIP holds at most 65535 entries. More would need ZIP64,
@@ -231,6 +232,7 @@ class MainActivity : FlutterActivity() {
                             manager.cancel(NOTICE_OFFER)
                             manager.cancel(NOTICE_TEXT)
                             manager.cancel(NOTICE_SAVED)
+                            manager.cancel(NOTICE_SENT)
                         }
                         result.success(null)
                     }
@@ -337,6 +339,17 @@ class MainActivity : FlutterActivity() {
             "saved" -> Triple(NOTICE_SAVED,
                 if (english) "Files arrived" else "Odebrano pliki",
                 if (english) "They came from your trusted device." else "Przyszły z Twojego zaufanego urządzenia.")
+            // Sending to several devices (several.dart): one of them is new,
+            // or all of them had their turn.
+            "code" -> Triple(NOTICE_CONNECT,
+                if (english) "Compare the code" else "Porównaj kod",
+                if (english) "Open Flit and compare the code on both screens." else "Otwórz Flit i porównaj kod na obu ekranach.")
+            "delivered" -> Triple(NOTICE_SENT,
+                if (english) "Sent to all devices" else "Wysłane do wszystkich",
+                if (english) "Each device you chose has it now." else "Każde wybrane urządzenie już to ma.")
+            "undelivered" -> Triple(NOTICE_SENT,
+                if (english) "Not sent everywhere" else "Nie wszędzie się udało",
+                if (english) "Open Flit to try the rest again." else "Otwórz Flit, aby ponowić resztę.")
             else -> return
         }
         runCatching {

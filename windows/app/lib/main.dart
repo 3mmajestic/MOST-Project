@@ -53,6 +53,7 @@ part 'secure_session.dart';
 part 'session_flow.dart';
 part 'brand.dart';
 part 'send_again.dart';
+part 'several.dart';
 part 'transfer_flow.dart';
 part 'vault.dart';
 part 'folders.dart';
@@ -285,7 +286,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   // Off only in tests, to act exactly like versions without resuming
   // (Windows before 0.1.14, Android before 0.3.18).
   bool resumeProtocol = true;
-  bool get decisionPending => connection != null &&
+  bool get decisionPending => !delivering && connection != null &&
       (!verified || transferPhase == 'incoming' || transferPhase == 'choosing');
 
   // The same app on Linux (linux.dart). Tests can ask for its screens.
@@ -357,7 +358,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     if (enabled && live) unawaited(startDiscovery());
   }
   void changeDiscovery(bool enabled) {
-    if (starting || connection != null || connecting) return;
+    if (starting || connection != null || connecting || delivering) return;
     if (enabled) {
       if (live) unawaited(startDiscovery());
     } else {
@@ -560,7 +561,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       if (!mounted || socket == null || generation != connectionGeneration) { await server.close(); return; }
       connectionServer = server;
       server.listen((client) {
-        if (!mounted || connection != null || connecting) { client.destroy(); return; }
+        if (!mounted || connection != null || connecting || delivering) { client.destroy(); return; }
         if (!_fromLocalNetwork(client)) {
           String address;
           try { address = client.remoteAddress.address; } catch (_) { address = '?'; }
@@ -660,12 +661,6 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   bool peerTrusted = false, identityWarning = false;
   // "Remember this device" in the code dialog.
   late bool trustOnApprove = live;
-  String sessionPeerName(String address) {
-    for (final peer in peers.values) {
-      if (peer.$2 == address) return peer.$1;
-    }
-    return address;
-  }
   void finishApproval() {
     if (!verified) return;
     _rememberPeer();
@@ -675,7 +670,6 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     connectionStatus = 'Obie strony potwierdziły kod';
   }
   void resetHandshake() {
-    clearTransfer();
     sendFrame = null;
     handshakeTimer?.cancel();
     handshakeTimer = null;
@@ -688,8 +682,11 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     approveSession = null;
     peerIdentity = null;
     peerTrusted = false;
-    composingText = false;
-    if (incomingText == null) _nextText();
+    // A window that is open over a delivery belongs to none of its devices.
+    if (!delivering) {
+      composingText = false;
+      if (incomingText == null) _nextText();
+    }
     identityWarning = false;
     trustOnApprove = live;
     codeHeld = false;
@@ -699,19 +696,32 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       runTransferMessage(message, client, send);
 
   // Platform side of transfers.
-  void transferCleared({required bool continuing}) => taskbar?.clear();
+  void _updateTaskbar({bool clear = false}) {
+    final bar = taskbar;
+    if (bar == null) return;
+    if (delivering) {
+      // A connection ends between devices, but the delivery continues.
+      bar.show((severalLevel * 1000).round(), 1000);
+    } else if (clear) {
+      bar.clear();
+    } else {
+      bar.show(transferBytes, transferTotal);
+    }
+  }
+  void transferCleared({required bool continuing}) => _updateTaskbar(clear: true);
   Future<void> transferActive(bool active, {bool receiving = false}) async {
-    if (!active) taskbar?.clear();
+    if (!active || delivering) _updateTaskbar(clear: !active);
   }
   void measure(int bytes) {
     transferBytes = bytes;
-    taskbar?.show(bytes, transferTotal);
+    _updateTaskbar();
   }
   void measureFrom(int from) {}
   bool get copiedAfterwards => false;
   String spaceMessage(String need, String free) => tr('Za mało miejsca na dysku: potrzeba $need, wolne $free.',
       'Not enough disk space: $need needed, $free free.');
   void tell(String kind) => _notify(kind);
+  void deliveryEnded(bool complete) => _notify(complete ? 'delivered' : 'undelivered');
   void showTransfer({bool incoming = false}) {
     if (!incoming) _enter('transfer');
   }
@@ -719,7 +729,11 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   void listTrimmed() {} // Windows sends the user's own files, not copies
   void stopOutgoing(String reason) {
     update(() => clearTransfer(status: reason));
-    error(reason);
+    if (delivering) {
+      stopEnded(reason);
+    } else {
+      error(reason);
+    }
   }
 
   // Platform side of the screens (screens.dart).
@@ -733,6 +747,13 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   final heldText = HeldText();
   // The other device of this session, for the history.
   String sessionName = '';
+  // A device that left once its files were saved here: their page stays on
+  // screen until it is put away. Only while there is no connection.
+  PeerLook? partedFrom;
+  // Devices marked on the start screen, and the way of the same files to
+  // each of them (several.dart).
+  final marked = <String>{};
+  Delivery? delivery;
   bool get pickerBusy => picking || packing;
   bool pasting = false; // clipboard.dart
   bool get historyOn => keepHistory;
@@ -818,6 +839,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   void attachConnection(Socket client, {required bool initiator}) {
     connection = client;
     if (!initiator) sendOnConnect = null;
+    clearTransfer();
     resetHandshake();
     setState(() => connectionStatus = 'Uzgadnianie kluczy…');
     unawaited(runHandshake(client, initiator));
@@ -845,35 +867,31 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
           networkLog('TCP → ${peer.$2}: $e');
           connectionStatus = 'Nie udało się połączyć. Otwórz Flit na drugim urządzeniu i sprawdź, czy oba są w tej samej sieci.';
         });
-        error(connectionStatus);
+        if (!delivering) error(connectionStatus);
       }
     } finally {
       if (mounted && generation == connectionGeneration) setState(() => connecting = false);
     }
   }
-  void disconnectConnection({String reason = 'Rozłączono'}) {
-    if (transferPhase != 'idle' && transferPhase != 'done') _notify('stopped');
-    resetHandshake();
-    leaveSession();
-    sendOnConnect = null;
-    connection?.destroy();
-    connection = null;
+  // [parted]: see endSession.
+  void disconnectConnection({String reason = 'Rozłączono', PeerLook? parted}) {
+    if (!delivering && transferPhase != 'idle' && transferPhase != 'done') _notify('stopped');
+    endSession(parted);
     if (mounted) {
       setState(() => connectionStatus = reason);
-      error(reason);
+      // The page of what was received says enough.
+      if (!delivering && shownPage != 'transfer') error(reason);
     }
+    stopEnded(reason);
   }
   void closeConnectionTransport() {
-    resetHandshake();
-    leaveSession();
-    sendOnConnect = null;
+    endSession(partedFrom);
     connectionGeneration++;
     connecting = false;
-    connection?.destroy();
-    connection = null;
     connectionServer?.close();
     connectionServer = null;
     connectionStatus = 'Brak połączenia';
+    stopEnded('Rozłączono');
   }
   RawDatagramSocket? socket;
   Timer? beacon, sweep;

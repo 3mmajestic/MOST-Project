@@ -159,6 +159,30 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('Files dropped on what a device sent before it left join the ones that wait', (tester) async {
+    final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('most-drop-')))!;
+    addTearDown(() => folder.deleteSync(recursive: true));
+    String file(String name) =>
+        (File('${folder.path}${Platform.pathSeparator}$name')..writeAsStringSync(name)).path;
+    await tester.pumpWidget(const _Desk());
+    final state = tester.state<_DeskState>(find.byType(_Desk));
+    await tester.runAsync(() => state.dropped(_drop([file('a.txt')])));
+    state.update(() {
+      state.partedFrom = PeerLook('Laptop salon', Glyph.laptop, toneBook.of('Laptop salon'));
+      state.incomingName = 'raport.pdf';
+      state.transferPhase = 'done';
+      state.page = 'transfer';
+    });
+    await tester.pump();
+    expect(find.text('Od: Laptop salon'), findsOneWidget);
+    await tester.runAsync(() => state.dropped(_drop([file('b.txt')]), session: true));
+    await tester.pump();
+    expect([for (final item in state.waitingFiles) item.name], ['a.txt', 'b.txt']);
+    expect((state.shownPage, state.transferPhase, state.partedFrom), ('', 'idle', null));
+    expect(state.connection, isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Advanced settings hold diagnostics and the compatibility mode', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1240, 900);

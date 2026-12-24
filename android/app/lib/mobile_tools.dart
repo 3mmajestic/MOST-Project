@@ -66,7 +66,8 @@ extension PhoneTools on MostHomeState {
     if (ms - _noticeAt < 300 && bytes < transferTotal) return;
     _noticeAt = ms;
     if (progressNotice && Platform.isAndroid && transferTotal > 0) {
-      unawaited(androidChannel.invokeMethod<void>('progress', bytes * 100 ~/ transferTotal)
+      final percent = delivering ? (severalLevel * 100).floor() : bytes * 100 ~/ transferTotal;
+      unawaited(androidChannel.invokeMethod<void>('progress', percent)
         .catchError((Object _) {}));
     }
   }
@@ -100,8 +101,8 @@ extension PhoneTools on MostHomeState {
     if (!mounted || welcome || _Mobile(this)._covered) return;
     putAway();
     final before = Set<PlatformFile>.identity()..addAll(files);
-    await pick(more: transferBusy);
-    if (!mounted || transferPhase != 'idle' || files.every(before.contains)) return;
+    await pick(more: transferBusy || delivering);
+    if (!mounted || transferPhase != 'idle' || delivering || files.every(before.contains)) return;
     update(showQueue);
   }
 
@@ -132,8 +133,10 @@ extension PhoneTools on MostHomeState {
         }
       }
       addFiles(items);
-      // What was shared to Flit waits on the start screen for a device.
-      if (items.length + texts > 0 && transferPhase == 'idle') update(showQueue);
+      // What was shared to Flit waits on the start screen for a device. It
+      // takes the place of what a device sent before it left.
+      if (items.length + texts > 0 && connection == null) putAway();
+      if (items.length + texts > 0 && transferPhase == 'idle' && !delivering) update(showQueue);
       if (skipped > 0) {
         // More than one approval on the other device can cover.
         final unread = failed == 0 ? '' : tr(' Nie udało się też odczytać: $failed.', ' Could not read: $failed.');
@@ -141,7 +144,7 @@ extension PhoneTools on MostHomeState {
             'Too many files at once. Skipped: $skipped. Share them separately or send the whole folder.$unread'));
       } else if (failed > 0) {
         error(tr('Pominięto za duże lub niedostępne pliki.', 'Skipped large or unavailable files.'));
-      } else if (texts > 0 && transferPhase != 'idle') {
+      } else if (texts > 0 && (transferPhase != 'idle' || delivering)) {
         error(tr('Tekst czeka na ekranie startowym.', 'The text waits on the start screen.'));
       }
     } catch (_) {
@@ -194,7 +197,7 @@ extension PhoneTools on MostHomeState {
 }
 
 extension Pairing on MostHomeState {
-  bool get pairingBusy => starting || connecting || connection != null;
+  bool get pairingBusy => starting || connecting || connection != null || delivering;
 
   Future<void> handlePairingScan(Iterable<String?> values) async {
     if (!mounted || shownPage != 'scan' || pairingBusy) return;

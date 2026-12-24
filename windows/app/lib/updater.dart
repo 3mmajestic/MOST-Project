@@ -1025,7 +1025,7 @@ extension _Updates on MostHomeState {
       'Download the ZIP from the Flit website and unpack it to a new folder. Your settings stay.');
 
   Future<void> installUpdate() async {
-    if (connection != null || connecting) {
+    if (connection != null || connecting || delivering) {
       error(tr('Zakończ połączenie przed aktualizacją.', 'Disconnect before updating.'));
       return;
     }
