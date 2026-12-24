@@ -23,4 +23,24 @@ Future<MostHomeState> _mount(WidgetTester tester) async {
   return state;
 }
 
-void main() => severalScenarios(_mount);
+void main() {
+  severalScenarios(_mount);
+
+  testWidgets('Taskbar follows both devices and clears only at the end', (tester) async {
+    final app = await _mount(tester);
+    await tester.runAroundDevices(app, (all) async {
+      final first = await all.device('Laptop'), second = await all.device('Telefon');
+      await all.choose({'a.bin': 160000, 'b.bin': 160000});
+      final levels = <double>[];
+      app.taskbar = TaskbarProgress((value) async { levels.add(value); });
+      all.send([first, second]);
+      await all.over();
+      expect(app.delivery!.complete, isTrue);
+      expect(levels.first, 0);
+      expect(levels.last, -1);
+      final shown = levels.take(levels.length - 1).toList();
+      expect(shown, orderedEquals([...shown]..sort()));
+      expect(shown, containsAllInOrder([0.25, 0.5, 0.75, 1.0]));
+    });
+  });
+}

@@ -81,6 +81,12 @@ inline bool Notify(HWND hwnd, const std::string& kind) {
     body = polish ? L"Nowy plik czeka na Twoj\u0105 decyzj\u0119." : L"A file is waiting for your approval.";
   } else if (kind == "saved") {
     body = polish ? L"Zapisano odebrany plik." : L"Received file saved.";
+  } else if (kind == "delivered") {
+    body = polish ? L"Wys\u0142ane do wszystkich wybranych urz\u0105dze\u0144."
+                  : L"Sent to all the devices you chose.";
+  } else if (kind == "undelivered") {
+    body = polish ? L"Nie wsz\u0119dzie si\u0119 uda\u0142o. Otw\u00f3rz Flit, aby ponowi\u0107."
+                  : L"Not sent everywhere. Open Flit to try the rest again.";
   } else if (kind == "sent") {
     body = polish ? L"Odbiorca potwierdzi\u0142 zapis." : L"The recipient confirmed the save.";
   } else if (kind == "stopped") {

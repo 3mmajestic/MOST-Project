@@ -703,13 +703,25 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       runTransferMessage(message, client, send);
 
   // Platform side of transfers.
-  void transferCleared({required bool continuing}) => taskbar?.clear();
+  void _updateTaskbar({bool clear = false}) {
+    final bar = taskbar;
+    if (bar == null) return;
+    if (delivering) {
+      // A connection ends between devices, but the delivery continues.
+      bar.show((severalLevel * 1000).round(), 1000);
+    } else if (clear) {
+      bar.clear();
+    } else {
+      bar.show(transferBytes, transferTotal);
+    }
+  }
+  void transferCleared({required bool continuing}) => _updateTaskbar(clear: true);
   Future<void> transferActive(bool active, {bool receiving = false}) async {
-    if (!active) taskbar?.clear();
+    if (!active || delivering) _updateTaskbar(clear: !active);
   }
   void measure(int bytes) {
     transferBytes = bytes;
-    taskbar?.show(bytes, transferTotal);
+    _updateTaskbar();
   }
   void measureFrom(int from) {}
   bool get copiedAfterwards => false;
