@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -111,6 +112,13 @@ void main() {
       saved.dispose();
     });
   });
+
+  // Twice: a turn left by the first test would never end in the second.
+  for (final time in ['first', 'second']) {
+    testWidgets('A free queue lets a file in at once, the $time time', (tester) async {
+      expect(await Thumbnails.of('a.png', bytes: Uint8List(0), side: 132), isNull);
+    }, timeout: const Timeout(Duration(seconds: 20)));
+  }
 
   testWidgets('A damaged file, a huge claim and a missing file have no picture', (tester) async {
     await tester.runAsync(() async {

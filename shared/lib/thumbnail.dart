@@ -57,7 +57,7 @@ class Thumbnails {
   static const room = 120, roomBytes = 24 << 20, side = 132, largeSide = 264;
   static final _kept = <String, ui.Image>{};
   static int _bytes = 0;
-  static Future<void> _turn = Future.value();
+  static Future<void>? _turn; // null while the queue is empty
 
   @visibleForTesting
   static (int, int) get kept => (_kept.length, _bytes);
@@ -118,6 +118,7 @@ class Thumbnails {
     } catch (_) {
       return null; // Moved, deleted or not readable: the icon stays.
     } finally {
+      if (identical(_turn, done.future)) _turn = null;
       done.complete();
     }
   }
