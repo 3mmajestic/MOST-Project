@@ -71,6 +71,7 @@ mixin FakeNetwork on MostHomeState {
   final blocked = <String>{};
   final networks = <String>{}; // the broadcast addresses of this device
   final ports = <FakePort>[];
+  int readings = 0;
 
   @override
   Future<void> startDiscovery() {
@@ -86,9 +87,14 @@ mixin FakeNetwork on MostHomeState {
   @override
   Future<void> refreshNetwork() async {}
   @override
-  Future<void> refreshTargets() async => update(() => broadcastTargets = {everyone, ...networks});
+  Future<void> refreshTargets() async {
+    readings++;
+    update(() => broadcastTargets = {everyone, ...networks});
+  }
+  // Without the addresses that dart:io leaves out.
   @override
-  Future<void> watchNetwork() async => noteNetwork(hasAddress: networks.isNotEmpty);
+  Future<void> watchNetwork() async =>
+      noteNetwork(hasAddress: networks.any((network) => !network.startsWith('169.254.')));
 }
 
 class _Session extends Fake implements Socket {
@@ -172,6 +178,30 @@ Future<void> staysVisible(WidgetTester tester, FakeNetwork app) async {
   app.broadcastTargets.remove('169.254.255.255');
   app.noteNetwork(hasAddress: false);
   expect(app.noNetwork, isTrue);
+
+  // Two computers joined by a cable: no change of address is noticed, and to
+  // read the new one Windows starts a program. Not every half minute, but
+  // before long.
+  final costly = costlyTargets;
+  addTearDown(() => costlyTargets = costly);
+  costlyTargets = true;
+  Future<void> halfMinutes(int count) async {
+    for (var i = 0; i < count; i++) {
+      app.wakeDiscovery(); // the address has rested
+      await tester.pump(const Duration(seconds: 3)); // and fails again
+      await tester.pump(const Duration(seconds: 1));
+    }
+  }
+  app.networks.clear();
+  await app.refreshTargets();
+  app.readings = 0;
+  await halfMinutes(8);
+  expect(app.noNetwork, isTrue);
+  expect(app.readings, 2);
+  app.networks.add('169.254.255.255');
+  await halfMinutes(4);
+  expect(app.ports.last.sent, contains('169.254.255.255'));
+  expect(app.noNetwork, isFalse);
 
   // Off means off.
   app.stopDiscovery();

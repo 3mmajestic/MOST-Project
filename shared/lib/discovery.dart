@@ -9,6 +9,8 @@ part of 'main.dart';
 
 // Replaced by tests.
 Future<RawDatagramSocket> Function({required bool broadcast}) bindDiscovery = _bindDiscovery;
+// Whether reading the broadcast addresses starts a program.
+bool costlyTargets = Platform.isWindows;
 
 Future<RawDatagramSocket> _bindDiscovery({required bool broadcast}) async {
   final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 45873, reuseAddress: false);
@@ -46,6 +48,7 @@ class DiscoveryPort extends Stream<RawSocketEvent> implements RawDatagramSocket 
   StreamSubscription<RawSocketEvent>? _listening;
   RawDatagramSocket _socket;
   DateTime? _reopenedAt;
+  int reopened = 0; // so many times
   bool _ready = false, _closed = false;
   final _resting = <String, DateTime>{};
   final _unsent = Queue<String>();
@@ -108,6 +111,7 @@ class DiscoveryPort extends Stream<RawSocketEvent> implements RawDatagramSocket 
         return;
       }
       _reopenedAt = _now();
+      reopened++;
       _attach(socket);
       _onReopened();
       return;
@@ -156,9 +160,10 @@ extension Discovery on MostHomeState {
     networkLog('UDP uruchomione na porcie ${port.port}');
     if (broadcastTargets.any(port.takes)) {
       announce();
-    } else if (!noNetwork || !Platform.isWindows) {
-      // Nobody to announce to: perhaps there is a new network by now. Windows
-      // starts a program to find out, so there only with an address.
+    } else if (!noNetwork || !costlyTargets || port.reopened % 4 == 0) {
+      // Nobody to announce to: perhaps there is a new network by now. Without
+      // an address Windows is asked every fourth time, so every two minutes:
+      // often enough for two computers joined by a cable, see noteNetwork.
       unawaited(refreshDiscovery());
     }
   }
