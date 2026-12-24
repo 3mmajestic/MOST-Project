@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
@@ -183,5 +184,36 @@ void main() {
     expect(jsonDecode(named.encode()),['plik.jpg',15,'sent','2026-01-01T00:00:00.000Z','Laptop']);
     expect(TransferEntry.decode(named.encode())!.device,'Laptop');
     expect(TransferEntry.decode('["a",1,"sent","2026-01-01T00:00:00.000Z","x\\u202Ey"]')!.device,isEmpty);
+  });
+  testWidgets('A received photo is shown only when saved, in its own colours', (tester) async {
+    SharedPreferences.setMockInitialValues({'onboarded': true, 'newsSeen': appVersion});
+    await tester.pumpWidget(const MaterialApp(home: MostHome()));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawColor(const Color(0xff3366cc), BlendMode.src);
+      Thumbnails.remember('content://saved/foto', await recorder.endRecording().toImage(60, 60));
+    });
+    final state = tester.state<MostHomeState>(find.byType(MostHome));
+    state.update(() {
+      state.connection = _PeerSocket();
+      state.approval.local = state.approval.remote = true;
+      state.page = 'transfer';
+      state.incomingName = 'foto.jpg';
+      state.transferTotal = state.transferBytes = 100;
+      state.transferPhase = 'receiving';
+      state.lastSavedPath = 'content://saved/foto';
+    });
+    await tester.pump();
+    expect(find.byType(FilePicture), findsNothing);
+    state.update(() => state.transferPhase = 'done');
+    for (var i = 0; i < 40 && find.byType(RawImage).evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    final picture = find.descendant(of: find.byType(FilePicture), matching: find.byType(RawImage));
+    expect(picture, findsOneWidget);
+    // The words of this tile are painted in one colour: a photo would be a black square.
+    expect(find.ancestor(of: picture, matching: find.byType(ShaderMask)), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

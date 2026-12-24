@@ -7,6 +7,7 @@ import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' show AppExitResponse, ImageFilter;
+import 'dart:ui' as ui show Codec, Image, ImageDescriptor, ImmutableBuffer;
 
 import 'package:cryptography/cryptography.dart';
 import 'package:webcrypto/webcrypto.dart' as native;
@@ -14,7 +15,8 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:ffi/ffi.dart' show StringUtf16Pointer, StringUtf8Pointer, Utf16, Utf8, Utf8Pointer, using;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, MethodChannel, SystemSound, SystemSoundType;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey,
+    MethodChannel, MissingPluginException, PlatformException, SystemSound, SystemSoundType;
 import 'package:window_manager/window_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -54,6 +56,8 @@ part 'transfer_flow.dart';
 part 'vault.dart';
 part 'folders.dart';
 part 'linux.dart';
+part 'thumbnail.dart';
+part 'clipboard.dart';
 part 'messages.dart';
 
 typedef _MessageBoxW = ffi.Int32 Function(
@@ -427,6 +431,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(pasteKey);
     final config = prefs;
     welcome = !(config?.getBool('onboarded') ?? !live);
     language = config?.getString('language') ?? (live ? 'auto' : 'pl');
@@ -478,7 +483,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       unawaited(removeOrphanParts(Directory(downloadDir), partials).catchError((Object _) => 0));
     }
     if (live) purgeTimer = Timer.periodic(const Duration(minutes: 30), (_) => unawaited(cleanPartials()));
-    // ZIPs of folders from earlier sessions.
+    // ZIPs of folders and pasted pictures from earlier sessions.
     if (live) unawaited(removeFolderPacks());
     showNews = live && !welcome && config?.getString('newsSeen') != ownVersion;
     riskPending = live && config?.getString('riskAccepted') != ownVersion;
@@ -514,6 +519,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   void dispose() {
     _qrRefresh?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(pasteKey);
     updates.dispose();
     purgeTimer?.cancel();
     sayGoodbye();
@@ -725,12 +731,13 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   // The other device of this session, for the history.
   String sessionName = '';
   bool get pickerBusy => picking || packing;
+  bool pasting = false; // clipboard.dart
   bool get historyOn => keepHistory;
   void pulse() {} // no haptics on a computer
   void pageOpened(String value) {}
   String get thisDevice => tr('Ten komputer', 'This computer');
-  String get dropHint => tr('Upuść tu pliki lub folder albo kliknij i wybierz.', 'Drop files or a folder here, or click to choose.');
-  String get deviceHint => tr('Upuść tu pliki, a polecą od razu do niego.', 'Drop files here to send them right away.');
+  String get dropHint => tr('Upuść pliki lub folder, wklej (Ctrl+V) albo kliknij.', 'Drop files or a folder, paste (Ctrl+V) or click.');
+  String get deviceHint => tr('Upuść lub wklej (Ctrl+V) pliki, a polecą od razu do niego.', 'Drop or paste (Ctrl+V) files to send them right away.');
   // A system dialog for the folder is open while an accepted file starts.
   bool get asksFolder => downloadDir.isEmpty && consent == null;
   String get folderWord => 'Folder';

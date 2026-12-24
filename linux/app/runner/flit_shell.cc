@@ -199,6 +199,153 @@ void NoticeClicked(GDBusConnection*, const gchar*, const gchar*, const gchar*, c
   if (id != 0 && id == last_notice) flit_shell_reveal();
 }
 
+// What Ctrl+V asks for: the paths of copied files, or a picture as PNG. Read
+// only when the app calls, and never kept here.
+constexpr guint kMostPaths = 1000;
+constexpr gsize kMostImage = 64 << 20;
+constexpr gint64 kMostPixels = 64 * 1000 * 1000;
+// The best first. PNG comes as it is; the others are turned into one. Without
+// GIF: a large one would stop the window for minutes, only to lose its animation.
+constexpr const char* kPictures[] = {"image/png", "image/bmp", "image/jpeg"};
+
+void Found(FlMethodCall* call, const char* kind, FlValue* value) {
+  g_autoptr(FlValue) result = fl_value_new_map();
+  fl_value_set_string_take(result, kind, value);
+  fl_method_call_respond_success(call, result, nullptr);
+}
+
+void Refuse(FlMethodCall* call, const char* code) {
+  fl_method_call_respond_error(call, code, nullptr, nullptr, nullptr);
+}
+
+void PngReceived(GtkClipboard*, GtkSelectionData* selection, gpointer data) {
+  g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
+  gint size = 0;
+  const guchar* bytes = gtk_selection_data_get_data_with_length(selection, &size);
+  if (bytes == nullptr || size <= 0) {
+    fl_method_call_respond_success(call, nullptr, nullptr);
+  } else if (static_cast<gsize>(size) > kMostImage) {
+    Refuse(call, "too-large");
+  } else {
+    Found(call, "image", fl_value_new_uint8_list(bytes, size));
+  }
+}
+
+// Comes before the loader takes memory for the pixels. Zero stops it there. The
+// newest systems decode in another program, which goes on: refused all the same.
+void SizeKnown(GdkPixbufLoader* loader, gint width, gint height, gpointer too_large) {
+  if (static_cast<gint64>(width) * height <= kMostPixels) return;
+  *static_cast<bool*>(too_large) = true;
+  gdk_pixbuf_loader_set_size(loader, 0, 0);
+}
+
+// Not gtk_clipboard_request_image, which decodes a picture of any size.
+void ImageReceived(GtkClipboard*, GtkSelectionData* selection, gpointer data) {
+  g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
+  gint length = 0;
+  const guchar* raw = gtk_selection_data_get_data_with_length(selection, &length);
+  if (raw == nullptr || length <= 0) {
+    fl_method_call_respond_success(call, nullptr, nullptr);
+    return;
+  }
+  // As the kind it was offered as. Chosen by the data, the decoder for GIF left
+  // out above would still read one that another program calls JPEG.
+  const char* kind = static_cast<const char*>(g_object_get_data(G_OBJECT(data), "kind"));
+  g_autoptr(GdkPixbufLoader) loader = gdk_pixbuf_loader_new_with_mime_type(kind, nullptr);
+  if (loader == nullptr) {
+    Refuse(call, "unreadable");
+    return;
+  }
+  bool too_large = false;
+  g_signal_connect(loader, "size-prepared", G_CALLBACK(SizeKnown), &too_large);
+  const bool written = gdk_pixbuf_loader_write(loader, raw, length, nullptr);
+  // A loader must be closed also after an error.
+  const bool whole = gdk_pixbuf_loader_close(loader, nullptr) && written;
+  GdkPixbuf* stored = whole ? gdk_pixbuf_loader_get_pixbuf(loader) : nullptr;
+  // A photo can lie on its side, with a note how to turn it. PNG has no such note.
+  g_autoptr(GdkPixbuf) image = stored == nullptr ? nullptr : gdk_pixbuf_apply_embedded_orientation(stored);
+  g_autofree gchar* bytes = nullptr;
+  gsize size = 0;
+  if (too_large) {
+    Refuse(call, "too-large");
+  } else if (image == nullptr || !gdk_pixbuf_save_to_buffer(image, &bytes, &size, "png", nullptr,
+                                                            "compression", "3", nullptr)) {
+    Refuse(call, "unreadable");
+  } else if (size > kMostImage) {
+    Refuse(call, "too-large");
+  } else {
+    Found(call, "image", fl_value_new_uint8_list(reinterpret_cast<const uint8_t*>(bytes), size));
+  }
+}
+
+// GTK clears the place where answers arrive right after it calls back. A question
+// asked inside a callback can lose its answer to that, so each one waits a turn.
+GtkClipboard* Board() { return gtk_clipboard_get(GDK_SELECTION_CLIPBOARD); }
+
+gboolean AskImage(gpointer data) {
+  const char* kind = static_cast<const char*>(g_object_get_data(G_OBJECT(data), "kind"));
+  gtk_clipboard_request_contents(Board(), gdk_atom_intern_static_string(kind),
+                                 kind == kPictures[0] ? PngReceived : ImageReceived, data);
+  return G_SOURCE_REMOVE;
+}
+
+void LookForImage(GtkClipboard*, GdkAtom* kinds, gint count, gpointer data) {
+  for (const char* kind : kPictures) {
+    for (gint i = 0; kinds != nullptr && i < count; i++) {
+      if (kinds[i] != gdk_atom_intern_static_string(kind)) continue;
+      g_object_set_data(G_OBJECT(data), "kind", const_cast<char*>(kind));
+      g_idle_add(AskImage, data);
+      return;
+    }
+  }
+  g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
+  fl_method_call_respond_success(call, nullptr, nullptr);
+}
+
+gboolean AskAgain(gpointer data) {
+  gtk_clipboard_request_targets(Board(), LookForImage, data);
+  return G_SOURCE_REMOVE;
+}
+
+void FilesReceived(GtkClipboard*, gchar** uris, gpointer data) {
+  g_autoptr(FlValue) paths = fl_value_new_list();
+  guint found = 0;
+  const guint count = uris == nullptr ? 0 : g_strv_length(uris);
+  for (guint i = 0; i < count && count <= kMostPaths; i++) {
+    g_autoptr(GFile) file = g_file_new_for_uri(uris[i]);
+    // Also a place opened over the network or a phone, when it is mounted.
+    g_autofree gchar* path = g_file_get_path(file);
+    const bool usable = path != nullptr && g_utf8_validate(path, -1, nullptr);
+    if (path != nullptr) found++;
+    // An empty path makes the app say that a file cannot be opened, instead
+    // of leaving it out without a word.
+    fl_value_append_take(paths, fl_value_new_string(usable ? path : ""));
+  }
+  if (count > kMostPaths) {
+    g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
+    Refuse(call, "too-many");
+  } else if (found == 0) {
+    // Only web addresses, for example of a picture copied in a browser.
+    g_idle_add(AskAgain, data);
+  } else {
+    g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
+    Found(call, "paths", fl_value_ref(paths));
+  }
+}
+
+gboolean AskFiles(gpointer data) {
+  gtk_clipboard_request_uris(Board(), FilesReceived, data);
+  return G_SOURCE_REMOVE;
+}
+
+void LookForFiles(GtkClipboard* board, GdkAtom* kinds, gint count, gpointer data) {
+  if (kinds != nullptr && gtk_targets_include_uri(kinds, count)) {
+    g_idle_add(AskFiles, data);
+  } else {
+    LookForImage(board, kinds, count, data);
+  }
+}
+
 void Called(FlMethodChannel*, FlMethodCall* call, gpointer) {
   const gchar* name = fl_method_call_get_name(call);
   FlValue* argument = fl_method_call_get_args(call);
@@ -207,6 +354,8 @@ void Called(FlMethodChannel*, FlMethodCall* call, gpointer) {
     Answer(call, type == FL_VALUE_TYPE_INT && Configure(fl_value_get_int(argument)));
   } else if (strcmp(name, "notice") == 0 && type == FL_VALUE_TYPE_STRING) {
     Notify(call, fl_value_get_string(argument));
+  } else if (strcmp(name, "clipboard") == 0) {
+    gtk_clipboard_request_targets(Board(), LookForFiles, g_object_ref(call));
   } else {
     fl_method_call_respond_not_implemented(call, nullptr);
   }

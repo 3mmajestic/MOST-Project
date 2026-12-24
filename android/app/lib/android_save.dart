@@ -10,6 +10,7 @@ extension AndroidSave on IncomingFile {
     required String expectedHash,
     required bool Function() active,
     bool keepWhenCancelled = false,
+    bool picture = false,
   }) async {
     var leave = false;
     try {
@@ -23,6 +24,13 @@ extension AndroidSave on IncomingFile {
         'sha256': expectedHash,
       });
       leave = saved == null && keepWhenCancelled && staged != null && active();
+      // Only the system can open the saved file, so its small picture is made
+      // from the checked copy, before that is removed.
+      if (picture && saved != null && canPreview(name, size)) {
+        final image = await Thumbnails.within(const Duration(seconds: 3), (wanted) => Thumbnails.of(name,
+          path: staged?.path, bytes: staged == null ? bytes : null, side: Thumbnails.largeSide, wanted: wanted));
+        if (image != null) Thumbnails.remember(saved, image);
+      }
       return saved;
     } finally {
       if (!leave) await discard();
