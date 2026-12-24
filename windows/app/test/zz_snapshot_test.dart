@@ -46,8 +46,10 @@ Future<void> _fonts() async {
 }
 
 class _Peer extends Fake implements Socket {
+  _Peer([this.host = '192.168.1.24']);
+  final String host;
   @override
-  InternetAddress get remoteAddress => InternetAddress('192.168.1.24');
+  InternetAddress get remoteAddress => InternetAddress(host);
   @override
   void destroy() {}
 }
@@ -87,6 +89,49 @@ void _sending(MostHomeState s) {
   _linked(s);
   s.batch = [for (final name in ['wakacje.zip', 'raport-2026.pdf', 'zdjecie z wycieczki.jpg', 'lista.txt'])
     PlatformFile(name: name, size: 50331648)];
+  s.batchSent = 1;
+  s.outgoingName = 'raport-2026.pdf';
+  s.transferPhase = 'sending';
+  s.transferTotal = 50331648;
+  s.transferBytes = 32505856;
+  s.meter..sample(1000, 12000000)..sample(2000, 24500000);
+}
+
+// The same files for three devices. The first has them all and the second is
+// getting them; [over]: the last one did not want them.
+void _several(MostHomeState s, {bool over = false, bool code = false}) {
+  _nearby(s);
+  final files = [
+    PlatformFile(name: 'wakacje.zip', path: 'a', size: 60331648),
+    PlatformFile(name: 'raport-2026.pdf', path: 'b', size: 50331648),
+    PlatformFile(name: 'zdjecie.jpg', path: 'c', size: 3200000),
+  ];
+  Stop to(String id, Glyph glyph) {
+    final (name, address, _) = s.peers[id]!;
+    return Stop(id, address, PeerLook(name, glyph, toneBook.of(name)), files, null);
+  }
+  final job = Delivery([to('a', Glyph.laptop), to('b', Glyph.phone), to('c', Glyph.computer)], files, null);
+  s.delivery = job;
+  job.stops.first..state = StopState.done ..files.clear();
+  final now = job.stops[1];
+  if (over) {
+    now..state = StopState.done ..files.clear();
+    job.stops.last..state = StopState.failed ..reason = 'Odbiorca odrzucił plik';
+    return;
+  }
+  job..moving = true ..current = now;
+  now.state = StopState.active;
+  s.connection = _Peer(now.address);
+  if (code) {
+    s.verificationCode = '4F2A91C7D03E7B58';
+    s.approveSession = () async {};
+    s.peerIdentity = PeerIdentity('AAAA', 'A1B2 C3D4 E5F6 0718 9A0B');
+    return;
+  }
+  now.files.removeAt(0);
+  s.approval.local = s.approval.remote = true;
+  s.sendFrame = (_) async {};
+  s.batch = files;
   s.batchSent = 1;
   s.outgoingName = 'raport-2026.pdf';
   s.transferPhase = 'sending';
@@ -195,6 +240,13 @@ void main() {
     '20_news': (const Size(1280, 1100), (s) { _nearby(s); s.showNews = true; }),
     '21_text_out': (wide, (s) { _nearby(s); s.composingText = true; }),
     '22_light_start': (wide, (s) { _nearby(s); s.appearance = 'light'; }),
+    '36_mark': (wide, (s) { _nearby(s); _files(s); s.marked.addAll(['a', 'b']); }),
+    '37_mark_small': (const Size(440, 640), (s) { _nearby(s); _files(s); s.marked.addAll(['a', 'b']); }),
+    '38_several': (wide, (s) { _several(s); s.page = 'several'; }),
+    '39_several_code': (wide, (s) { _several(s, code: true); s.page = 'several'; }),
+    '40_several_over': (wide, (s) { _several(s, over: true); s.page = 'several'; }),
+    '41_several_small': (const Size(440, 640), (s) { _several(s); s.page = 'several'; }),
+    '42_several_start': (wide, _several),
     '23_light_device': (wide, (s) { _linked(s); s.appearance = 'light'; s.page = 'device'; }),
   };
 

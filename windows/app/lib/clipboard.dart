@@ -60,11 +60,11 @@ extension Pasting on MostHomeState {
   }
 
   Future<void> pasteFiles() async {
-    if (pasting || pickerBusy || decisionPending || connecting) return;
+    if (pasting || pickerBusy || decisionPending || connecting && !delivering) return;
     final link = connection, page = shownPage;
     final session = page == 'device' || page == 'transfer';
     // The page may change while another program hands over its clipboard.
-    bool same() => mounted && _pasteHere && shownPage == page && identical(connection, link);
+    bool same() => mounted && _pasteHere && shownPage == page && (delivering || identical(connection, link));
     pasting = true;
     try {
       Object? found, missing;

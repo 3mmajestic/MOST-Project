@@ -16,8 +16,10 @@ class _Udp extends Fake implements RawDatagramSocket {
 }
 
 class _Peer extends Fake implements Socket {
+  _Peer([this.host = '192.168.1.182']);
+  final String host;
   @override
-  InternetAddress get remoteAddress => InternetAddress('192.168.1.182');
+  InternetAddress get remoteAddress => InternetAddress(host);
   @override
   void destroy() {}
 }
@@ -80,6 +82,49 @@ void _linked(MostHomeState s) {
     TransferEntry('muzyka.mp3', 9317440, true, DateTime(2026, 12, 18, 9, 5), device: 'Pixel 9'),
   ]);
   s.sentFiles[s.recent.first] = PlatformFile(name: 'wakacje.zip', path: '/x', size: 1);
+}
+
+// The same files for three devices. The first has them all and the second is
+// getting them; [over]: the last one did not want them.
+void _several(MostHomeState s, {bool over = false, bool code = false}) {
+  _nearby(s);
+  final files = [
+    PlatformFile(name: 'wakacje.zip', path: 'a', size: 60331648),
+    PlatformFile(name: 'raport-2026.pdf', path: 'b', size: 50331648),
+    PlatformFile(name: 'zdjecie.jpg', path: 'c', size: 3200000),
+  ];
+  Stop to(String id, Glyph glyph) {
+    final (name, address, _) = s.peers[id]!;
+    return Stop(id, address, PeerLook(name, glyph, toneBook.of(name)), files, null);
+  }
+  final job = Delivery([to('a', Glyph.laptop), to('b', Glyph.phone), to('c', Glyph.computer)], files, null);
+  s.delivery = job;
+  job.stops.first..state = StopState.done ..files.clear();
+  final now = job.stops[1];
+  if (over) {
+    now..state = StopState.done ..files.clear();
+    job.stops.last..state = StopState.failed ..reason = 'Odbiorca odrzucił plik';
+    return;
+  }
+  job..moving = true ..current = now;
+  now.state = StopState.active;
+  s.connection = _Peer(now.address);
+  if (code) {
+    s.verificationCode = '4F2A91C7D03E7B58';
+    s.approveSession = () async {};
+    s.peerIdentity = PeerIdentity('AAAA', 'A1B2 C3D4 E5F6 0718 9A0B');
+    return;
+  }
+  now.files.removeAt(0);
+  s.approval.local = s.approval.remote = true;
+  s.sendFrame = (_) async {};
+  s.batch = files;
+  s.batchSent = 1;
+  s.outgoingName = 'raport-2026.pdf';
+  s.transferPhase = 'sending';
+  s.transferTotal = 50331648;
+  s.transferBytes = 32505856;
+  s.meter..sample(1000, 12000000)..sample(2000, 24500000);
 }
 
 void main() {
@@ -244,6 +289,14 @@ void main() {
     }),
     '46_english': (phone, (s) { _nearby(s); _files(s); s.language = 'en'; }),
     '47_text_waits': (phone, (s) { _nearby(s); s.waitingText = 'https://example.com'; }),
+    '48_mark': (phone, (s) { _nearby(s); _files(s); s.marked.addAll(['a', 'b']); }),
+    '49_mark_small': (const Size(320, 568), (s) { _nearby(s); _files(s); s.marked.addAll(['a', 'b']); }),
+    '50_several': (phone, (s) { _several(s); s.page = 'several'; }),
+    '51_several_over': (phone, (s) { _several(s, over: true); s.page = 'several'; }),
+    '52_several_small': (const Size(320, 568), (s) { _several(s); s.page = 'several'; }),
+    '53_several_side': (const Size(860, 400), (s) { _several(s); s.page = 'several'; }),
+    '54_several_start': (phone, _several),
+    '55_several_tablet': (const Size(1100, 760), (s) { _several(s, over: true); s.page = 'several'; }),
     '32_transferdiag': (const Size(412, 1300), (s) {
       s.page = 'transferdiag';
       s.transferDiag.records.add(TransferRecord(sent: false, size: 1326291000, at: DateTime(2026, 12, 17))

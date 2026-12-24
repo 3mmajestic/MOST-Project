@@ -140,6 +140,13 @@ extension DesktopActions on MostHomeState {
 
   // [read] gives the files once it is clear that they can go there.
   Future<void> _give(Future<List<PlatformFile>?> Function() read, {String? peer, bool session = false}) async {
+    // Files on their way to several devices: these wait for a tap of their own.
+    if (delivering) {
+      if (pickerBusy) return;
+      final selection = await read();
+      if (selection != null && mounted) addFiles(selection);
+      return;
+    }
     if (pickerBusy || decisionPending || connecting) return;
     putAway();
     final sending = sendingNow;

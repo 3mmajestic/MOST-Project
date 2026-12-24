@@ -16,6 +16,7 @@ extension SessionFlow on MostHomeState {
   // Settings → Security → "New identity key": a new key, and no device is
   // trusted any more (trust.dart).
   Future<void> newIdentity() async {
+    stopDelivery();
     if (connection != null) disconnectConnection(reason: 'Rozłączono: nowy klucz tożsamości');
     await identities.renew();
     await trust.restart(identities.trustKey);
@@ -258,7 +259,7 @@ extension SessionFlow on MostHomeState {
     final asked = !codeHeld;
     codeHeld = false;
     sessionName = sessionPeer.name;
-    if (asked || shownPage == 'link') _enter('device');
+    if (!delivering && (asked || shownPage == 'link')) _enter('device');
   }
 
   // Text sharing (text_share.dart). A text never replaces one that is still
@@ -315,7 +316,7 @@ extension SessionFlow on MostHomeState {
         peerName: incomingTextFrom.isEmpty ? sessionPeer.name : incomingTextFrom, text: text, waiting: textQueue.length,
         onCopy: () => unawaited(copyIncomingText()), onClose: closeIncomingText);
     }
-    final linked = verified && sendFrame != null;
+    final linked = verified && sendFrame != null && !delivering;
     return TextComposer(english: english, peerName: linked ? sessionPeer.name : null,
       draft: textDraft, onDraft: (value) => textDraft = value,
       onSend: linked ? sendText : keepText, onFile: sendTextFile, onClose: () => closeComposer(discard: true));
@@ -342,7 +343,7 @@ extension SessionFlow on MostHomeState {
   // so the recipient is asked first.
   Future<bool> sendTextFile(String text) async {
     Future<void> choose() async => addFiles([textAsFile(text, english: english)]);
-    if (!verified || sendFrame == null) {
+    if (!verified || sendFrame == null || delivering) {
       await choose();
       update(showQueue);
     } else if (sendingNow) {
@@ -366,7 +367,7 @@ extension SessionFlow on MostHomeState {
     final count = text.characters.length;
     securityLog.add(SecurityLevel.info, 'Wysłano tekst (${lettersWord(count, false)}), zaszyfrowany AES-256-GCM',
         'Sent a text (${lettersWord(count, true)}), encrypted with AES-256-GCM');
-    if (mounted) error('Tekst wysłany');
+    if (mounted && !delivering) error('Tekst wysłany');
     return true;
   }
   Future<void> copyIncomingText() async {

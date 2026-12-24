@@ -1,0 +1,704 @@
+// Not a test itself: devices that receive, and what happens when the same
+// files go to several of them, for several_test.dart of each app. A device
+// here speaks the real protocol (keys, identity, approval, encrypted frames)
+// and has its habit: one takes everything, one says no, one is busy, one is
+// gone in the middle of a file, one runs an older version.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:most/main.dart';
+
+import 'attacker.dart' show until;
+import 'clean.dart';
+
+enum Habit {
+  takes, // saves everything
+  refuses, // answers "no"
+  full, // has no room for the file
+  busy, // is connected to another device: closes at once
+  vanishes, // its network goes away in the middle of a file
+  unsure, // saves the file, and goes away before it says so
+  cancels, // stops the transfer in the middle
+  older, // one file in each connection, no lists
+  ancient, // the handshake of MOST 0.1.24
+  asks, // the question about the file stays on its screen
+  silent, // takes the connection and says nothing
+  offers, // offers a file of its own at the same moment
+}
+
+class Receiver {
+  Receiver._(this.name, this._server, this._identity, this.peer, this.habit) {
+    _server.listen((socket) => unawaited(_serve(socket)));
+  }
+  final String name;
+  final ServerSocket _server;
+  final DeviceIdentity _identity;
+  final PeerIdentity peer;
+  Habit habit;
+
+  final saved = <String, Uint8List>{};
+  final texts = <String>[], offered = <String>[], refused = <String>[], errors = <Object>[];
+  final starts = <int>[]; // the offset at which each file started here
+  bool cancelled = false; // the app said that it stops
+  int sessions = 0;
+  void Function()? onChunk, onEnd;
+  Socket? _open;
+
+  final _kept = <String, Uint8List>{}; // interrupted parts, by the hash of the file
+  final _data = BytesBuilder();
+  Map<String, dynamic> _offer = const {};
+
+  // Each has an address of its own, like in a real network. The numbers are
+  // loopback addresses, so nothing leaves this computer.
+  static Future<Receiver> start(String name, int number, Habit habit) async {
+    final identity = await DeviceIdentity.fromSeed(List<int>.filled(32, number));
+    final peer = PeerIdentity(base64Encode(identity.publicKey), await identityFingerprint(identity.publicKey));
+    return Receiver._(name, await ServerSocket.bind('127.0.0.$number', 0), identity, peer, habit);
+  }
+
+  String get address => _server.address.address;
+  int get port => _server.port;
+  bool get connected => _open != null;
+
+  Future<void> close() async {
+    _open?.destroy();
+    await _server.close();
+  }
+
+  Future<void> _serve(Socket socket) async {
+    // The app closes first most of the time: that is no error of the test.
+    socket.done.ignore();
+    sessions++;
+    _open = socket;
+    final frames = StreamIterator(transferFrames(socket));
+    try {
+      await _session(socket, frames);
+    } on SocketException {
+      // The app closed the connection.
+    } catch (error) {
+      errors.add(error);
+    } finally {
+      socket.destroy();
+      if (identical(_open, socket)) _open = null;
+      await frames.cancel();
+    }
+  }
+
+  Future<void> _session(Socket socket, StreamIterator<TransferFrame> frames) async {
+    Future<String?> nextLine() async => await frames.moveNext() ? frames.current.text : null;
+    if (habit == Habit.busy) return;
+    if (habit == Habit.silent) {
+      while (await frames.moveNext()) {}
+      return;
+    }
+    if (habit == Habit.ancient) {
+      await nextLine();
+      socket.writeln('MOST2-key ${base64Encode(List<int>.filled(32, 9))}');
+      await nextLine();
+      return;
+    }
+    final keys = await exchangeKeys(initiator: false, nextLine: nextLine, sendLine: socket.writeln, active: () => true);
+    if (keys == null) return;
+    final secure = await SecureSession.start(keys, initiator: false);
+    final app = await exchangeIdentity(initiator: false, shared: keys.shared, transcript: keys.transcript,
+        own: _identity, nextLine: nextLine, sendLine: socket.writeln, active: () => true);
+    if (app == null) return;
+    socket.writeln(await secure.approvalLine());
+    if (!await frames.moveNext()) return;
+    await secure.readApproval(frames.current);
+    Future<void> send(Map<String, dynamic> message) async {
+      socket.add(await secure.seal(message, binaryChunks: false));
+      await socket.flush();
+    }
+
+    if (habit == Habit.offers) {
+      final hash = base64Encode((await Sha256().hash(const [])).bytes);
+      await send({'type': 'offer', 'name': 'odwrotnie.txt', 'size': 0, 'hash': hash, 'repeat': true});
+    }
+    while (await frames.moveNext()) {
+      if (!await _handle(await secure.open(frames.current), send)) return;
+    }
+  }
+
+  // False when this device ends the connection.
+  Future<bool> _handle(Map<String, dynamic> message, Future<void> Function(Map<String, dynamic>) send) async {
+    switch (message['type']) {
+      case 'text':
+        texts.add(message['text'] as String);
+      case 'reject':
+        refused.add('${message['reason']}');
+      case 'cancel':
+        cancelled = true;
+        return false;
+      case 'offer':
+        await _answer(message, send);
+      case 'chunk':
+        final data = message['data'];
+        expect(message['offset'], _data.length);
+        _data.add(data is Uint8List ? data : base64Decode(data as String));
+        onChunk?.call();
+        if (habit == Habit.vanishes) {
+          _kept[_offer['hash'] as String] = _data.takeBytes();
+          return false;
+        }
+        if (habit == Habit.cancels) {
+          await send({'type': 'cancel'});
+          return false;
+        }
+      case 'end':
+        final content = _data.takeBytes();
+        expect(content.length, _offer['size']);
+        expect(base64Encode((await Sha256().hash(content)).bytes), _offer['hash']);
+        saved[_offer['name'] as String] = content;
+        onEnd?.call();
+        if (habit == Habit.unsure) return false;
+        await send({'type': 'complete', if (habit != Habit.older) 'repeat': true});
+      default:
+        errors.add('Unexpected message: ${message['type']}');
+    }
+    return true;
+  }
+
+  Future<void> _answer(Map<String, dynamic> offer, Future<void> Function(Map<String, dynamic>) send) async {
+    offered.add(offer['name'] as String);
+    if (habit == Habit.asks) return;
+    if (habit == Habit.refuses || habit == Habit.full) {
+      await send({'type': 'reject', if (habit == Habit.full) 'reason': 'space'});
+      return;
+    }
+    _offer = offer;
+    _data.clear();
+    if (habit == Habit.older) {
+      starts.add(0);
+      await send({'type': 'accept'});
+      return;
+    }
+    final part = _kept.remove(offer['hash']);
+    if (part != null) _data.add(part);
+    starts.add(_data.length);
+    await send({'type': 'accept', 'binary64': true, 'resume': true, if (part != null) 'from': part.length});
+  }
+}
+
+// Leads a connection to the device with that address. The port of the app is
+// never used: a Flit that runs on this computer may listen there.
+class _Network extends IOOverrides {
+  _Network(this.devices);
+  final List<Receiver> devices;
+
+  @override
+  Future<Socket> socketConnect(host, int port,
+      {sourceAddress, int sourcePort = 0, Duration? timeout}) async {
+    for (final device in devices) {
+      if (device.address == host) return super.socketConnect(host, device.port, timeout: timeout);
+    }
+    throw const SocketException('No such device in this test');
+  }
+}
+
+// The app under test, the devices around it, and files to send.
+class Around {
+  Around(this.tester, this.app, this._folder);
+  final WidgetTester tester;
+  final MostHomeState app;
+  final Directory _folder;
+  final devices = <Receiver>[];
+  final contents = <String, Uint8List>{};
+
+  // [known]: trusted, so nobody has to compare a code.
+  Future<Receiver> device(String name, {Habit habit = Habit.takes, bool known = true}) async {
+    final device = await Receiver.start(name, devices.length + 2, habit);
+    devices.add(device);
+    if (known) app.trust.remember(device.peer, name);
+    show(device);
+    return device;
+  }
+
+  // [id]: another one after Flit was started again on the device.
+  void show(Receiver device, {String? id}) =>
+      app.update(() => app.peers[id ?? device.name] = (device.name, device.address, DateTime.now()));
+
+  Future<PlatformFile> file(String name, int size) async {
+    final content = Uint8List.fromList(List<int>.generate(size, (i) => (i * 7 + (i >> 8) + name.length) & 255));
+    contents[name] = content;
+    final file = await File('${_folder.path}${Platform.pathSeparator}$name').writeAsBytes(content);
+    return PlatformFile(name: name, size: size, path: file.path);
+  }
+
+  Future<List<PlatformFile>> choose(Map<String, int> sizes) async {
+    final files = [for (final MapEntry(key: name, value: size) in sizes.entries) await file(name, size)];
+    app.addFiles(files);
+    return files;
+  }
+
+  Delivery get job => app.delivery!;
+  Stop stop(Receiver device) => job.stops.firstWhere((stop) => stop.look.name == device.name);
+  void send(List<Receiver> to) => app.deliver([for (final device in to) device.name]);
+  Future<void> over([String what = 'delivery']) => until(what, app, () => !app.delivering);
+
+  Finder key(String name) => find.byKey(ValueKey(name));
+  Future<void> look() => tester.pump(const Duration(milliseconds: 500));
+  Future<void> tap(String name) async {
+    await look();
+    await tester.ensureVisible(key(name));
+    await tester.tap(key(name));
+    await look();
+  }
+
+  void expectSaved(Receiver device, [Iterable<String>? names]) {
+    expect(device.saved.keys, unorderedEquals(names ?? contents.keys), reason: device.name);
+    for (final MapEntry(key: name, value: content) in device.saved.entries) {
+      expect(content, contents[name], reason: '$name on ${device.name}');
+    }
+  }
+}
+
+const _enough = 1536 * 1024; // many frames, and more than resumeMinimumBytes
+
+// [mount] shows the app with its history on and as if it were visible in the
+// network, but without real discovery.
+void severalScenarios(Future<MostHomeState> Function(WidgetTester tester) mount) {
+  void scenario(String what, Future<void> Function(Around all) body) {
+    testWidgets('Several devices: $what', (tester) async {
+      final app = await mount(tester);
+      await tester.runAroundDevices(app, body);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  scenario('all get the text and the files, one after another', (all) async {
+    final app = all.app;
+    final salon = await all.device('Laptop salon'), biuro = await all.device('Komputer biuro'),
+        phone = await all.device('Telefon Oli');
+    final files = await all.choose({'pusty.txt': 0, 'umowa.pdf': 70000, 'film.mp4': 900000});
+    app.putText('Kod do drzwi: 4512');
+    all.send([salon, biuro, phone]);
+    expect(app.delivering, isTrue);
+    expect(app.shownPage, 'several');
+    expect(app.waitingNow, isNull); // nothing goes out twice
+    // A second tap, a tap on a device and "Send again" change nothing now.
+    app.deliver(['Laptop salon', 'Komputer biuro']);
+    await app.openDevice('Telefon Oli');
+    var level = 0.0, together = 0;
+    await until('delivery', app, () {
+      expect(app.severalLevel, greaterThanOrEqualTo(level));
+      level = app.severalLevel;
+      together = [together, all.devices.where((device) => device.connected).length].reduce((a, b) => a > b ? a : b);
+      return !app.delivering;
+    });
+    expect(all.job.complete, isTrue);
+    expect(app.severalLevel, 1);
+    expect(together, 1);
+    for (final device in all.devices) {
+      all.expectSaved(device);
+      expect(device.offered, [for (final file in files) file.name]);
+      expect(device.texts, ['Kod do drzwi: 4512']);
+      expect(device.sessions, 1);
+    }
+    expect(app.connection, isNull);
+    expect(app.files, isEmpty);
+    expect([for (final entry in app.recent.reversed) (entry.device, entry.filename)],
+        [for (final device in all.devices) for (final file in files) (device.name, file.name)]);
+    app.goBack(); // everything arrived: nothing is left to decide
+    expect((app.delivery, app.shownPage), (null, ''));
+    expect(app.waitingNow, isNull);
+  });
+
+  scenario('a problem with one does not stop the others, and only the rest is tried again', (all) async {
+    final app = all.app;
+    final refuses = await all.device('Odmawia', habit: Habit.refuses), full = await all.device('Bez miejsca', habit: Habit.full),
+        busy = await all.device('Zajęty', habit: Habit.busy), gone = await all.device('Znika', habit: Habit.vanishes),
+        unsure = await all.device('Nie potwierdza', habit: Habit.unsure), cancels = await all.device('Przerywa', habit: Habit.cancels),
+        older = await all.device('Starszy', habit: Habit.older), ancient = await all.device('Dawny', habit: Habit.ancient),
+        good = await all.device('Dobry');
+    await all.choose({'duży.bin': _enough, 'mały.txt': 100});
+    all.send(all.devices);
+    await all.over();
+    // The longer sentence comes after the first megabyte.
+    expect(all.stop(gone).reason, startsWith('Połączenie zostało przerwane'));
+    expect({for (final device in all.devices) device.name: (all.stop(device).state, all.stop(device).reason.split('. Wyślij').first)}, {
+      'Odmawia': (StopState.failed, 'Odbiorca odrzucił plik'),
+      'Bez miejsca': (StopState.failed, 'Odbiorca ma za mało wolnego miejsca na ten plik'),
+      'Zajęty': (StopState.failed,
+          'Drugie urządzenie nie przyjęło połączenia. Może być połączone z innym. Rozłącz je tam albo spróbuj za chwilę.'),
+      'Znika': (StopState.failed, 'Połączenie zostało przerwane'),
+      'Nie potwierdza': (StopState.failed, 'Nie otrzymano potwierdzenia zapisu'),
+      'Przerywa': (StopState.failed, 'Odbiorca anulował transfer'),
+      'Starszy': (StopState.failed, 'To urządzenie ma starszą wersję Flita: jeden plik na raz. Ponów, aby wysłać resztę.'),
+      'Dawny': (StopState.failed, 'Druga strona ma starszą wersję (dawniej MOST). Zaktualizuj aplikację na obu urządzeniach.'),
+      'Dobry': (StopState.done, ''),
+    });
+    expect([for (final device in all.devices) if (all.stop(device).unsure) device.name], ['Nie potwierdza']);
+    all.expectSaved(good);
+    all.expectSaved(older, ['duży.bin']);
+    expect(app.waitingNow, isNull); // one has it all, so the files do not come back
+    app.goBack(); // the start screen keeps the way back to it
+    expect(app.shownPage, '');
+    expect(app.delivery, isNotNull);
+
+    // "Try the rest again" after the problems are gone.
+    for (final device in all.devices) {
+      device.habit = device == older ? Habit.older : Habit.takes;
+    }
+    app.retry(all.job.stops);
+    await all.over('second time');
+    expect(all.job.complete, isTrue);
+    all.devices.forEach(all.expectSaved);
+    expect(good.sessions, 1);
+    for (final device in [refuses, full, busy, gone, unsure, cancels, ancient]) {
+      expect(device.sessions, 2, reason: device.name);
+    }
+    expect(older.offered, ['duży.bin', 'mały.txt']); // the first file stayed where it was
+    expect(gone.starts.first, 0);
+    expect(gone.starts[1], greaterThan(0)); // it went on from the part that was there
+  });
+
+  scenario('new devices wait for the ones that are known, and ask for the code', (all) async {
+    final app = all.app;
+    final fresh = await all.device('Nowy', known: false), known = await all.device('Znany'),
+        open = await all.device('Połączony', known: false);
+    app.selectedPeer = 'Połączony';
+    await app.connectPeer();
+    await until('code', app, () => app.approveSession != null && app.verificationCode != null);
+    await app.approveSession!();
+    await until('session', app, () => app.verified && app.sendFrame != null);
+    await all.choose({'a.txt': 10});
+    all.send([fresh, known, open]);
+    expect([for (final stop in all.job.stops) stop.look.name], ['Połączony', 'Znany', 'Nowy']);
+    await until('question about the code', app, () => app.job?.current?.look.name == 'Nowy' && app.asksCode);
+    expect(open.sessions, 1); // the open session was used
+    all.expectSaved(open);
+    all.expectSaved(known);
+    expect(fresh.offered, isEmpty);
+    await app.approveSession!();
+    await all.over();
+    expect(all.job.complete, isTrue);
+    all.expectSaved(fresh);
+  });
+
+  scenario('one can be left out: in the middle, before its turn, while it asks or says nothing', (all) async {
+    final app = all.app;
+    final middle = await all.device('W połowie'), asks = await all.device('Pyta', habit: Habit.asks),
+        silent = await all.device('Milczy', habit: Habit.silent), later = await all.device('Później'),
+        good = await all.device('Dobry');
+    await all.choose({'duży.bin': _enough * 2, 'mały.txt': 100});
+    middle.onChunk = () {
+      middle.onChunk = null;
+      expect(app.transferPhase, 'sending');
+      app.pauseSending();
+      expect(app.paused, isTrue);
+      app.skip(all.stop(middle));
+    };
+    all.send(all.devices);
+    app.skip(all.stop(later));
+    await until('offer', app, () => asks.offered.isNotEmpty && app.transferPhase == 'offered');
+    expect(middle.cancelled, isTrue);
+    expect(middle.saved, isEmpty);
+    app.skip(all.stop(asks));
+    await until('connection', app, () => silent.sessions == 1 && app.connection != null);
+    app.skip(all.stop(silent));
+    await all.over();
+    expect([for (final stop in all.job.stops) stop.state],
+        [StopState.skipped, StopState.skipped, StopState.skipped, StopState.skipped, StopState.done]);
+    expect(later.sessions, 0);
+    expect(asks.offered, ['duży.bin']);
+    all.expectSaved(good);
+    // One of them after all.
+    app.retry([all.stop(later)]);
+    await all.over('second time');
+    all.expectSaved(later);
+    expect(all.job.count(StopState.skipped), 3);
+  });
+
+  scenario('left out a moment too late is still sent', (all) async {
+    final app = all.app;
+    final late = await all.device('Prawie'), good = await all.device('Dobry');
+    await all.choose({'a.txt': 100});
+    late.onEnd = () => app.skip(all.stop(late));
+    all.send([late, good]);
+    await all.over();
+    expect(all.job.complete, isTrue);
+  });
+
+  scenario('stopped: what nobody got waits on the list again', (all) async {
+    final app = all.app;
+    final asks = await all.device('Pyta', habit: Habit.asks), later = await all.device('Później');
+    final files = await all.choose({'a.txt': 10, 'b.txt': 20});
+    app.putText('Notatka');
+    all.send([asks, later]);
+    await until('offer', app, () => asks.offered.isNotEmpty);
+    app.addFiles([await all.file('c.txt', 5)]); // chosen meanwhile, for later
+    app.stopDelivery();
+    await all.over();
+    expect(all.job.count(StopState.skipped), 2);
+    expect(later.sessions, 0);
+    app.closeDelivery();
+    expect(app.delivery, isNull);
+    expect(app.shownPage, '');
+    expect([for (final file in app.files) file.name], ['c.txt', 'a.txt', 'b.txt']);
+    expect(app.files.skip(1), [for (final file in files) same(file)]);
+    // The text already reached the first one, so it does not come back.
+    expect(asks.texts, ['Notatka']);
+    expect(app.waitingText, isNull);
+  });
+
+  scenario('a text alone', (all) async {
+    final app = all.app;
+    final salon = await all.device('Laptop salon'), busy = await all.device('Zajęty', habit: Habit.busy);
+    app.putText('Tylko tekst');
+    all.send([salon, busy]);
+    await all.over();
+    expect((all.stop(salon).state, all.stop(busy).state), (StopState.done, StopState.failed));
+    expect(app.waitingText, isNull);
+    busy.habit = Habit.takes;
+    app.retry(all.job.stops);
+    await all.over('second time');
+    await until('the text over there', app, () => busy.texts.isNotEmpty);
+    expect([salon.texts, busy.texts], [['Tylko tekst'], ['Tylko tekst']]);
+    // Nobody got this one, so it waits again.
+    app.closeDelivery();
+    app.putText('Drugi tekst');
+    salon.habit = busy.habit = Habit.busy;
+    all.send([salon, busy]);
+    await all.over('third time');
+    app.closeDelivery();
+    expect(app.waitingText, 'Drugi tekst');
+  });
+
+  scenario('one that is out of sight is tried last and waited for', (all) async {
+    final app = all.app;
+    final first = await all.device('Pierwszy'), again = await all.device('Wraca'),
+        lost = await all.device('Zniknął'), good = await all.device('Dobry');
+    await all.choose({'a.txt': 10});
+    // While the first one saves the file, two of the others go away.
+    first.onEnd = () => app.update(() => app.peers.removeWhere((id, _) => id == 'Wraca' || id == 'Zniknął'));
+    all.send(all.devices);
+    await until('the one in sight', app, () => all.stop(good).state == StopState.done);
+    expect((again.sessions, lost.sessions), (0, 0));
+    // One was closed and opened again: the same device under a new id. For
+    // the other there is only someone else with its name.
+    app.update(() => app.peers['obcy'] = ('Zniknął', '127.0.0.99', DateTime.now()));
+    all.show(again, id: 'nowe id');
+    await all.over();
+    expect((all.stop(again).state, all.stop(lost).state), (StopState.done, StopState.failed));
+    expect(all.stop(lost).reason, 'Nie widać tego urządzenia w sieci');
+    expect(lost.sessions, 0);
+    all.expectSaved(again);
+  });
+
+  scenario('a change of network in between is waited out', (all) async {
+    final app = all.app;
+    final salon = await all.device('Laptop salon'), biuro = await all.device('Komputer biuro');
+    await all.choose({'a.txt': 10});
+    final socket = app.socket;
+    salon.onEnd = () => app.socket = null;
+    all.send([salon, biuro]);
+    await until('first', app, () => all.stop(salon).state == StopState.done && all.job.current == all.stop(biuro));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(biuro.sessions, 0);
+    app.socket = socket;
+    await all.over();
+    expect(all.job.complete, isTrue);
+  });
+
+  scenario('an offer from the other side meanwhile is told to wait', (all) async {
+    final app = all.app;
+    final both = await all.device('Też wysyła', habit: Habit.offers), good = await all.device('Dobry');
+    await all.choose({'a.txt': 100, 'b.txt': 200});
+    all.send([both, good]);
+    await all.over();
+    expect(all.job.complete, isTrue);
+    expect(both.refused, ['busy']);
+    all.expectSaved(both);
+    expect((app.incomingName, app.lastSavedPath), (null, null));
+  });
+
+  scenario('a file that is gone from the disk fails with its reason and comes back', (all) async {
+    final app = all.app;
+    final salon = await all.device('Laptop salon'), biuro = await all.device('Komputer biuro');
+    final files = await all.choose({'a.txt': 10});
+    await File(files.single.path!).delete();
+    all.send([salon, biuro]);
+    await all.over();
+    for (final stop in all.job.stops) {
+      expect((stop.state, stop.reason), (StopState.failed, 'Nie udało się odczytać pliku. Wybierz go ponownie.'));
+    }
+    app.closeDelivery();
+    expect(app.files.single, same(files.single));
+  });
+
+  scenario('a window for a text stays open, and the text waits for later', (all) async {
+    final app = all.app;
+    final salon = await all.device('Laptop salon'), biuro = await all.device('Komputer biuro');
+    await all.choose({'a.txt': 10});
+    all.send([salon, biuro]);
+    app.update(() {
+      app.composingText = true;
+      app.textDraft = 'Piszę';
+    });
+    await all.over();
+    expect((app.composingText, app.textDraft), (true, 'Piszę'));
+    await app.keepText('Piszę dalej');
+    expect(app.waitingText, 'Piszę dalej');
+    expect([...salon.texts, ...biuro.texts], isEmpty);
+  });
+
+  scenario('the next one closes the last one', (all) async {
+    final app = all.app;
+    final salon = await all.device('Laptop salon', habit: Habit.refuses),
+        biuro = await all.device('Komputer biuro', habit: Habit.refuses);
+    await all.choose({'a.txt': 10});
+    all.send([salon, biuro]);
+    await all.over();
+    app.goBack();
+    salon.habit = biuro.habit = Habit.takes;
+    await all.choose({'b.txt': 20});
+    all.send([salon, biuro]);
+    // Nobody got the first file: it waits again and does not go by itself.
+    expect([for (final file in app.files) file.name], ['a.txt']);
+    await all.over('second one');
+    all.expectSaved(salon, ['b.txt']);
+    all.expectSaved(biuro, ['b.txt']);
+    expect([for (final file in app.files) file.name], ['a.txt']);
+  });
+
+  scenario('marked, sent, left out, stopped and tried again by hand', (all) async {
+    final app = all.app;
+    final salon = await all.device('Salon'), asks = await all.device('Biuro', habit: Habit.asks),
+        phone = await all.device('Telefon');
+    await all.look();
+    expect(all.key('mark-Salon'), findsNothing); // nothing to send yet
+    await all.choose({'a.txt': 10});
+    await all.tap('mark-Salon');
+    expect(find.text('Wyślij do: Salon'), findsOneWidget);
+    await all.tap('peer-Biuro'); // from the first mark on, the whole tile marks
+    expect(find.text('Wyślij do 2 urządzeń'), findsOneWidget);
+    await all.tap('peer-Telefon');
+    await all.tap('mark-Telefon');
+    expect(app.markedNow, ['Salon', 'Biuro']);
+    await all.tap('peer-Telefon');
+    await all.tap('several-send');
+    expect(app.shownPage, 'several');
+    await until('offer', app, () => asks.offered.isNotEmpty && app.transferPhase == 'offered');
+    await all.look();
+    expect(find.text('Do: Biuro'), findsOneWidget);
+    await all.tap('skip-1');
+    await all.over();
+    await all.look();
+    expect(all.stop(asks).state, StopState.skipped);
+    all.expectSaved(phone);
+    await all.tap('back');
+    expect(app.shownPage, '');
+    await all.tap('several-moving');
+    expect(app.shownPage, 'several');
+    // All of it is stopped while the one left out has its second turn.
+    await all.tap('again-1');
+    await until('second offer', app, () => asks.offered.length == 2 && app.transferPhase == 'offered');
+    await all.tap('several-stop');
+    await all.over('second time');
+    asks.habit = Habit.takes;
+    await all.tap('several-again');
+    await all.over('third time');
+    all.expectSaved(asks);
+    expect((salon.sessions, phone.sessions, asks.sessions), (1, 1, 3));
+    await all.tap('several-done');
+    expect((app.shownPage, app.delivery), ('', null));
+    expect(all.key('several-moving'), findsNothing);
+    expect(app.waitingNow, isNull);
+  });
+
+  scenario('one new device gets the file, whoever confirms the code first', (all) async {
+    final app = all.app;
+    final fresh = await all.device('Nowy', known: false);
+    await all.choose({'a.txt': 10});
+    app.putText('Tekst');
+    all.send([fresh]);
+    // The other side confirms at once, before anyone looked at the code here.
+    await until('question about the code', app, () => app.asksCode && app.remoteApproved);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect((fresh.offered.length, fresh.texts.length), (0, 0));
+    await app.approveSession!();
+    await until('ordinary transfer', app, () => app.transferPhase == 'done');
+    all.expectSaved(fresh);
+    expect(fresh.texts, ['Tekst']);
+    expect(app.waitingNow, isNull);
+  });
+
+  scenario('one device is an ordinary transfer, also next to an unfinished delivery', (all) async {
+    final app = all.app;
+    final salon = await all.device('Laptop salon'), no = await all.device('Odmawia', habit: Habit.refuses);
+    await all.choose({'a.txt': 10});
+    all.send([salon, no]);
+    await all.over();
+    app.goBack();
+    await all.choose({'b.txt': 20});
+    app.toggleMark('Laptop salon');
+    all.send([salon]);
+    expect((app.delivering, app.marked.length, app.shownPage), (false, 0, 'device'));
+    await until('ordinary transfer', app, () => app.transferPhase == 'done');
+    all.expectSaved(salon);
+    expect(app.connection, isNotNull); // this session stays open
+    // Trying again ends it and goes on with the one that is left.
+    no.habit = Habit.takes;
+    app.retry(all.job.stops);
+    await all.over('second time');
+    all.expectSaved(no, ['a.txt']);
+    expect(salon.sessions, 2);
+    expect(app.connection, isNull);
+  });
+
+  scenario('a new identity key ends it', (all) async {
+    final app = all.app;
+    final asks = await all.device('Pyta', habit: Habit.asks), later = await all.device('Później');
+    await all.choose({'a.txt': 10});
+    all.send([asks, later]);
+    await until('offer', app, () => asks.offered.isNotEmpty);
+    await app.newIdentity();
+    await all.over();
+    expect(all.job.count(StopState.skipped), 2);
+    expect((app.connection, later.sessions), (null, 0));
+  });
+}
+
+extension on MostHomeState {
+  Delivery? get job => delivery;
+}
+
+extension AroundDevices on WidgetTester {
+  // Real connections and files, with short waits.
+  Future<void> runAroundDevices(MostHomeState app, Future<void> Function(Around all) body) async {
+    final farewell = Delivery.farewell, patience = Delivery.patience;
+    Delivery.farewell = const Duration(milliseconds: 20);
+    Delivery.patience = const Duration(milliseconds: 1500);
+    final done = await runAsync(() async {
+      final folder = await Directory.systemTemp.createTemp('flit-several-');
+      final all = Around(this, app, folder);
+      IOOverrides.global = _Network(all.devices);
+      try {
+        await body(all);
+        for (final device in all.devices) {
+          expect(device.errors, isEmpty, reason: device.name);
+        }
+        return true;
+      } finally {
+        app.stopDelivery();
+        app.closeConnectionTransport();
+        for (final device in all.devices) {
+          await device.close();
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        IOOverrides.global = null;
+        await removeTestFolder(folder);
+      }
+    });
+    Delivery.farewell = farewell;
+    Delivery.patience = patience;
+    expect(done, isTrue);
+  }
+}
