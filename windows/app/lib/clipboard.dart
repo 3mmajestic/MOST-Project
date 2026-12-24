@@ -67,8 +67,13 @@ extension Pasting on MostHomeState {
     bool same() => mounted && _pasteHere && shownPage == page && identical(connection, link);
     pasting = true;
     try {
-      final found = await DesktopActions._channel.invokeMethod<Object?>('clipboard')
-          .timeout(const Duration(seconds: 15));
+      Object? found, missing;
+      try {
+        found = await DesktopActions._channel.invokeMethod<Object?>('clipboard').timeout(const Duration(seconds: 15));
+      } on MissingPluginException catch (problem) {
+        // Without the native part a copied text still works.
+        missing = problem;
+      }
       if (!same()) return;
       final paths = found is Map ? found['paths'] : null, image = found is Map ? found['image'] : null;
       if (paths is List && paths.isNotEmpty) {
@@ -88,6 +93,8 @@ extension Pasting on MostHomeState {
           textDraft = textDraft.isEmpty ? text : '$textDraft\n$text';
           composingText = true;
         });
+      } else if (missing != null) {
+        throw missing;
       } else {
         error(tr('W schowku nie ma pliku, obrazu ani tekstu.', 'There is no file, image or text in the clipboard.'));
       }

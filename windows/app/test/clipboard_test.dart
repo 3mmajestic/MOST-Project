@@ -146,6 +146,25 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('Without the native part a text still works', (tester) async {
+    await tester.pumpWidget(const MostApp());
+    final state = tester.state<MostHomeState>(find.byType(MostApp));
+    // An empty answer is what Dart gets for a method nobody handles.
+    messenger.setMockMessageHandler(channel.name, (_) async => null);
+    text = 'Długa 12';
+    await press(tester);
+    expect(state.composingText, isTrue);
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('text-compose'))).controller!.text, 'Długa 12');
+    state.closeComposer(discard: true);
+    await tester.pump(const Duration(seconds: 1));
+    // Files or a picture may be there: it does not say that there are none.
+    text = null;
+    await press(tester);
+    expect(find.textContaining('Nie udało się odczytać schowka'), findsOneWidget);
+    expect(state.files, isEmpty);
+    await close(tester);
+  });
+
   testWidgets('The clipboard is read only for Ctrl+V on a page for files', (tester) async {
     await tester.pumpWidget(const MostApp());
     final state = tester.state<MostHomeState>(find.byType(MostApp));

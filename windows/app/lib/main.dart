@@ -16,7 +16,7 @@ import 'package:ffi/ffi.dart' show StringUtf16Pointer, StringUtf8Pointer, Utf16,
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey,
-    MethodChannel, PlatformException, SystemSound, SystemSoundType;
+    MethodChannel, MissingPluginException, PlatformException, SystemSound, SystemSoundType;
 import 'package:window_manager/window_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
