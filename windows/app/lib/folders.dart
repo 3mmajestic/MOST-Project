@@ -46,11 +46,13 @@ String folderZipName(String folderPath) {
   return base.isNotEmpty && !base.contains(':') && validTransferName(name) ? name : 'Folder.zip';
 }
 
-Directory get folderPackRoot => Directory('${Directory.systemTemp.path}${Platform.pathSeparator}MOST-zip');
+Directory get folderPackRoot => Platform.isLinux ? Directory('${linuxCacheFolder.path}/MOST-zip')
+    : Directory('${Directory.systemTemp.path}${Platform.pathSeparator}MOST-zip');
 
 // Packs [folder] into a new ZIP in MOST's temporary folder. Throws when the
 // folder cannot be packed, for example when a file is open in another program.
 Future<File> packFolder(String folder) async {
+  if (Platform.isLinux) return linuxPackFolder(folder);
   final source = Directory(folder);
   if (!await source.exists()) throw const FileSystemException('No folder');
   await folderPackRoot.create(recursive: true);

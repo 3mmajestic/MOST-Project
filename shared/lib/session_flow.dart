@@ -34,6 +34,8 @@ extension SessionFlow on MostHomeState {
   Future<void> runSessionHandshake(Socket client, bool initiator) async {
     bool active() => mounted && identical(connection, client);
     watchLink(client);
+    // A reset is noticed by reading below; here it would be an unhandled error.
+    client.done.ignore();
     final reader = StreamIterator<TransferFrame>(transferFrames(client));
     final session = approval;
     final peerAddress = () {

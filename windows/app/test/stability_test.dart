@@ -636,7 +636,8 @@ void main() {
       final afterRestart = PartialStore()..load(stored);
       final row = afterRestart.find(receiver.incomingHash!, size, 'zamkniety.bin', target.path);
       expect(row, isNotNull);
-      expect(await row!.file.length(), greaterThan(size ~/ 2));
+      // Up to two write buffers (streaming.dart) may still be on their way to the disk.
+      expect(await row!.file.length(), greaterThan(size ~/ 2 - 8 * binaryChunkBytes));
       // Startup cleanup leaves it alone.
       expect(await removeOrphanParts(target, afterRestart), 0);
       expect(row.file.existsSync(), isTrue);

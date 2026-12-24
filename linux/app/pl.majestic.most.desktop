@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Flit
+GenericName=File transfer
+GenericName[pl]=Przesyłanie plików
+Comment=Send files and text to devices on the local network
+Comment[pl]=Wysyłaj pliki i tekst do urządzeń w sieci lokalnej
+Exec=flit-transfer
+Icon=pl.majestic.most
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=files;send;share;transfer;pliki;wyślij;udostępnij;MOST;
+StartupNotify=true
+StartupWMClass=pl.majestic.most

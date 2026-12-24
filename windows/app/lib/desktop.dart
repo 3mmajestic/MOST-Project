@@ -58,6 +58,7 @@ class _WindowLayout {
 extension DesktopActions on MostHomeState {
   // Free bytes for the current user on the volume of [path], or null.
   static Future<int?> freeSpace(String path) async {
+    if (Platform.isLinux) return linuxFreeSpace(path);
     if (!Platform.isWindows) return null;
     try {
       return using((arena) {
@@ -188,11 +189,15 @@ extension DesktopActions on MostHomeState {
       // The portable app is usable even when the shell is unavailable.
     }
     if (!mounted || revision != _shellRevision) return;
-    update(() { toTray = false; notices = false; });
+    // On Linux notifications work without a tray icon.
+    update(() { toTray = false; if (!linuxApp) notices = false; });
     unawaited(persist('toTray', false));
-    unawaited(persist('notices', false));
-    final message = tr('Zasobnik Windows jest niedostępny. Flit pozostanie w oknie.',
-        'Windows tray unavailable. Flit will stay in a window.');
+    if (!linuxApp) unawaited(persist('notices', false));
+    final message = linuxApp
+        ? tr('Ten pulpit nie pokazuje ikon w zasobniku. Flit pozostanie w oknie.',
+            'This desktop shows no tray icons. Flit will stay in a window.')
+        : tr('Zasobnik Windows jest niedostępny. Flit pozostanie w oknie.',
+            'Windows tray unavailable. Flit will stay in a window.');
     if (messenger.currentState == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) error(message); });
     } else {
@@ -208,7 +213,9 @@ extension DesktopActions on MostHomeState {
       // Delivery is optional, including when Explorer is restarting.
     }
     if (mounted && kind == 'test') {
-      error(tr('Windows nie przyjął powiadomienia.', 'Windows did not accept the notification.'));
+      error(linuxApp
+          ? tr('System nie przyjął powiadomienia.', 'The system did not accept the notification.')
+          : tr('Windows nie przyjął powiadomienia.', 'Windows did not accept the notification.'));
     }
   }
 
@@ -224,6 +231,11 @@ extension DesktopActions on MostHomeState {
   Future<void> openDirectory(String path) async {
     try {
       final folder = Directory(path);
+      if (Platform.isLinux) {
+        if (path.isEmpty || !folder.isAbsolute || !await folder.exists()) throw const FileSystemException();
+        await linuxOpen(folder.path);
+        return;
+      }
       final windows = Platform.environment['SystemRoot'];
       if (path.isEmpty || !folder.isAbsolute || windows == null ||
           !await folder.exists()) {
