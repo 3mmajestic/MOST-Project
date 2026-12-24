@@ -93,7 +93,9 @@ jobs:
           apt-get update -q
           apt-get install -qy --no-install-recommends ./dist/*.deb
           flit="$(readlink -f /usr/bin/flit-transfer)"
-          ! ldd "$flit" /usr/lib/flit-transfer/lib/*.so | grep 'not found'
+          if ldd "$flit" | grep 'not found'; then exit 1; fi
+          # The plugins use libraries the program itself has loaded by then.
+          ! LD_LIBRARY_PATH=/usr/lib/flit-transfer/lib ldd /usr/lib/flit-transfer/lib/*.so | grep 'not found'
       - name: Window, tray and exit
         run: |
           apt-get install -qy --no-install-recommends python3-gi xvfb xauth xdotool dbus libgl1-mesa-dri libx11-6
