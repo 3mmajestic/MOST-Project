@@ -1,5 +1,13 @@
 # Historia zmian MOST
 
+## 0.1.36-dev · v51 · 24.12.2026
+
+- Ctrl+V i Shift+Insert (`clipboard.dart`, `most_clipboard.h`): pliki (`CF_HDROP`) albo obraz (PNG, DIBV5, DIB) trafiają tam, gdzie po upuszczeniu na okno, a tekst do okna „Wyślij tekst”. Schowek jest czytany tylko po naciśnięciu skrótu. Limity: 1000 pozycji, 64 MiB i 64 mln pikseli.
+- Miniatury zdjęć (`thumbnail.dart`) powstają tylko w pamięci, a po odebraniu dopiero po sprawdzeniu SHA-256 i zapisie. Rodzaj, rozmiar (do 40 MiB) i wymiary są sprawdzane przed dekodowaniem.
+- Odbiór bez pytania (`auto_receive.dart`): domyślnie wyłączony, włączany osobno przy zaufanym urządzeniu. Zgoda leży na liście zaufanych urządzeń, objętej HMAC. Pliki, które mogą coś uruchomić, i listy z choć jednym takim plikiem dalej wymagają zgody.
+- Więcej typów plików wymaga osobnej zgody (`reviewExtension`): programy i skrypty Linuksa, skrypty popularnych programów i reszta typów z list Outlooka i Chrome'a. Plik z nazwą od kropki dostaje własny folder `MOST-xxxx`.
+- Szyfrowanie, parowanie i protokół transferu bez zmian.
+
 ## 0.1.35-dev · v50 · 24.12.2026
 
 - Odbiór plików od 1 MiB w blokach binarnych: zapis na dysk przez jeden bufor 256 KiB zamiast osobno dla każdego bloku 64 KiB.

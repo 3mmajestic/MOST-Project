@@ -16,7 +16,7 @@ Flit was called MOST up to and including versions 0.1.28 (Windows) and 0.3.30 (A
 | --- | --- |
 | [`windows/`](windows/README.md) | The Windows app (Flutter): the window and its settings, dropping files, the Windows shell integration, DPAPI and the updater. |
 | [`android/`](android/README.md) | The Android app (Flutter + Kotlin): its settings, the QR scanner, the foreground service, Android Keystore and the updater. |
-| [`linux/`](linux/README.md) | The Linux app (first test version): the app of `windows/` with its own GTK window, tray icon, keyring and packages. |
+| [`linux/`](linux/README.md) | The Linux app (test version): the app of `windows/` with its own GTK window, tray icon, keyring and packages. |
 | [`ios/`](ios/README.md) | The iPhone app (prototype): the mobile app of `android/` with its own native side in Swift. |
 | `shared/` | Code all apps use, one copy: the protocol and session encryption, trusted devices, QR pairing, resuming, the screens (`look.dart`, `tiles.dart`, `screens.dart`), messages, the security centre, the fonts and the tests. |
 | `.github/workflows/` | `windows.yml` and `android.yml` build an app when it or `shared/` changes on `main`; `check.yml` analyses and tests both on other branches; `linux.yml` builds, installs and tests the Linux app on every branch and publishes it from `main`; `ios.yml` starts by hand. |
