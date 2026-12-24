@@ -394,14 +394,12 @@ class TrustStore extends ChangeNotifier {
   bool impersonates(String name, String key) =>
       devices.any((d) => d.key != key && d.name.toLowerCase() == name.toLowerCase());
 
-  // Whether the device with this key is the one called [name]. Not certain
-  // when another trusted one has the same name, unless that one was not seen
-  // since this one was added: the same device, with Flit installed again.
-  bool goesBy(String key, String name) {
-    bool called(TrustedDevice d) => d.name.toLowerCase() == name.toLowerCase();
-    final known = find(key);
-    return known != null && called(known) &&
-        !devices.any((d) => d.key != key && called(d) && !d.seen.isBefore(known.added));
+  // The trusted device that [name] stands for. Null when several have it: an
+  // old one that is not there any more, because Flit was installed again and
+  // got a new key, looks the same as one that is only switched off.
+  TrustedDevice? named(String name) {
+    final same = [for (final d in devices) if (d.name.toLowerCase() == name.toLowerCase()) d];
+    return same.length == 1 ? same.single : null;
   }
 
   void remember(PeerIdentity peer, String name) {
@@ -626,8 +624,8 @@ class TrustNotice extends StatelessWidget {
           'Identity confirmed by its signature${fingerprint == null ? '' : ' ($fingerprint)'}. If the other device asks for the code, compare it there.')))
       else if (known != null) PanelTile(padding: const EdgeInsets.all(16), child: words(
         Icons.help_outline_rounded, t('Czy to „$chosen”?', 'Is this “$chosen”?'), same
-            ? t('Masz kilka zaufanych urządzeń o tej nazwie. Sprawdź, czy ten sam kod widać na tym, do którego wysyłasz. Nadaj im różne nazwy, żeby Flit nie musiał pytać.',
-                'You have several trusted devices with this name. Check that the one you are sending to shows the same code. Give them different names, so that Flit need not ask.')
+            ? t('Tę nazwę ma więcej niż jedno urządzenie. Sprawdź, czy ten sam kod widać na tym, do którego wysyłasz. Żeby Flit nie musiał pytać, nadaj im różne nazwy albo usuń stary wpis z zaufanych urządzeń.',
+                'More than one device has this name. Check that the one you are sending to shows the same code. So that Flit need not ask, give them different names or remove the old entry from the trusted devices.')
             : t('Flit zna to urządzenie pod nazwą „$known”. Sprawdź, czy ten sam kod widać na tym, do którego wysyłasz.',
                 'Flit knows this device as “$known”. Check that the one you are sending to shows the same code.'))),
       if (choice && known != null) const SizedBox(height: 10),

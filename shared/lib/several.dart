@@ -9,7 +9,7 @@ enum StopState { waiting, active, done, failed, skipped }
 
 // One device on the way.
 class Stop {
-  Stop(this.id, this.address, this.look, List<PlatformFile> files, this.text)
+  Stop(this.id, this.address, this.look, List<PlatformFile> files, this.text, {this.twin = false})
       : files = List.of(files), count = files.length, bytes = sizeOf(files);
   String id; // another one when Flit was started again there
   final String address;
@@ -17,6 +17,7 @@ class Stop {
   final List<PlatformFile> files; // not confirmed yet
   String? text; // null once sent
   final int count, bytes;
+  final bool twin; // another device in sight had the same name when it was chosen
   StopState state = StopState.waiting;
   String reason = ''; // why it did not work, in Polish (messages.dart)
   bool unsure = false; // the last file went out, but its save was not confirmed
@@ -95,9 +96,9 @@ extension Several on MostHomeState {
     putAway();
     closeDelivery(); // an earlier one: what nobody got from it waits on the list again
     final text = waiting.text;
-    final job = Delivery([
-      for (final id in _order(here)) Stop(id, peers[id]!.$2, _lookOf(id, peers[id]!.$1), waiting.files, text),
-    ], waiting.files, text);
+    final job = Delivery(_inOrder([
+      for (final id in here) Stop(id, peers[id]!.$2, _lookOf(id, peers[id]!.$1), waiting.files, text, twin: _hasTwin(id)),
+    ]), waiting.files, text);
     pulse();
     update(() {
       files.removeWhere((file) => waiting.files.any((row) => identical(row, file)));
@@ -113,22 +114,32 @@ extension Several on MostHomeState {
     unawaited(_deliverAll(job));
   }
 
-  // The open session first, then known names, which mostly answer without a
-  // tap. New devices, whose code has to be compared, come last.
-  List<String> _order(List<String> ids) {
-    int turn(String id) {
-      final (name, address, _) = peers[id]!;
-      return connection != null && linkedAddress == address && _talksWith(name) ? 0 : trust.knowsName(name) ? 1 : 2;
-    }
-    return [for (var i = 0; i < 3; i++) for (final id in ids) if (turn(id) == i) id];
+  // The open session first, then known devices, which mostly answer without a
+  // tap. Those whose code has to be compared come last.
+  List<Stop> _inOrder(List<Stop> stops) {
+    int turn(Stop stop) => _talksWith(stop, stop.address) ? 0
+        : !stop.twin && trust.named(stop.look.name) != null ? 1 : 2;
+    return [for (var i = 0; i < 3; i++) for (final stop in stops) if (turn(stop) == i) stop];
   }
 
-  // Whether the open session is with the device of that name: a trusted one
-  // by its key, another one by the name under which its code was compared.
-  bool _talksWith(String name) {
-    final key = peerIdentity?.key;
-    if (key == null) return false;
-    return trust.find(key) == null ? sessionName == name : trust.goesBy(key, name);
+  bool _hasTwin(String id) {
+    final name = peers[id]!.$1.toLowerCase();
+    return peers.entries.any((peer) => peer.key != id && peer.value.$1.toLowerCase() == name);
+  }
+
+  // Whether this trusted key belongs to the chosen device. Names and
+  // addresses come from the network, so the name has to stand for one device
+  // only: in sight when it was chosen, and among the trusted ones.
+  bool _isChosen(Stop stop, String key) => !stop.twin && trust.named(stop.look.name)?.key == key;
+
+  // Whether the open session is with the chosen device, now at [address]: a
+  // trusted one by its key, another one by the name under which its code was
+  // compared, if nobody else has that name.
+  bool _talksWith(Stop stop, String? address) {
+    final key = peerIdentity?.key, name = stop.look.name;
+    if (connection == null || key == null || linkedAddress != address) return false;
+    return trust.find(key) != null ? _isChosen(stop, key)
+        : !stop.twin && sessionName == name && !trust.knowsName(name);
   }
 
   // The same id, else the one device with that name at that address: Flit was
@@ -200,8 +211,7 @@ extension Several on MostHomeState {
     if (!mounted || stop.state != StopState.active) return null;
     if (id == null) return 'Nie widać tego urządzenia w sieci';
     stop.id = id;
-    final open = connection != null && verified && sendFrame != null && transferPhase == 'idle' &&
-        linkedAddress == peers[id]?.$2 && _talksWith(stop.look.name);
+    final open = verified && sendFrame != null && transferPhase == 'idle' && _talksWith(stop, peers[id]?.$2);
     if (connection != null && !open) disconnectConnection(); // before job.ended exists
     final ended = job.ended = Completer<String?>();
     if (open) {

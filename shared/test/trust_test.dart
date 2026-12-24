@@ -87,24 +87,21 @@ void main() {
     expect(rows, isEmpty);
   });
 
-  test('A key goes by a name when no other trusted device may be meant by it', () async {
+  test('A name stands for a trusted device only while no other one has it', () async {
     PeerIdentity peer(int i) => PeerIdentity(base64Encode(List<int>.filled(32, i)), 'AAAA BBBB CCCC DDDD $i');
     final first = peer(1), second = peer(2);
-    Future<void> later() => Future<void>.delayed(const Duration(milliseconds: 5));
     final store = TrustStore()..remember(first, 'Biuro');
-    (bool, bool) called(String name) => (store.goesBy(first.key, name), store.goesBy(second.key, name));
-    expect(called('biuro'), (true, false)); // the second one is not trusted
-    expect(called('Dom'), (false, false));
-    await later();
-    // Not seen since the second one was added: that is the same computer,
-    // where Flit was installed again and got a new key.
-    store.remember(second, 'Biuro');
-    expect(called('Biuro'), (false, true));
-    await later();
-    store.touch(first.key); // no, there are two of them
-    expect(called('Biuro'), (false, false));
+    expect(store.named('biuro')?.key, first.key);
+    expect(store.named('Dom'), isNull);
+    // Perhaps the same computer, where Flit was installed again and got a new
+    // key. Perhaps another one, while the first is switched off.
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    store.remember(second, 'BIURO');
+    expect(store.named('Biuro'), isNull);
     store.remember(second, 'Dom');
-    expect((called('Biuro'), called('Dom')), ((true, false), (false, true)));
+    expect((store.named('Biuro')?.key, store.named('Dom')?.key), (first.key, second.key));
+    store..remember(second, 'Biuro')..remove(first.key);
+    expect(store.named('Biuro')?.key, second.key);
   });
 
   test('Receiving without asking is off, belongs to one key and goes with the device', () async {

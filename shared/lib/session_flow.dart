@@ -179,13 +179,13 @@ extension SessionFlow on MostHomeState {
       if (checking != null) await checking;
       if (!active()) return;
       final known = trust.find(peer.key);
-      // Names and addresses come from the network, so when the files go to
-      // several devices (several.dart), a trusted key is the answer only if it
-      // belongs to the chosen one. Any other has its code compared.
-      final chosen = _turn?.look.name, peerName = sessionPeerName(peerAddress);
+      // When the files go to several devices (several.dart), a trusted key is
+      // the answer only if it belongs to the chosen one beyond doubt. Any
+      // other has its code compared.
+      final chosen = _turn, peerName = sessionPeerName(peerAddress);
       final taken = trust.impersonates(peerName, peer.key);
       peerIdentity = peer;
-      peerTrusted = known != null && (chosen == null || trust.goesBy(peer.key, chosen));
+      peerTrusted = known != null && (chosen == null || _isChosen(chosen, peer.key));
       identityWarning = !peerTrusted && taken && known?.name.toLowerCase() != peerName.toLowerCase();
       if (identityWarning) {
         securityLog.add(SecurityLevel.warning,

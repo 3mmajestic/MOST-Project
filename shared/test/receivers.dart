@@ -233,6 +233,15 @@ class Around {
   void show(Receiver device, {String? id, Receiver? at}) => app.update(
       () => app.peers[id ?? device.name] = (device.name, (at ?? device).address, DateTime.now()));
 
+  // A session with a device whose code was compared by hand.
+  Future<void> meet(String id) async {
+    app.selectedPeer = id;
+    await app.connectPeer();
+    await until('code', app, () => app.approveSession != null && app.verificationCode != null);
+    await app.approveSession!();
+    await until('session', app, () => app.verified && app.sendFrame != null);
+  }
+
   // The code is on the screen, for the device with that name.
   Future<void> question(String name, {required bool warning}) async {
     await until('question about the code', app, () => app.asksCode);
@@ -380,11 +389,7 @@ void severalScenarios(Future<MostHomeState> Function(WidgetTester tester) mount)
     final app = all.app;
     final fresh = await all.device('Nowy', known: false), known = await all.device('Znany'),
         open = await all.device('Połączony', known: false);
-    app.selectedPeer = 'Połączony';
-    await app.connectPeer();
-    await until('code', app, () => app.approveSession != null && app.verificationCode != null);
-    await app.approveSession!();
-    await until('session', app, () => app.verified && app.sendFrame != null);
+    await all.meet('Połączony');
     await all.choose({'a.txt': 10});
     all.send([fresh, known, open]);
     expect([for (final stop in all.job.stops) stop.look.name], ['Połączony', 'Znany', 'Nowy']);
@@ -706,6 +711,93 @@ void severalScenarios(Future<MostHomeState> Function(WidgetTester tester) mount)
     expect(home.offered.length, 1);
   });
 
+  scenario('an open session is no answer for a name that another device has too', (all) async {
+    final app = all.app;
+    final guest = await all.device('Biuro', id: 'gość', known: false);
+    await all.meet('gość');
+    // A trusted one, which seems to be at the address of the guest.
+    final office = await all.device('Biuro'), salon = await all.device('Salon');
+    app.peers.remove('gość');
+    all.show(office, at: guest);
+    await all.choose({'a.txt': 10});
+    all.send([office, salon]);
+    expect([for (final stop in all.job.stops) stop.look.name], ['Biuro', 'Salon']);
+    await all.question('Biuro', warning: true);
+    await all.tap('code-differs');
+    await all.over();
+    expect(guest.offered, isEmpty);
+    all.expectSaved(salon);
+    app.closeDelivery();
+    // Two trusted ones: the session is with one of them, but with which?
+    final second = await all.device('Biuro', id: 'drugie'), fresh = await all.device('Nowy', known: false);
+    app.selectedPeer = 'drugie';
+    await app.connectPeer();
+    await until('session', app, () => app.verified && app.sendFrame != null);
+    app.peers.remove('drugie');
+    all.show(office, at: second);
+    await all.choose({'b.txt': 20});
+    all.send([office, fresh]);
+    expect([for (final stop in all.job.stops) stop.look.name], ['Biuro', 'Nowy']);
+    await all.question('Biuro', warning: false);
+    await all.tap('code-differs');
+    await all.question('Nowy', warning: false);
+    expect(second.offered, isEmpty);
+    await all.tap('code-same');
+    await all.over('second time');
+    expect(second.offered, isEmpty);
+    all.expectSaved(fresh, ['b.txt']);
+  });
+
+  scenario('two new devices of one name: a session with one of them is no answer for the other', (all) async {
+    final app = all.app;
+    final guest = await all.device('Telefon', id: '1', known: false), other = await all.device('Telefon', id: '2', known: false),
+        fresh = await all.device('Nowy', known: false);
+    await all.meet('1');
+    all.show(other, id: '2', at: guest);
+    await all.choose({'a.txt': 10});
+    app.deliver(['2', 'Nowy']);
+    expect([for (final stop in all.job.stops) stop.look.name], ['Telefon', 'Nowy']);
+    await all.question('Telefon', warning: false);
+    await all.tap('code-differs');
+    await all.question('Nowy', warning: false);
+    expect(guest.offered, isEmpty);
+    await all.tap('code-same');
+    await all.over();
+    expect(guest.offered, isEmpty);
+    all.expectSaved(fresh);
+  });
+
+  scenario('a session with a new device belongs to one name at one address', (all) async {
+    final app = all.app;
+    final guest = await all.device('Telefon', id: '1', known: false), laptop = await all.device('Laptop', known: false),
+        salon = await all.device('Salon');
+    await all.meet('1');
+    app.peers.remove('1');
+    all.show(laptop, at: guest); // another name at that address
+    await all.choose({'a.txt': 10});
+    all.send([laptop, salon]);
+    expect([for (final stop in all.job.stops) stop.look.name], ['Salon', 'Laptop']);
+    await all.question('Laptop', warning: false);
+    await all.tap('code-differs');
+    await all.over();
+    expect(guest.offered, isEmpty);
+    app.closeDelivery();
+    all.show(laptop);
+    all.show(guest, id: '1');
+    await all.meet('1');
+    app.peers.remove('1');
+    final other = await all.device('Telefon', id: '2', known: false); // that name at another address
+    await all.choose({'b.txt': 20});
+    app.deliver(['2', 'Salon']);
+    expect([for (final stop in all.job.stops) stop.look.name], ['Salon', 'Telefon']);
+    await all.question('Telefon', warning: false);
+    await all.tap('code-same');
+    await all.over('second time');
+    expect(guest.offered, isEmpty);
+    all.expectSaved(other, ['b.txt']);
+    all.expectSaved(salon);
+  });
+
   scenario('a trusted device with a new name asks once', (all) async {
     final app = all.app;
     final salon = await all.device('Salon'), phone = await all.device('Telefon Oli');
@@ -727,31 +819,78 @@ void severalScenarios(Future<MostHomeState> Function(WidgetTester tester) mount)
     all.expectSaved(phone);
   });
 
-  scenario('two trusted devices of one name ask, one that was installed again does not', (all) async {
+  scenario('two trusted devices of one name ask, until the old one is removed', (all) async {
     final app = all.app;
-    final old = await all.device('Telefon', id: '1'), phone = await all.device('Telefon', id: '2');
-    await all.device('Salon');
-    // Not seen since the other one is known: the same phone with a new key.
-    app.update(() => app.peers.remove('1'));
+    final old = await all.device('Telefon', id: '1'), phone = await all.device('Telefon', id: '2'),
+        salon = await all.device('Salon');
     await all.choose({'a.txt': 10});
-    app.deliver(['2', 'Salon']);
-    await all.over();
-    all.expectSaved(phone);
-    app.closeDelivery();
-    // It is there after all, so there are two of them.
-    all.show(old, id: '1');
-    await all.choose({'b.txt': 20});
     app.deliver(['1', '2']);
     for (final device in [old, phone]) {
       await until('connection', app, () => device.connected);
       await all.question('Telefon', warning: false);
-      expect(find.textContaining('kilka zaufanych urządzeń o tej nazwie'), findsOneWidget);
+      expect(find.textContaining('Tę nazwę ma więcej niż jedno urządzenie'), findsOneWidget);
       expect(all.key('trust-remember'), findsNothing);
+      expect(device.offered, isEmpty);
       await all.tap('code-same');
     }
-    await all.over('second time');
-    all.expectSaved(old, ['b.txt']);
+    await all.over();
+    all.expectSaved(old);
     all.expectSaved(phone);
+    app.closeDelivery();
+    // Only one of them is there. Perhaps Flit was installed again on the same
+    // phone, but nothing says so.
+    app.update(() => app.peers.remove('1'));
+    await all.choose({'b.txt': 20});
+    app.deliver(['2', 'Salon']);
+    expect([for (final stop in all.job.stops) stop.look.name], ['Salon', 'Telefon']); // the question comes last
+    await all.question('Telefon', warning: false);
+    expect(phone.offered, ['a.txt']);
+    await all.tap('code-same');
+    await all.over('second time');
+    all.expectSaved(phone);
+    app.closeDelivery();
+    app.trust.remove(old.peer.key);
+    await all.choose({'c.txt': 30});
+    app.deliver(['2', 'Salon']);
+    await all.over('third time');
+    all.expectSaved(phone);
+    all.expectSaved(salon, ['b.txt', 'c.txt']);
+  });
+
+  scenario('the older of two with one name, at the address of the newer one, is asked about', (all) async {
+    final app = all.app;
+    final first = await all.device('Pierwszy'), office = await all.device('Biuro'),
+        other = await all.device('Biuro', id: 'drugie'); // the older one was not seen since
+    await all.choose({'umowa.pdf': 7000});
+    first.onEnd = () {
+      app.peers.remove('drugie');
+      all.show(office, at: other);
+    };
+    all.send([first, office]);
+    await all.question('Biuro', warning: false);
+    await all.tap('code-differs');
+    await all.over();
+    expect((all.stop(office).state, all.stop(office).reason), (StopState.failed, 'Połączenie odrzucone'));
+    expect(other.offered, isEmpty);
+    all.expectSaved(first);
+  });
+
+  scenario('a new device with the name of a trusted one: the trusted one gets nothing meant for it', (all) async {
+    final app = all.app;
+    final salon = await all.device('Salon'), office = await all.device('Biuro'),
+        guest = await all.device('Biuro', id: 'gość', known: false);
+    await all.choose({'a.txt': 10});
+    salon.onEnd = () {
+      app.peers.remove('Biuro');
+      all.show(guest, id: 'gość', at: office);
+    };
+    app.deliver(['gość', 'Salon']);
+    await all.question('Biuro', warning: false);
+    expect(find.textContaining('Tę nazwę ma więcej niż jedno urządzenie'), findsOneWidget);
+    await all.tap('code-differs');
+    await all.over();
+    expect(office.offered, isEmpty);
+    all.expectSaved(salon);
   });
 
   scenario('a session confirmed while the first device is waited for gets nothing', (all) async {
