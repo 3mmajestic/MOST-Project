@@ -78,6 +78,7 @@ jobs:
           mkdir -p generated/android/app/src/main/kotlin/pl/majestic/most
           cp app/android/MainActivity.kt generated/android/app/src/main/kotlin/pl/majestic/most/MainActivity.kt
           cp app/android/MostTransferService.kt generated/android/app/src/main/kotlin/pl/majestic/most/MostTransferService.kt
+          cp app/android/FlitTile.kt generated/android/app/src/main/kotlin/pl/majestic/most/FlitTile.kt
           mkdir -p generated/android/app/src/main/res
           cp -R app/android/res/. generated/android/app/src/main/res/
           python3 - <<'PY'
@@ -110,6 +111,20 @@ jobs:
           '''
           if "MostTransferService" not in manifest:
               manifest = manifest.replace("</application>", service + "\n</application>", 1)
+          # The tile in quick settings; only Android itself may bind to it.
+          tile = '''    <service
+                      android:name="pl.majestic.most.FlitTile"
+                      android:exported="true"
+                      android:icon="@drawable/most_tile"
+                      android:label="Flit"
+                      android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+                      <intent-filter>
+                          <action android:name="android.service.quicksettings.action.QS_TILE" />
+                      </intent-filter>
+                  </service>
+          '''
+          if "FlitTile" not in manifest:
+              manifest = manifest.replace("</application>", tile + "\n</application>", 1)
           manifest = manifest.replace("<application", '<uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application', 1)
           share = """
                       <intent-filter>

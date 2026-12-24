@@ -44,6 +44,8 @@ class MainActivity : FlutterActivity() {
     private var bridge: MethodChannel? = null
     private val shares = mutableListOf<Map<String, Any>>()
     private var installSession = -1
+    // The quick settings tile asked for the list of files (FlitTile).
+    private var pickAsked = false
 
     companion object {
         private const val TREE = 7521
@@ -100,6 +102,8 @@ class MainActivity : FlutterActivity() {
             worker.execute { sweepCopies(started) }
         }
         super.onCreate(savedInstanceState)
+        // Only a fresh start: a screen that Android restores keeps the old intent.
+        if (savedInstanceState == null) receivePick(intent)
     }
 
     // The list of files to send lives only as long as the process, so copies
@@ -144,6 +148,10 @@ class MainActivity : FlutterActivity() {
                     "sharedItems" -> {
                         result.success(shares.toList())
                         shares.clear()
+                    }
+                    "takePick" -> {
+                        result.success(pickAsked)
+                        pickAsked = false
                     }
                     "folderLabel" -> result.success(settings.getString("label", ""))
                     // Not on the worker: packing a folder keeps it busy for minutes.
@@ -646,7 +654,17 @@ class MainActivity : FlutterActivity() {
             installStatus(intent)
             return
         }
+        receivePick(intent)
         receiveShare(intent)
+    }
+
+    // Opened again from recent apps, the intent of the tile is an old one.
+    private fun receivePick(source: Intent?) {
+        if (source?.action != FlitTile.PICK) return
+        source.action = null
+        if (source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        pickAsked = true
+        bridge?.invokeMethod("pickFiles", null)
     }
 
     @Suppress("DEPRECATION")
