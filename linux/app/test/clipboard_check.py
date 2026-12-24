@@ -87,15 +87,19 @@ with tempfile.TemporaryDirectory() as home:
     before = memory(); key('ctrl+v'); idle(1.5); shot('clip_large')
     print('the largest picture took', memory() - before, 'MiB', flush=True)
     assert len(pasted()) == 3 and memory() - before < 100, 'decoded before the check'
-    # 5. web address of an image plus the image
+    # 5. a large GIF called JPEG: as a GIF it would stop the window for a minute,
+    # and the next picture would not come in time
+    gif = b'GIF89a\1\0\1\0\0\0\0!\xfe' + (b'\xfe' + bytes(254)) * 80000 + b'\0;'
+    owner.offer({'image/jpeg': gif}); idle(1.1); key('ctrl+v'); idle(1)
+    # 6. web address of an image plus the image
     owner.offer({'text/uri-list': b'https://example.com/a.png\r\n', 'image/png': png}); idle(1.1); key('ctrl+v')
     wait('a web address falls back to the picture', lambda: len(pasted()) == 4)
-    # 6. files with odd names, and a folder
+    # 7. files with odd names, and a folder
     d = pathlib.Path(home, 'pliki'); d.mkdir(); f = d / 'zażółć #1 %20 & co.jpg'; pb.savev(str(f), 'jpeg', [], [])
     owner.offer({'text/uri-list': (GLib.filename_to_uri(str(f)) + '\r\n').encode()}); key('ctrl+v'); idle(1.5)
     shot('clip_start')
     subprocess.run(['xdotool', 'mousemove', '--window', win, '300', '400', 'click', '1']); shot('clip_list')
-    # 7. empty, then text
+    # 8. empty, then text
     owner.offer({'application/x-nothing': b'x'}); key('ctrl+v'); shot('clip_none')
     owner.offer({'UTF8_STRING': 'Długa 12, 17:30'.encode(), 'image/png': png}); key('ctrl+v'); shot('clip_text')
     assert len(pasted()) == 4 and app.poll() is None

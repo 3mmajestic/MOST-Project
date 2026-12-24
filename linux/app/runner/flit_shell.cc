@@ -231,7 +231,8 @@ void PngReceived(GtkClipboard*, GtkSelectionData* selection, gpointer data) {
   }
 }
 
-// Comes before the loader takes memory for the pixels. Zero stops it there.
+// Comes before the loader takes memory for the pixels. Zero stops it there. The
+// newest systems decode in another program, which goes on: refused all the same.
 void SizeKnown(GdkPixbufLoader* loader, gint width, gint height, gpointer too_large) {
   if (static_cast<gint64>(width) * height <= kMostPixels) return;
   *static_cast<bool*>(too_large) = true;
@@ -247,8 +248,15 @@ void ImageReceived(GtkClipboard*, GtkSelectionData* selection, gpointer data) {
     fl_method_call_respond_success(call, nullptr, nullptr);
     return;
   }
+  // As the kind it was offered as. Chosen by the data, the decoder for GIF left
+  // out above would still read one that another program calls JPEG.
+  const char* kind = static_cast<const char*>(g_object_get_data(G_OBJECT(data), "kind"));
+  g_autoptr(GdkPixbufLoader) loader = gdk_pixbuf_loader_new_with_mime_type(kind, nullptr);
+  if (loader == nullptr) {
+    Refuse(call, "unreadable");
+    return;
+  }
   bool too_large = false;
-  g_autoptr(GdkPixbufLoader) loader = gdk_pixbuf_loader_new();
   g_signal_connect(loader, "size-prepared", G_CALLBACK(SizeKnown), &too_large);
   const bool written = gdk_pixbuf_loader_write(loader, raw, length, nullptr);
   // A loader must be closed also after an error.
