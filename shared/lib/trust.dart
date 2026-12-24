@@ -624,10 +624,10 @@ class TrustNotice extends StatelessWidget {
           'Identity confirmed by its signature${fingerprint == null ? '' : ' ($fingerprint)'}. If the other device asks for the code, compare it there.')))
       else if (known != null) PanelTile(padding: const EdgeInsets.all(16), child: words(
         Icons.help_outline_rounded, t('Czy to „$chosen”?', 'Is this “$chosen”?'), same
-            ? t('Tę nazwę ma więcej niż jedno urządzenie. Sprawdź, czy ten sam kod widać na tym, do którego wysyłasz. Żeby Flit nie musiał pytać, nadaj im różne nazwy albo usuń stary wpis z zaufanych urządzeń.',
-                'More than one device has this name. Check that the one you are sending to shows the same code. So that Flit need not ask, give them different names or remove the old entry from the trusted devices.')
-            : t('Flit zna to urządzenie pod nazwą „$known”. Sprawdź, czy ten sam kod widać na tym, do którego wysyłasz.',
-                'Flit knows this device as “$known”. Check that the one you are sending to shows the same code.'))),
+            ? t('Tę nazwę ma więcej niż jedno urządzenie. Sprawdź, czy ten sam kod widać na tym, z którym chcesz się połączyć. Żeby Flit nie musiał pytać, nadaj im różne nazwy albo usuń stary wpis z zaufanych urządzeń.',
+                'More than one device has this name. Check that the one you want to connect to shows the same code. So that Flit need not ask, give them different names or remove the old entry from the trusted devices.')
+            : t('Flit zna to urządzenie pod nazwą „$known”. Sprawdź, czy ten sam kod widać na tym, z którym chcesz się połączyć.',
+                'Flit knows this device as “$known”. Check that the one you want to connect to shows the same code.'))),
       if (choice && known != null) const SizedBox(height: 10),
       if (choice) PanelTile(
         key: const ValueKey('trust-remember'),

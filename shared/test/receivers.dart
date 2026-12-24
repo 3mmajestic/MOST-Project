@@ -14,7 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
 
-import 'attacker.dart' show until;
+import 'attacker.dart' show attack, until;
 import 'clean.dart';
 
 enum Habit {
@@ -84,6 +84,10 @@ class Receiver {
       await _session(socket, frames);
     } on SocketException {
       // The app closed the connection.
+    } on FormatException catch (error) {
+      // After a cancel from here the app closes at once, maybe in the middle
+      // of a frame. Any other time that would be wrong.
+      if (!_over || error.message != 'Incomplete frame') errors.add(error);
     } catch (error) {
       errors.add(error);
     } finally {
@@ -196,15 +200,19 @@ class Receiver {
 // Leads a connection to the device with that address. The port of the app is
 // never used: a Flit that runs on this computer may listen there.
 class _Network extends IOOverrides {
-  _Network(this.devices);
+  _Network(this.devices, this.slow);
   final List<Receiver> devices;
+  final Map<Receiver, Future<void>> slow;
 
   @override
   Future<Socket> socketConnect(host, int port,
       {sourceAddress, int sourcePort = 0, Duration? timeout}) async {
     for (final device in devices) {
-      if (device.address == host) return super.socketConnect(host, device.port, timeout: timeout);
+      if (device.address != host) continue;
+      await slow[device];
+      return super.socketConnect(host, device.port, timeout: timeout);
     }
+    if (port != 45874) return super.socketConnect(host, port, timeout: timeout); // attack (attacker.dart)
     throw const SocketException('No such device in this test');
   }
 }
@@ -216,6 +224,7 @@ class Around {
   final MostHomeState app;
   final Directory _folder;
   final devices = <Receiver>[];
+  final slow = <Receiver, Future<void>>{}; // a connection to it waits for this
   final contents = <String, Uint8List>{};
 
   // [known]: trusted, so nobody has to compare a code.
@@ -267,6 +276,11 @@ class Around {
   Stop stop(Receiver device) => job.stops.firstWhere((stop) => stop.look.name == device.name);
   void send(List<Receiver> to) => app.deliver([for (final device in to) device.name]);
   Future<void> over([String what = 'delivery']) => until(what, app, () => !app.delivering);
+
+  // One device, tapped on the list: the future ends with the connection.
+  void open(String id) => unawaited(app.openDevice(id));
+  Future<void> arrived([String what = 'ordinary transfer']) => until(what, app, () => app.transferPhase == 'done');
+  Future<void> ended() => until('end of the session', app, () => app.connection == null);
 
   Finder key(String name) => find.byKey(ValueKey(name));
   Future<void> look() => tester.pump(const Duration(milliseconds: 500));
@@ -360,7 +374,9 @@ void severalScenarios(Future<MostHomeState> Function(WidgetTester tester) mount)
       'Dawny': (StopState.failed, 'Druga strona ma starszą wersję (dawniej MOST). Zaktualizuj aplikację na obu urządzeniach.'),
       'Dobry': (StopState.done, ''),
     });
-    expect([for (final device in all.devices) if (all.stop(device).unsure) device.name], ['Nie potwierdza']);
+    // "Przerywa" may be one too: a fast network took the whole file before it
+    // cancelled, and Flit saves what arrives until the connection is closed.
+    expect([for (final device in all.devices) if (device != cancels && all.stop(device).unsure) device.name], ['Nie potwierdza']);
     all.expectSaved(good);
     all.expectSaved(older, ['duży.bin']);
     expect(app.waitingNow, isNull); // one has it all, so the files do not come back
@@ -975,6 +991,222 @@ void severalScenarios(Future<MostHomeState> Function(WidgetTester tester) mount)
     expect(app.connection, isNull);
   });
 
+  scenario('a single one is checked too: a trusted device at the address of another gets nothing', (all) async {
+    final app = all.app;
+    final office = await all.device('Biuro'), home = await all.device('Dom');
+    all.show(office, at: home);
+    final files = await all.choose({'umowa.pdf': 70000});
+    app.putText('Kod do drzwi: 4512');
+    await all.tap('peer-Biuro');
+    app.update(() => app.peers['Biuro'] = ('Dom', home.address, DateTime.now())); // another name since the tap
+    await all.question('Biuro', warning: true);
+    expect(find.text('Czy to „Biuro”?'), findsOneWidget);
+    expect(find.textContaining('pod nazwą „Dom”'), findsOneWidget);
+    expect(all.key('trust-remember'), findsNothing); // the name belongs to the other one
+    await all.tap('code-differs');
+    await all.ended();
+    expect((home.sessions, home.texts.length, home.offered.length), (1, 0, 0));
+    expect(app.trust.find(home.peer.key)!.name, 'Dom');
+    // Everything still waits. Back at its own address nobody compares anything.
+    expect((app.shownPage, app.waitingText, app.files.single), ('', 'Kod do drzwi: 4512', files.single));
+    all.show(office);
+    all.open('Biuro');
+    await all.arrived();
+    all.expectSaved(office);
+    expect(office.texts, ['Kod do drzwi: 4512']);
+    expect(app.waitingNow, isNull);
+    // A new device with that name, at the address of the trusted one.
+    app.disconnectConnection();
+    final guest = await all.device('Biuro', id: 'gość', known: false);
+    app.peers.remove('Biuro');
+    all.show(office, id: 'Biuro');
+    all.show(guest, id: 'gość', at: office);
+    await all.choose({'b.txt': 20});
+    all.open('gość');
+    await all.question('Biuro', warning: false);
+    await all.tap('code-differs'); // no message of the session before lies on it
+    await all.ended();
+    expect(office.offered, ['umowa.pdf']);
+    expect(guest.sessions, 0);
+  });
+
+  scenario('a single one with the name of another: asked once in a session, and its session serves several', (all) async {
+    final app = all.app;
+    final old = await all.device('Telefon', id: '1'), phone = await all.device('Telefon', id: '2'),
+        salon = await all.device('Salon');
+    await all.choose({'a.txt': 10});
+    all.open('2');
+    await all.question('Telefon', warning: false);
+    expect(find.textContaining('Tę nazwę ma więcej niż jedno urządzenie'), findsOneWidget);
+    expect(all.key('trust-remember'), findsNothing);
+    expect(phone.offered, isEmpty);
+    await all.tap('code-same');
+    await all.arrived();
+    // The same tile again: this is the device whose code was compared.
+    await all.choose({'b.txt': 20});
+    all.open('2');
+    await until('second file', app, () => phone.saved.length == 2 && app.transferPhase == 'done');
+    await all.choose({'c.txt': 30});
+    app.deliver(['2', 'Salon']);
+    await all.over();
+    expect(all.job.complete, isTrue);
+    all.expectSaved(phone);
+    all.expectSaved(salon, ['c.txt']);
+    expect((phone.sessions, old.sessions), (1, 0));
+    app.closeDelivery();
+    // The old entry is gone: nothing to ask about.
+    app.trust.remove(old.peer.key);
+    app.update(() => app.peers.remove('1'));
+    await all.choose({'d.txt': 40});
+    all.open('2');
+    await all.arrived('without a question');
+    all.expectSaved(phone);
+  });
+
+  scenario('a single trusted one with a new name asks once', (all) async {
+    final app = all.app;
+    final phone = await all.device('Telefon Oli');
+    app.trust.remember(phone.peer, 'localhost'); // its name until today
+    await all.choose({'a.txt': 10});
+    all.open('Telefon Oli');
+    await all.question('Telefon Oli', warning: false);
+    expect(find.textContaining('pod nazwą „localhost”'), findsOneWidget);
+    expect(phone.offered, isEmpty);
+    await all.tap('trust-remember');
+    await all.tap('code-same');
+    await all.arrived();
+    expect(app.trust.devices.single.name, 'Telefon Oli');
+    app.disconnectConnection();
+    await all.choose({'b.txt': 20});
+    all.open('Telefon Oli');
+    await all.arrived('without a question');
+    all.expectSaved(phone);
+    expect(phone.sessions, 2);
+  });
+
+  scenario('a single one: an open session counts only for the device it belongs to', (all) async {
+    final app = all.app;
+    final office = await all.device('Biuro');
+    // This one connected by itself. Its address stands under another name.
+    final guest = await attack(app);
+    app.trust.remember(app.peerIdentity!, 'Laptop');
+    void show(String name) => app.update(() => app.peers[name] = (name, '127.0.0.1', DateTime.now()));
+    show('Biuro');
+    final files = await all.choose({'a.txt': 10});
+    app.putText('Tekst dla biura');
+    await app.openDevice('Biuro');
+    expect((app.connection, app.tapped, app.waitingText, app.files.single), (null, null, 'Tekst dla biura', files.single));
+    await expectLater(guest.read(), throwsStateError); // closed, and nothing came before that
+    // Its own tile uses the session.
+    final again = await attack(app);
+    show('Laptop');
+    await app.openDevice('Laptop');
+    expect([(await again.read())['type'], (await again.read())['name']], ['text', 'a.txt']);
+    app.disconnectConnection();
+    // Nor does the tile of before count for a connection without one.
+    all.show(office);
+    all.open('Biuro');
+    await until('session', app, () => app.verified && app.sendFrame != null);
+    app.disconnectConnection();
+    final home = await all.device('Dom');
+    app.selectedPeer = 'Dom';
+    await app.connectPeer();
+    await until('session without a tile', app, () => app.verified && app.sendFrame != null);
+    expect((app.peerTrusted, app.sessionName, home.sessions), (true, 'Dom', 1));
+  });
+
+  scenario('a single one: the session belongs to the tile that opened it, under the name it had', (all) async {
+    final app = all.app;
+    final phone = await all.device('Telefon', id: '1', known: false);
+    await all.choose({'a.txt': 10});
+    all.open('1');
+    await all.question('Telefon', warning: false);
+    await all.tap('code-same');
+    await all.arrived();
+    // Another tile with that name and that address.
+    all.show(phone, id: '2');
+    await all.choose({'b.txt': 20});
+    all.open('2');
+    await all.question('Telefon', warning: false);
+    expect(phone.offered, ['a.txt']);
+    await all.tap('code-same');
+    await all.arrived();
+    // Another name on the same tile, and a trusted device that has that name.
+    final home = await all.device('Dom');
+    app.update(() => app.peers..remove('Dom')..['2'] = ('Dom', phone.address, DateTime.now()));
+    await all.choose({'c.txt': 30});
+    all.open('2');
+    await all.question('Dom', warning: true);
+    await all.tap('code-differs');
+    await all.ended();
+    expect(phone.offered, ['a.txt', 'b.txt']);
+    expect((phone.sessions, home.sessions), (3, 0));
+  });
+
+  scenario('a single one: a tap before the question appears leaves the session alone', (all) async {
+    final app = all.app;
+    final phone = await all.device('Telefon', id: '1', known: false);
+    await all.device('Telefon', id: '2', known: false); // so the session is no answer for either tile
+    await all.choose({'a.txt': 10});
+    app.selectedPeer = '1';
+    await app.connectPeer(); // without a tile, as if the other side did it
+    expect((app.connection != null, app.asksCode, app.shownPage), (true, false, ''));
+    await app.openDevice('1');
+    expect(app.shownPage, 'device');
+    await all.question('Telefon', warning: false);
+    await all.tap('code-differs');
+    await all.ended();
+    expect((phone.sessions, phone.offered.length, app.waitingFiles.length), (1, 0, 1));
+  });
+
+  scenario('a single one: during a transfer a tile in doubt gets nothing', (all) async {
+    final app = all.app;
+    final home = await all.device('Dom', habit: Habit.asks), office = await all.device('Biuro');
+    await all.choose({'a.txt': 10});
+    all.open('Dom');
+    await until('offer', app, () => home.offered.isNotEmpty && app.transferPhase == 'offered');
+    all.show(office, at: home);
+    await all.choose({'b.txt': 20});
+    app.putText('Tekst');
+    await app.openDevice('Biuro');
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect((home.sessions, home.texts.length, app.following.length), (1, 0, 0));
+    expect((app.waitingText, app.waitingFiles.single.name), ('Tekst', 'b.txt'));
+    // The tile of the session itself: the text goes at once, the file follows.
+    await app.openDevice('Dom');
+    await until('text', app, () => home.texts.isNotEmpty);
+    expect((app.following.single.name, app.waitingNow), ('b.txt', null));
+  });
+
+  scenario('a single one: a scanned QR code does not answer for the tile', (all) async {
+    final app = all.app;
+    final scanned = await all.device('Pokazał kod', known: false);
+    app.expectPairing(PairingCode(scanned.address, key: base64Decode(scanned.peer.key), token: List.filled(16, 1)));
+    await all.choose({'a.txt': 10});
+    all.open('Pokazał kod');
+    await all.question('Pokazał kod', warning: false);
+    await all.tap('code-differs');
+    await all.ended();
+    expect((scanned.offered.length, app.trust.devices.length), (0, 0));
+  });
+
+  scenario('a single one: a tap from before a change of network does not undo the next one', (all) async {
+    final app = all.app;
+    final home = await all.device('Dom'), salon = await all.device('Salon');
+    final first = Completer<void>(), second = Completer<void>();
+    all.slow.addAll({home: first.future, salon: second.future});
+    await all.choose({'a.txt': 10});
+    final before = app.openDevice('Dom');
+    app.closeConnectionTransport(); // the network changes
+    all.open('Salon');
+    first.complete();
+    await before;
+    second.complete();
+    await all.arrived();
+    all.expectSaved(salon);
+    expect(home.offered, isEmpty);
+  });
+
   scenario('a new identity key ends it', (all) async {
     final app = all.app;
     final asks = await all.device('Pyta', habit: Habit.asks), later = await all.device('Później');
@@ -1001,7 +1233,7 @@ extension AroundDevices on WidgetTester {
     final done = await runAsync(() async {
       final folder = await Directory.systemTemp.createTemp('flit-several-');
       final all = Around(this, app, folder);
-      IOOverrides.global = _Network(all.devices);
+      IOOverrides.global = _Network(all.devices, all.slow);
       try {
         await body(all);
         for (final device in all.devices) {

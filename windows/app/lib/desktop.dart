@@ -153,7 +153,7 @@ extension DesktopActions on MostHomeState {
     if (connection == null) session = false;
     final sending = sendingNow;
     // On its page or on its tile of the start screen.
-    final here = session || peer != null && linkedAddress != null && peers[peer]?.$2 == linkedAddress;
+    final here = session || _linkedWith(peer);
     if (here && sending) {
       final link = connection;
       final selection = await read();
@@ -180,16 +180,17 @@ extension DesktopActions on MostHomeState {
       return true;
     }
     if (conflicts()) return;
-    final link = connection, target = peers[peer]?.$2;
+    final link = connection, target = peers[peer];
     final selection = await read();
     // Reading metadata or packing a folder can take time.
     if (selection == null || selection.isEmpty || !mounted || conflicts()) return;
     addFiles(selection);
+    final now = peers[peer];
     if (session) {
       // A lost session leaves them waiting on the start screen.
       if (link != null && identical(connection, link) && verified) await offerFile();
-    } else if (peer != null && target != null && peers[peer]?.$2 == target) {
-      await openDevice(peer);
+    } else if (peer != null && target != null && now?.$1 == target.$1 && now?.$2 == target.$2) {
+      await openDevice(peer); // still the device they were dropped on
     }
   }
 

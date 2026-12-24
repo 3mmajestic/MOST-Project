@@ -543,6 +543,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   bool codeHeld = false;
   // Tapped a device while something waited: this goes there once confirmed.
   Waiting? sendOnConnect;
+  // The device whose tile opened this session (several.dart).
+  Choice? tapped;
   // Files added during a transfer follow it.
   final following = <PlatformFile>[];
   // A text written before a device was chosen (waitingText in screens.dart).
@@ -1173,6 +1175,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     bar.hideCurrentSnackBar();
     bar.showSnackBar(mostToast(context, translate(message), look: look));
   }
+  void hideMessage() => ScaffoldMessenger.of(context).hideCurrentSnackBar();
   void addFiles(List<PlatformFile> incoming) {
     if (!mounted) return;
     // Large files start hashing now, while a device is chosen and verified.

@@ -327,6 +327,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     bar.hideCurrentSnackBar();
     bar.showSnackBar(mostToast(context, translate(message), look: look));
   }
+  void hideMessage() => messenger.currentState?.hideCurrentSnackBar();
   Future<void> persist(String key, Object value) async {
     final store = prefs;
     if (store == null) return;
@@ -742,6 +743,8 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   bool codeHeld = false;
   // Tapped a device while something waited: this goes there once confirmed.
   Waiting? sendOnConnect;
+  // The device whose tile opened this session (several.dart).
+  Choice? tapped;
   // Files added during a transfer follow it.
   final following = <PlatformFile>[];
   // A text written before a device was chosen (waitingText in screens.dart).

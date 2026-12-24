@@ -128,6 +128,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.files.single.name, 'a.txt');
     expect(state.connection, isNull);
+    // Another name or address on that tile since the drop: they wait.
+    for (final (name, address) in [('Dom', '192.168.1.24'), ('Laptop salon', '192.168.1.25')]) {
+      state.update(state.files.clear);
+      await tester.runAsync(() async {
+        final drop = state.dropped(_drop([second]), peer: 'a');
+        state.rememberPeer('a', name, address, {});
+        await drop;
+      });
+      expect((state.files.single.name, state.connection, state.shownPage), ('b.txt', null, ''));
+      state.rememberPeer('a', 'Laptop salon', '192.168.1.24', {});
+    }
     // On a device: a connection, and the files only once it is confirmed.
     state.update(state.files.clear);
     await tester.runAsync(() => state.dropped(_drop([first, second]), peer: 'a'));

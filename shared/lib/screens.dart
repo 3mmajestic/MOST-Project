@@ -109,7 +109,7 @@ extension Screens on MostHomeState {
   // The device of this session, the one that just left it, or the one being
   // connected to.
   PeerLook get sessionPeer {
-    final certain = partedFrom ?? _turn?.look;
+    final certain = partedFrom ?? _chosen?.look;
     if (certain != null) return certain;
     final address = linkedAddress ?? peers[selectedPeer]?.$2;
     for (final entry in peers.entries) {
@@ -120,7 +120,9 @@ extension Screens on MostHomeState {
 
   // A tap on a device: its screen and a connection to it. What waits on the
   // start screen goes there once the session is confirmed. The other side
-  // still decides whether to take it.
+  // still decides whether to take it. Names and addresses come from the
+  // network, so an open session counts only if it is with the device on that
+  // tile (several.dart). Else a new one has the key or the code checked.
   Future<void> openDevice(String id) async {
     if (delivering) {
       if (delivery!.stops.any((stop) => stop.id == id)) {
@@ -133,7 +135,7 @@ extension Screens on MostHomeState {
     final target = peers[id];
     if (target == null || connecting || starting) return;
     final waiting = waitingNow;
-    if (connection != null && linkedAddress == target.$2) {
+    if (_linkedWith(id) || connection != null && !verified && linkedAddress == target.$2) {
       if (waiting != null) putAway();
       // An older version ends the session with each file.
       if (connection != null) {
@@ -157,10 +159,13 @@ extension Screens on MostHomeState {
     putAway();
     selectedPeer = id;
     sendOnConnect = waiting;
+    final choice = tapped = _choiceOf(id);
     openPage('device');
     await connectPeer();
-    if (!mounted || connection != null) return;
+    // Connected, or the network changed and another tap may have followed.
+    if (!mounted || connection != null || !identical(tapped, choice)) return;
     sendOnConnect = null;
+    tapped = null;
     update(leaveSession);
   }
 
