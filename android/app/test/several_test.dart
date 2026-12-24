@@ -80,7 +80,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
       _live = false;
     });
-    expect([for (final (what, how) in asked) if (what == 'notice') how['kind']], ['code', 'queue']);
+    expect([for (final (what, how) in asked) if (what == 'notice') how['kind']], ['code', 'undelivered']);
     // Asked once at the start and once at the end, never in between.
     expect([for (final (what, how) in asked) if (what.contains('Service')) (what, how['busy'], how['connected'])],
         [('startTransferService', true, true), ('startTransferService', false, false)]);

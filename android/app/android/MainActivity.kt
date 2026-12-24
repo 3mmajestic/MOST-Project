@@ -340,13 +340,16 @@ class MainActivity : FlutterActivity() {
                 if (english) "Files arrived" else "Odebrano pliki",
                 if (english) "They came from your trusted device." else "Przyszły z Twojego zaufanego urządzenia.")
             // Sending to several devices (several.dart): one of them is new,
-            // or the last one had its turn.
+            // or all of them had their turn.
             "code" -> Triple(NOTICE_CONNECT,
                 if (english) "Compare the code" else "Porównaj kod",
                 if (english) "Open Flit and compare the code on both screens." else "Otwórz Flit i porównaj kod na obu ekranach.")
-            "queue" -> Triple(NOTICE_SENT,
-                if (english) "Sending finished" else "Wysyłanie zakończone",
-                if (english) "Open Flit to see which devices have the files." else "Otwórz Flit, aby zobaczyć, które urządzenia mają pliki.")
+            "delivered" -> Triple(NOTICE_SENT,
+                if (english) "Sent to all devices" else "Wysłane do wszystkich",
+                if (english) "Each device you chose has it now." else "Każde wybrane urządzenie już to ma.")
+            "undelivered" -> Triple(NOTICE_SENT,
+                if (english) "Not sent everywhere" else "Nie wszędzie się udało",
+                if (english) "Open Flit to try the rest again." else "Otwórz Flit, aby ponowić resztę.")
             else -> return
         }
         runCatching {

@@ -716,7 +716,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   String spaceMessage(String need, String free) => tr('Za mało miejsca na dysku: potrzeba $need, wolne $free.',
       'Not enough disk space: $need needed, $free free.');
   void tell(String kind) => _notify(kind);
-  void deliveryEnded(bool complete) => _notify(complete ? 'sent' : 'stopped');
+  void deliveryEnded(bool complete) => _notify(complete ? 'delivered' : 'undelivered');
   void showTransfer({bool incoming = false}) {
     if (!incoming) _enter('transfer');
   }

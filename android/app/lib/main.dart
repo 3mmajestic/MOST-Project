@@ -534,7 +534,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     // Nobody was asked, so a phone in the pocket says that something came.
     if (kind == 'saved' && arrivesAlone) notifyBackground('saved');
   }
-  void deliveryEnded(bool complete) => notifyBackground('queue');
+  void deliveryEnded(bool complete) => notifyBackground(complete ? 'delivered' : 'undelivered');
   void showTransfer({bool incoming = false}) {
     if (!incoming) _enter('transfer');
   }
