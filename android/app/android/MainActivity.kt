@@ -21,6 +21,7 @@ import android.provider.Settings
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -28,6 +29,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.util.Locale
 
 class MainActivity : FlutterActivity() {
     private val channelName = "pl.majestic.most/android"
@@ -387,6 +389,14 @@ class MainActivity : FlutterActivity() {
         return result.toList()
     }
 
+    // The type Android itself gives this extension, looked up the way the
+    // system does it (FileUtils.splitFileName). With any other type, also the
+    // general one, a second "a.zip" is saved as "a.zip (1)", not "a (1).zip".
+    private fun documentType(fileName: String): String =
+        MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(fileName.substringAfterLast('.', "").lowercase(Locale.getDefault()))
+            ?: "application/octet-stream"
+
     private fun launchSaveDialog(call: MethodCall, result: MethodChannel.Result) {
         if (pendingSaveResult != null) {
             result.error("SAVE_IN_PROGRESS", "A save dialog is already open.", null)
@@ -409,7 +419,7 @@ class MainActivity : FlutterActivity() {
                 var document: Uri? = null
                 try {
                     val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-                    val target = DocumentsContract.createDocument(contentResolver, parent, "application/octet-stream", fileName)
+                    val target = DocumentsContract.createDocument(contentResolver, parent, documentType(fileName), fileName)
                         ?: throw IOException()
                     document = target
                     writePayload(target, payload)
@@ -423,7 +433,7 @@ class MainActivity : FlutterActivity() {
         }
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/octet-stream"
+            type = documentType(fileName)
             putExtra(Intent.EXTRA_TITLE, fileName)
         }
         pendingSaveResult = result

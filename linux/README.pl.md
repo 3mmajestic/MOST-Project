@@ -20,7 +20,7 @@ sudo apt install ./MOST-Linux-0.1.0-dev-b1-amd64.deb
 
 Program jest potem w menu jako Flit, a w terminalu jako `flit-transfer` (Debian ma już inny pakiet `flit`). Usuwa go `sudo apt remove flit-transfer`.
 
-Na innym systemie z glibc 2.35 rozpakuj `.tar.gz` i uruchom `Flit/most`. Potrzebne są GTK 3, libsecret, Python 3, `xdg-open` i jeden z programów `zenity`, `kdialog` albo `qarma` (okno wyboru plików).
+Na innym systemie z glibc 2.35 rozpakuj `.tar.gz` i uruchom `most` z rozpakowanego folderu. Potrzebne są GTK 3, libsecret, Python 3, `xdg-open` i jeden z programów `zenity`, `kdialog` albo `qarma` (okno wyboru plików).
 
 Jeżeli masz włączoną zaporę, wpuść Flit z sieci domowej. Dla `ufw`, ze swoim adresem sieci:
 

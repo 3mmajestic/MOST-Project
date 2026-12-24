@@ -20,7 +20,7 @@ sudo apt install ./MOST-Linux-0.1.0-dev-b1-amd64.deb
 
 The app is then in the menu as Flit, and in a terminal as `flit-transfer` (Debian already has another package called `flit`). `sudo apt remove flit-transfer` removes it.
 
-On another system with glibc 2.35, unpack the `.tar.gz` and run `Flit/most`. It needs GTK 3, libsecret, Python 3, `xdg-open` and one of `zenity`, `kdialog` or `qarma` (the file chooser).
+On another system with glibc 2.35, unpack the `.tar.gz` and run `most` from the unpacked folder. It needs GTK 3, libsecret, Python 3, `xdg-open` and one of `zenity`, `kdialog` or `qarma` (the file chooser).
 
 If your firewall is on, let Flit in from your home network. For `ufw`, with the address of your network:
 

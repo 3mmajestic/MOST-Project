@@ -103,7 +103,7 @@ jobs:
       - name: The same from the .tar.gz
         run: |
           mkdir copy && tar -xzf dist/*.tar.gz -C copy
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x860x24' python3 linux/app/test/shell_test.py copy/Flit/most
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x860x24' python3 linux/app/test/shell_test.py copy/flit-transfer/most
       - name: Uninstall
         run: |
           apt-get remove -qy flit-transfer
@@ -155,7 +155,7 @@ jobs:
         run: |
           gh release create "$TAG" dist/* --prerelease --target "$GITHUB_SHA" \
             --title "Flit Linux ${VERSION} (build ${BUILD})" \
-            --notes "Wersja testowa Flit (dawniej MOST) Linux ${VERSION} (build ${BUILD}), commit ${GITHUB_SHA::7}. Podpisana kluczem Flit. Bez niezależnego audytu bezpieczeństwa. Mint, Ubuntu i Debian: pobierz plik .deb i uruchom sudo apt install ./MOST-Linux-${VERSION}-b${BUILD}-amd64.deb. Inne systemy: rozpakuj .tar.gz i uruchom Flit/most."
+            --notes "Wersja testowa Flit (dawniej MOST) Linux ${VERSION} (build ${BUILD}), commit ${GITHUB_SHA::7}. Podpisana kluczem Flit. Bez niezależnego audytu bezpieczeństwa. Mint, Ubuntu i Debian: pobierz plik .deb i uruchom sudo apt install ./MOST-Linux-${VERSION}-b${BUILD}-amd64.deb. Inne systemy: rozpakuj .tar.gz i uruchom flit-transfer/most."
           # Keep the five newest Linux development releases, by build number.
           gh release list --limit 100 --json tagName \
             --jq '[.[] | select(.tagName | test("^linux-.+-b[0-9]+$"))] | sort_by(.tagName | capture("-b(?<b>[0-9]+)$").b | tonumber) | reverse | .[5:] | .[].tagName' |
