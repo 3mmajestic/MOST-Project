@@ -25,6 +25,28 @@ extension SessionFlow on MostHomeState {
     update(() {});
   }
 
+  // The end of every session. [parted]: a device that left once everything it
+  // sent was saved here. The page that says so stays until it is put away or
+  // something new begins (clearTransfer).
+  void endSession([PeerLook? parted]) {
+    if (parted == null) {
+      clearTransfer();
+    } else {
+      transferTimer?.cancel();
+      _keepAlive?.cancel();
+      _keepAlive = null;
+    }
+    resetHandshake();
+    partedFrom = parted;
+    leaveSession();
+    sendOnConnect = null;
+    // The field first: closing ends the reading of this session at once, and
+    // that must not look like the other side leaving.
+    final link = connection;
+    connection = null;
+    link?.destroy();
+  }
+
   // New connections from an address that failed too often are refused.
   bool refusedAfterFailures(Socket client) {
     String address;
@@ -46,12 +68,14 @@ extension SessionFlow on MostHomeState {
         initiator ? 'Connecting to $peerAddress' : 'Incoming connection from $peerAddress');
     // Whether the other side said anything at all in this session.
     var answered = false;
-    void fail([String? reason]) {
+    // [closed]: the other side ended a confirmed session, nothing broke.
+    void fail([String? reason, bool closed = false]) {
       if (!active()) return;
       final fallback = switch (transferPhase) {
         'confirming' => 'Zapisano plik, ale nie udało się potwierdzić odbioru',
         'awaiting' => 'Nie otrzymano potwierdzenia zapisu',
         'done' => 'Druga strona zakończyła sesję',
+        'idle' when closed => 'Druga strona zakończyła sesję',
         'sending' || 'receiving' when peerResume && transferBytes >= resumeMinimumBytes &&
             (transferPhase == 'sending' || partials.enabled) =>
           'Połączenie zostało przerwane. Wyślij plik ponownie, aby dokończyć od miejsca przerwania.',
@@ -60,8 +84,9 @@ extension SessionFlow on MostHomeState {
           'Drugie urządzenie nie przyjęło połączenia. Może być połączone z innym. Rozłącz je tam albo spróbuj za chwilę.',
         _ => 'Połączenie zostało przerwane',
       };
+      final saved = reason == null && !_cancelling && transferDone && incomingName != null;
       // After our own cancel, the other side closing is expected.
-      disconnectConnection(reason: _cancelling ? _cancelReason : reason ?? fallback);
+      disconnectConnection(reason: _cancelling ? _cancelReason : reason ?? fallback, parted: saved ? sessionPeer : null);
     }
     void failFor(Object error) {
       if (active()) logSecurityFailure(error, peerAddress);
@@ -244,7 +269,7 @@ extension SessionFlow on MostHomeState {
         }
         await handleTransfer(await secure.open(frame), client, send);
       }
-      fail();
+      fail(null, true);
     } catch (error) {
       failFor(error);
     } finally {

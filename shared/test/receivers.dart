@@ -426,6 +426,18 @@ void severalScenarios(Future<MostHomeState> Function(WidgetTester tester) mount)
     expect(all.job.complete, isTrue);
   });
 
+  scenario('the reason that ends a connection is the one shown', (all) async {
+    final app = all.app;
+    final stuck = await all.device('Utknął', habit: Habit.asks), good = await all.device('Dobry');
+    await all.choose({'a.txt': 100});
+    all.send([stuck, good]);
+    await until('offer', app, () => stuck.offered.isNotEmpty && app.transferPhase == 'offered');
+    app.disconnectConnection(reason: 'Limit czasu transferu'); // like armTransferTimeout
+    await all.over();
+    expect((all.stop(stuck).state, all.stop(stuck).reason), (StopState.failed, 'Limit czasu transferu'));
+    all.expectSaved(good);
+  });
+
   scenario('stopped: what nobody got waits on the list again', (all) async {
     final app = all.app;
     final asks = await all.device('Pyta', habit: Habit.asks), later = await all.device('Później');

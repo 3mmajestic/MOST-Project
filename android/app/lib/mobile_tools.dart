@@ -133,7 +133,9 @@ extension PhoneTools on MostHomeState {
         }
       }
       addFiles(items);
-      // What was shared to Flit waits on the start screen for a device.
+      // What was shared to Flit waits on the start screen for a device. It
+      // takes the place of what a device sent before it left.
+      if (items.length + texts > 0 && connection == null) putAway();
       if (items.length + texts > 0 && transferPhase == 'idle' && !delivering) update(showQueue);
       if (skipped > 0) {
         // More than one approval on the other device can cover.

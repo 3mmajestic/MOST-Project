@@ -39,6 +39,11 @@ extension TransferFlow on MostHomeState {
   }
 
   void clearTransfer({String status = 'Gotowy do transferu', bool continuing = false}) {
+    if (partedFrom != null) {
+      partedFrom = null;
+      trail.remove('transfer');
+      if (page == 'transfer') page = '';
+    }
     releasePreparation();
     if (!continuing) {
       batch = const [];

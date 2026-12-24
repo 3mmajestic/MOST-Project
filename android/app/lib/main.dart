@@ -483,7 +483,6 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     connectionStatus = 'Obie strony potwierdziły kod';
   }
   void resetHandshake() {
-    clearTransfer();
     sendFrame = null;
     handshakeTimer?.cancel();
     handshakeTimer = null;
@@ -552,6 +551,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   final heldText = HeldText();
   // The other device of this session, for the history.
   String sessionName = '';
+  // A device that left once its files were saved here: their page stays on
+  // screen until it is put away. Only while there is no connection.
+  PeerLook? partedFrom;
   // Devices marked on the start screen, and the way of the same files to
   // each of them (several.dart).
   final marked = <String>{};
@@ -694,6 +696,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     // Keeps the session alive in the background and with the screen locked.
     unawaited(setTransferService(false));
     pulse();
+    clearTransfer();
     resetHandshake();
     setState(() => connectionStatus = 'Uzgadnianie kluczy…');
     unawaited(runHandshake(client, initiator));
@@ -731,15 +734,12 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       if (mounted && generation == connectionGeneration) setState(() => connecting = false);
     }
   }
-  void disconnectConnection({String reason = 'Rozłączono'}) {
+  // [parted]: see endSession.
+  void disconnectConnection({String reason = 'Rozłączono', PeerLook? parted}) {
     final waitingForSave = transferPhase == 'awaiting';
     final notify = connection != null && transferPhase != 'done';
     if (notify) networkLog(translate(reason));
-    resetHandshake();
-    leaveSession();
-    sendOnConnect = null;
-    connection?.destroy();
-    connection = null;
+    endSession(parted);
     unawaited(setTransferService(false));
     if (mounted) {
       setState(() => connectionStatus = reason);
@@ -753,13 +753,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     stopEnded(reason);
   }
   void closeConnectionTransport() {
-    resetHandshake();
-    leaveSession();
-    sendOnConnect = null;
+    endSession(partedFrom);
     connectionGeneration++;
     connecting = false;
-    connection?.destroy();
-    connection = null;
     unawaited(setTransferService(false));
     connectionServer?.close();
     connectionServer = null;

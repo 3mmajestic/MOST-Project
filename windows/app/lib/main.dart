@@ -676,7 +676,6 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     connectionStatus = 'Obie strony potwierdziły kod';
   }
   void resetHandshake() {
-    clearTransfer();
     sendFrame = null;
     handshakeTimer?.cancel();
     handshakeTimer = null;
@@ -754,6 +753,9 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   final heldText = HeldText();
   // The other device of this session, for the history.
   String sessionName = '';
+  // A device that left once its files were saved here: their page stays on
+  // screen until it is put away. Only while there is no connection.
+  PeerLook? partedFrom;
   // Devices marked on the start screen, and the way of the same files to
   // each of them (several.dart).
   final marked = <String>{};
@@ -843,6 +845,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   void attachConnection(Socket client, {required bool initiator}) {
     connection = client;
     if (!initiator) sendOnConnect = null;
+    clearTransfer();
     resetHandshake();
     setState(() => connectionStatus = 'Uzgadnianie kluczy…');
     unawaited(runHandshake(client, initiator));
@@ -876,27 +879,21 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       if (mounted && generation == connectionGeneration) setState(() => connecting = false);
     }
   }
-  void disconnectConnection({String reason = 'Rozłączono'}) {
+  // [parted]: see endSession.
+  void disconnectConnection({String reason = 'Rozłączono', PeerLook? parted}) {
     if (!delivering && transferPhase != 'idle' && transferPhase != 'done') _notify('stopped');
-    resetHandshake();
-    leaveSession();
-    sendOnConnect = null;
-    connection?.destroy();
-    connection = null;
+    endSession(parted);
     if (mounted) {
       setState(() => connectionStatus = reason);
-      if (!delivering) error(reason);
+      // The page of what was received says enough.
+      if (!delivering && shownPage != 'transfer') error(reason);
     }
     stopEnded(reason);
   }
   void closeConnectionTransport() {
-    resetHandshake();
-    leaveSession();
-    sendOnConnect = null;
+    endSession(partedFrom);
     connectionGeneration++;
     connecting = false;
-    connection?.destroy();
-    connection = null;
     connectionServer?.close();
     connectionServer = null;
     connectionStatus = 'Brak połączenia';

@@ -72,6 +72,25 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 1));
   });
 
+  testWidgets('A share takes the place of what a device sent before it left', (tester) async {
+    final state = await _mount(tester, shared: [_file(1)]);
+    state.ownsCopies = true;
+    state.update(() {
+      state.partedFrom = PeerLook('Laptop Oli', Glyph.laptop, toneBook.of('Laptop Oli'));
+      state.incomingName = 'umowa.pdf';
+      state.transferPhase = 'done';
+      state.page = 'transfer';
+    });
+    await tester.pump();
+    expect(find.text('Od: Laptop Oli'), findsOneWidget);
+    await state.importShared();
+    await tester.pump();
+    expect((state.shownPage, state.transferPhase, state.partedFrom), ('', 'idle', null));
+    expect(state.files, hasLength(1));
+    expect(state.copies, {'/cache/most-outgoing/1'}); // the private copy is still needed
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  });
+
   testWidgets('A folder with too many files says so', (tester) async {
     final state = await _mount(tester, folder: PlatformException(code: 'TREE_TOO_MANY'));
     await state.folderAction('zipFolder');

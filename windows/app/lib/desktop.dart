@@ -149,6 +149,8 @@ extension DesktopActions on MostHomeState {
     }
     if (pickerBusy || decisionPending || connecting) return;
     putAway();
+    // The device of this page already left: they wait on the start screen.
+    if (connection == null) session = false;
     final sending = sendingNow;
     // On its page or on its tile of the start screen.
     final here = session || peer != null && linkedAddress != null && peers[peer]?.$2 == linkedAddress;

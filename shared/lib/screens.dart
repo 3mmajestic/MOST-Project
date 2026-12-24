@@ -86,9 +86,10 @@ extension Screens on MostHomeState {
     update(() => page = trail.isEmpty ? '' : trail.removeLast());
   }
 
-  // The session is over: its pages must not come back with the next one.
+  // The session is over: its pages must not come back with the next one. Only
+  // what a device sent before it left stays on screen.
   void leaveSession() {
-    bool ofSession(String value) => value == 'device' || value == 'transfer';
+    bool ofSession(String value) => value == 'device' || value == 'transfer' && partedFrom == null;
     trail.removeWhere(ofSession);
     if (ofSession(page)) page = '';
   }
@@ -105,8 +106,11 @@ extension Screens on MostHomeState {
   PeerLook _lookOf(String id, String label) => PeerLook(label, phones.containsKey(id) ? Glyph.phone
       : _laptopName.hasMatch(label) ? Glyph.laptop : Glyph.computer, toneBook.of(label));
 
-  // The device of this session, or the one being connected to.
+  // The device of this session, the one that just left it, or the one being
+  // connected to.
   PeerLook get sessionPeer {
+    final parted = partedFrom;
+    if (parted != null) return parted;
     final address = linkedAddress ?? peers[selectedPeer]?.$2;
     for (final entry in peers.entries) {
       if (entry.value.$2 == address) return _lookOf(entry.key, entry.value.$1);
@@ -150,6 +154,7 @@ extension Screens on MostHomeState {
       }
       disconnectConnection();
     }
+    putAway();
     selectedPeer = id;
     sendOnConnect = waiting;
     openPage('device');
@@ -678,6 +683,8 @@ extension Screens on MostHomeState {
     if (transferPhase != 'done') return;
     if (canContinue) {
       prepareNext();
+    } else if (connection == null) {
+      update(clearTransfer); // the other device already left
     } else {
       disconnectConnection();
     }
@@ -730,6 +737,7 @@ extension Screens on MostHomeState {
     final phase = transferPhase;
     final sending = incomingName == null;
     final done = phase == 'done';
+    final older = done && !canContinue && connection != null;
     final moving = phase == 'sending' || phase == 'receiving';
     final wasPaused = paused;
     final level = transferLevel;
@@ -824,14 +832,14 @@ extension Screens on MostHomeState {
               TextButton(onPressed: () { if (waitingForQueue) update(forgetQueue); },
                 child: Text(tr('Pytaj osobno', 'Ask each time'))),
             ])),
-          if (done && !canContinue) PanelTile(child: Text(tr('Drugie urządzenie ma starszą wersję: jeden plik na połączenie. Połącz się ponownie, aby wysłać resztę.',
+          if (older) PanelTile(child: Text(tr('Drugie urządzenie ma starszą wersję: jeden plik na połączenie. Połącz się ponownie, aby wysłać resztę.',
             'The other device has an older version: one file per connection. Connect again to send the rest.'))),
         ],
         answers: [
           if (more && canContinue) ActionTile(key: const ValueKey('transfer-continue'), big: true, color: brandOrange, glyph: Glyph.play,
             label: tr('Wyślij dalej', 'Send the rest'), onPressed: continueQueue)
           else if (done) ActionTile(key: const ValueKey('transfer-done'), big: true, color: brandOrange, glyph: Glyph.check,
-            label: canContinue ? tr('Gotowe', 'Done') : tr('Zakończ', 'Finish'), onPressed: finishTransfer),
+            label: older ? tr('Zakończ', 'Finish') : tr('Gotowe', 'Done'), onPressed: finishTransfer),
           if (done && !sending && open != null) ActionTile(key: const ValueKey('open-saved'), glyph: Glyph.folder,
             label: tr('Pokaż w folderze', 'Show in folder'), onPressed: open),
           if (!done && wide) ...[stop, if (add != null) add]
