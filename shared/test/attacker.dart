@@ -216,12 +216,16 @@ Future<void> hostileScenarios(MostHomeState victim, Directory target) async {
 // A busy Flit closes a new connection before saying anything. The one that
 // called is told so; a silent caller is only an interrupted connection.
 Future<void> refusalScenarios(MostHomeState app) async {
-  for (final initiator in [true, false]) {
+  // Closed while the app's first message is still unread, the system answers
+  // with a reset instead of a clean end.
+  for (final (initiator, reset) in [(true, false), (false, false), (true, true), (false, true)]) {
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final accepted = server.first;
     final link = await Socket.connect(server.address, server.port);
     app.attachConnection(link, initiator: initiator);
-    (await accepted).destroy();
+    final other = await accepted;
+    if (reset) await Future<void>.delayed(const Duration(milliseconds: 100));
+    other.destroy();
     await server.close();
     await until('refused', app, () => app.connection == null);
     expect(app.connectionStatus, initiator ? startsWith('Drugie urządzenie nie przyjęło połączenia')
