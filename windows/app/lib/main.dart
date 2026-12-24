@@ -41,6 +41,7 @@ part 'updater.dart';
 part 'diagnostics.dart';
 part 'news.dart';
 part 'reliability.dart';
+part 'discovery.dart';
 part 'file_kinds.dart';
 part 'dev_warning.dart';
 part 'toast.dart';
@@ -963,6 +964,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     return utf8.encode(jsonEncode({'protocol':'most-discovery-1','id':identity,'kind':kind,'device':linuxApp ? 'linux' : 'windows','name':validDeviceLabel(label) ? label : 'Flit'}));
   }
   void sendDiscovery(RawDatagramSocket s, InternetAddress address, int port, String kind) {
+    if (s is DiscoveryPort && !s.takes(address.address)) return;
     try {
       final bytes = s.send(discoveryPacket(kind), address, port);
       if (bytes > 0) { sentPackets++; networkLog('TX $kind → ${address.address}:$port'); }
@@ -979,11 +981,9 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     setState(() { starting = true; networkLog('Start UDP 0.0.0.0:45873'); });
     var stage = 'bind';
     try {
-      final s = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 45873, reuseAddress: false);
+      final s = await openDiscovery();
       if (!mounted) { s.close(); return; }
       socket = s;
-      stage = 'broadcast';
-      s.broadcastEnabled = true;
       stage = 'listen';
       subscription = s.listen((event) {
         if (event != RawSocketEvent.read || !mounted) return;
@@ -1017,7 +1017,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
             });
           } catch (_) { /* Ignore malformed packets. */ }
         }
-      }, onError: (Object e) { if (mounted) { stopDiscovery(); setState(() { discoveryStatus = 'Błąd UDP'; networkLog('UDP stream: $e'); }); } });
+      }, onError: (Object e) { if (mounted) { stopDiscovery(); setState(() { discoveryStatus = udpProblem(e, 'Błąd UDP'); networkLog('UDP stream: $e'); }); } });
       setState(() { discoveryStatus = 'Wyszukiwanie aktywne'; networkLog('UDP uruchomione na porcie ${s.port}'); });
       stage = 'announce';
       announce();
@@ -1032,12 +1032,14 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       if (mounted) {
         stopDiscovery();
         setState(() {
-          discoveryStatus = portInUse(e) ? 'Port wykrywania 45873 jest zajęty przez inny program.' : 'Nie udało się uruchomić UDP ($stage)';
+          discoveryStatus = udpProblem(e, 'Nie udało się uruchomić UDP ($stage)');
           networkLog('UDP $stage: $e');
         });
       }
     } finally { if (mounted) setState(() => starting = false); }
   }
+  String udpProblem(Object e, String other) =>
+    portInUse(e) ? 'Port wykrywania 45873 jest zajęty przez inny program.' : other;
   void announce() {
     final s = socket;
     if (s == null || !mounted) return;
@@ -1055,6 +1057,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   // are read again, and a session whose local address is gone ends with a
   // clear message instead of hanging until the timeout.
   Set<String>? _knownAddresses;
+  bool noNetwork = false;
   bool _watchingNetwork = false;
   Future<void> watchNetwork() async {
     if (_watchingNetwork || socket == null) return;
@@ -1082,6 +1085,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       if (link != null && !connectionStillLocal(link, current)) {
         disconnectConnection(reason: 'Zmieniono sieć. Połączenie zostało zakończone.');
       }
+      wakeDiscovery();
       await refreshNetwork();
       await refreshTargets();
       if (mounted) announce();
@@ -1089,6 +1093,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
       // Checked again with the next announcement.
     } finally {
       _watchingNetwork = false;
+      noteNetwork(hasAddress: _knownAddresses?.isNotEmpty ?? true);
     }
   }
   // Tells nearby devices to remove this one now, not after the timeout.
@@ -1110,6 +1115,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   void stopDiscovery() {
     sayGoodbye();
     _knownAddresses = null;
+    noNetwork = false;
     closeConnectionTransport();
     sweep?.cancel();
     beacon?.cancel();

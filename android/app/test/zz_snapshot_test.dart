@@ -90,6 +90,8 @@ void main() {
     '01_start': (phone, (s) { _nearby(s); s.history = true; s.recent.add(TransferEntry('wakacje.zip', 5, false, DateTime.now())); }),
     '02_start_files': (phone, (s) { _nearby(s); _files(s); }),
     '03_start_empty': (phone, (s) {}),
+    '03b_no_network': (phone, (s) { s.socket = _Udp(); s.noNetwork = true; }),
+    '03c_no_network_small': (const Size(320, 568), (s) { s.socket = _Udp(); s.noNetwork = true; }),
     '04_start_small': (const Size(320, 568), (s) { _nearby(s); }),
     '05_start_side': (const Size(860, 400), (s) { _nearby(s); }),
     '06_start_tablet': (const Size(1100, 760), (s) { _nearby(s); }),

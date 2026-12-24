@@ -418,20 +418,23 @@ extension Screens on MostHomeState {
   // At least [height]; more when the letters are large.
   Widget _nobodyTile(double height) {
     final off = socket == null;
+    final (title, detail) = off
+        ? (tr('Nikogo nie widać', 'Nobody in sight'), tr('Włącz widoczność na obu urządzeniach.', 'Turn visibility on on both devices.'))
+        : noNetwork
+        ? (tr('Brak sieci', 'No network'), tr('Połącz się z Wi-Fi lub inną siecią, a Flit sam zacznie szukać.', 'Connect to Wi-Fi or another network and Flit starts looking.'))
+        : (tr('Rozglądam się…', 'Looking around…'),
+            tr('Otwórz Flit na drugim urządzeniu w tej samej sieci.', 'Open Flit on the other device, on the same network.'));
     return PanelTile(key: const ValueKey('nobody'), child: ConstrainedBox(
       constraints: BoxConstraints(minHeight: height - 40), child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisAlignment: MainAxisAlignment.end,
       mainAxisSize: MainAxisSize.min, children: [
-        BigTitle(off ? tr('Nikogo nie widać', 'Nobody in sight') : tr('Rozglądam się…', 'Looking around…'),
-          size: 28, weight: FontWeight.w700),
+        BigTitle(title, size: 28, weight: FontWeight.w700),
         const SizedBox(height: 6),
-        Text(off ? tr('Włącz widoczność na obu urządzeniach.', 'Turn visibility on on both devices.')
-            : tr('Otwórz Flit na drugim urządzeniu w tej samej sieci.', 'Open Flit on the other device, on the same network.'),
-          maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(height: 1.35)),
+        Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(height: 1.35)),
         const SizedBox(height: 10),
         if (off) PillRow(children: [Pill(tr('Włącz', 'Turn on'), key: const ValueKey('visible-on'),
           fill: brandOrange, ink: tileInk, onPressed: starting ? null : () => setVisible(true))])
-        else if (widget.live && animate) const LinearProgressIndicator(minHeight: 4),
+        else if (!noNetwork && widget.live && animate) const LinearProgressIndicator(minHeight: 4),
       ])));
   }
 
@@ -486,8 +489,10 @@ extension Screens on MostHomeState {
           : tr('Nazwy pochodzą z sieci. Znane urządzenie potwierdza się kluczem, z nowym porównacie kod.',
               'Names come from the network. A known device proves its key; with a new one you compare a code.'),
         style: TextStyle(color: problem != null ? look.warn : look.muted, fontSize: 13, height: 1.4))),
-      IconButton(tooltip: tr('Odśwież', 'Refresh'), onPressed: socket == null ? null : () => unawaited(refreshDiscovery()),
-        icon: const Icon(Icons.refresh_rounded)),
+      IconButton(tooltip: tr('Odśwież', 'Refresh'), onPressed: socket == null ? null : () {
+        wakeDiscovery();
+        unawaited(refreshDiscovery());
+      }, icon: const Icon(Icons.refresh_rounded)),
     ]));
   }
 
@@ -1127,7 +1132,8 @@ extension Screens on MostHomeState {
       // In a very narrow window the switch alone says it.
       Expanded(child: bare ? const SizedBox.shrink() : IgnorePointer(child: LayoutBuilder(builder: (context, room) =>
         room.maxWidth < 64 ? const SizedBox.shrink() : Align(alignment: Alignment.centerRight, child: OneLine(
-          connection != null && verified ? tr('Połączono', 'Connected') : on ? tr('Widoczny', 'Visible') : tr('Niewidoczny', 'Hidden'),
+          connection != null && verified ? tr('Połączono', 'Connected') : !on ? tr('Niewidoczny', 'Hidden')
+              : noNetwork ? tr('Brak sieci', 'No network') : tr('Widoczny', 'Visible'),
           alignment: Alignment.centerRight, style: const TextStyle(fontSize: 15)))))),
       if (!bare) ...[
         const SizedBox(width: 6),
