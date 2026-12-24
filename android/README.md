@@ -6,7 +6,7 @@ Flit Android is the Android edition of Flit: direct, encrypted file sharing with
 
 > **Development build.** Flit is still being tested and has not had an independent security audit. Every new version starts with a risk warning. Do not send confidential data or the only copy of a file.
 
-**Current version: 0.3.37-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Version history before 0.3.19](CHANGELOG.md) · [Polski](README.pl.md)
+**Current version: 0.3.38-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Version history before 0.3.19](CHANGELOG.md) · [Polski](README.pl.md)
 
 ## What works today
 

@@ -6,7 +6,7 @@ Flit dla Linuksa: bezpośrednie, szyfrowane przesyłanie plików z Windows, Andr
 
 > **Pierwsza wersja testowa.** Flit nie przeszedł niezależnego audytu bezpieczeństwa. Nie przesyłaj poufnych danych ani jedynych kopii plików.
 
-**Wersja: 0.1.0-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Historia wersji](CHANGELOG.md)
+**Wersja: 0.1.1-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Historia wersji](CHANGELOG.md)
 
 To aplikacja z [`windows/`](../windows/README.pl.md) z własnym oknem i częścią systemową. Ma te same ekrany, szyfrowanie i protokół.
 
@@ -15,7 +15,7 @@ To aplikacja z [`windows/`](../windows/README.pl.md) z własnym oknem i części
 Komputery 64-bitowe (x86-64). Ubuntu 22.04 lub nowsze, Linux Mint 21 lub nowszy, Debian 12 lub nowszy:
 
 ```bash
-sudo apt install ./MOST-Linux-0.1.0-dev-b1-amd64.deb
+sudo apt install ./MOST-Linux-0.1.1-dev-b2-amd64.deb
 ```
 
 Program jest potem w menu jako Flit, a w terminalu jako `flit-transfer` (Debian ma już inny pakiet `flit`). Usuwa go `sudo apt remove flit-transfer`.
@@ -35,7 +35,7 @@ Pliki są podpisane tym samym kluczem co wersja Windows. Klucz publiczny: [`flit
 
 ```bash
 openssl dgst -sha256 -verify flit-public-key.pem \
-  -signature MOST-Linux-0.1.0-dev-b1-amd64.deb.sig MOST-Linux-0.1.0-dev-b1-amd64.deb
+  -signature MOST-Linux-0.1.1-dev-b2-amd64.deb.sig MOST-Linux-0.1.1-dev-b2-amd64.deb
 ```
 
 ## Co jest inne niż w Windows

@@ -143,7 +143,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('about-news')));
     await tester.tap(find.byKey(const ValueKey('about-news')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Pierwsza wersja testowa dla Linuksa'), findsOneWidget);
+    expect(find.textContaining(linuxChangelog.first.items.first.$1), findsOneWidget);
     expect(find.textContaining('Wersja $linuxVersion'), findsOneWidget);
   });
 

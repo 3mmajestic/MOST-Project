@@ -14,6 +14,10 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.3.38-dev', '24.12.2026', [
+    ('Pliki o tej samej nazwie: numer trafia przed rozszerzenie, na przykład „Pobrane (1).zip” zamiast „Pobrane.zip (1)”. Dzięki temu łatwiej otworzysz taki plik na telefonie i komputerze.',
+      'Files with the same name: the number goes before the extension, for example “Downloads (1).zip” instead of “Downloads.zip (1)”. That makes such a file easier to open on the phone and the computer.'),
+  ]),
   ChangeEntry('0.3.37-dev', '24.12.2026', [
     ('Odbieranie dużych plików: Flit zapisuje dane na dysk większymi porcjami, więc robi to rzadziej. Sprawdzanie, czy plik dotarł w całości, jest takie samo. Ile zyskasz, zależy od sieci i urządzeń.',
       'Receiving large files: Flit writes data to storage in larger portions, so it does so less often. The check that a file arrived complete stays the same. How much you gain depends on the network and the devices.'),

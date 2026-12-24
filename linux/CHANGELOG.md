@@ -1,5 +1,9 @@
 # Historia zmian Flit dla Linuksa
 
+## 0.1.1-dev · b2 · 24.12.2026
+
+- Folder w archiwum `.tar.gz` nazywa się `flit-transfer` zamiast `Flit`, żeby nie mieszał się z folderem na odebrane pliki o tej samej nazwie. Paczka `.deb` instaluje się jak wcześniej.
+
 ## 0.1.0-dev · b1 · 24.12.2026
 
 - Pierwsza wersja testowa: aplikacja z `windows/` z własnym oknem GTK. Szyfrowanie, parowanie i protokół transferu są takie same.
