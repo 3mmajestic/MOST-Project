@@ -550,6 +550,8 @@ class _Cancelled implements Exception {
 class UpdateController extends ChangeNotifier {
   UpdatePhase phase = UpdatePhase.idle;
   UpdateRelease? release;
+  // The Linux app only points to a newer version (linux.dart).
+  LinuxRelease? linuxRelease;
   int received = 0;
   String problem = '', detail = '';
   File? package;
@@ -586,7 +588,7 @@ class UpdateController extends ChangeNotifier {
 
   HttpClient _client() => HttpClient()
     ..connectionTimeout = const Duration(seconds: 15)
-    ..userAgent = 'MOST-Windows/$appVersion';
+    ..userAgent = Platform.isLinux ? 'MOST-Linux/$linuxVersion' : 'MOST-Windows/$appVersion';
 
   Future<List<int>> _get(HttpClient client, Uri uri, int limit) async {
     final request = await client.getUrl(uri);
@@ -978,6 +980,7 @@ class UpdateController extends ChangeNotifier {
 
 extension _Updates on MostHomeState {
   Future<void> startupUpdates() async {
+    if (linuxApp) return linuxStartupCheck();
     final result = await UpdateController.lastResult();
     if (!mounted) return;
     switch (result) {

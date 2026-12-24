@@ -4,3 +4,5 @@ android/generated/
 .dart_tool/
 build/
 ios/generated/
+linux/generated/
+linux/dist/

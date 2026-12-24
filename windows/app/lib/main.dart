@@ -6,15 +6,15 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show AppExitResponse, ImageFilter;
 
 import 'package:cryptography/cryptography.dart';
 import 'package:webcrypto/webcrypto.dart' as native;
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:ffi/ffi.dart' show StringUtf16Pointer, Utf16, using;
+import 'package:ffi/ffi.dart' show StringUtf16Pointer, StringUtf8Pointer, Utf16, Utf8, Utf8Pointer, using;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, MethodChannel;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, MethodChannel, SystemSound, SystemSoundType;
 import 'package:window_manager/window_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -53,6 +53,7 @@ part 'send_again.dart';
 part 'transfer_flow.dart';
 part 'vault.dart';
 part 'folders.dart';
+part 'linux.dart';
 part 'messages.dart';
 
 typedef _MessageBoxW = ffi.Int32 Function(
@@ -124,6 +125,13 @@ Future<void> main() async {
     }
     if (await UpdateController.recoverInterrupted()) exit(0);
   }
+  if (Platform.isLinux) {
+    final problem = await linuxLock();
+    if (problem != null) {
+      runApp(LinuxStartupError(problem));
+      return;
+    }
+  }
   freeSpaceProbe = DesktopActions.freeSpace;
   if (Platform.isWindows) nativeFileHash = windowsFileHash;
   final frame = await _prepareWindow();
@@ -139,6 +147,7 @@ Future<void> main() async {
 // Largest exactly representable integer across JSON implementations.
 const maxFileBytes = 0x1fffffffffffff;
 const chunkBytes = 16 * 1024;
+// The Linux app has numbers of its own (linux.dart).
 const appVersion = '0.1.35-dev';
 // Build number of this version. CI builds and publishes with it.
 const appBuild = 50;
@@ -274,12 +283,18 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   bool get decisionPending => connection != null &&
       (!verified || transferPhase == 'incoming' || transferPhase == 'choosing');
 
+  // The same app on Linux (linux.dart). Tests can ask for its screens.
+  bool get linuxApp => live ? Platform.isLinux : linuxScreens;
+  String get ownVersion => linuxApp ? linuxVersion : appVersion;
+  int get ownBuild => linuxApp ? linuxBuild : appBuild;
+  bool get _hasShell => live && (Platform.isWindows || Platform.isLinux);
+
   void _syncDesktop() {
-    if (live && Platform.isWindows) unawaited(DesktopActions(this).configureShell());
+    if (_hasShell) unawaited(DesktopActions(this).configureShell());
   }
 
   void _notify(String kind) {
-    if (live && Platform.isWindows && notices) unawaited(DesktopActions(this).notifyShell(kind));
+    if (_hasShell && notices) unawaited(DesktopActions(this).notifyShell(kind));
   }
 
   void changeShell({bool? tray, bool? notifications}) {
@@ -365,6 +380,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     }
   }
   void recordTransfer(String filename, int bytes, bool received) {
+    if (sound && live && linuxApp) unawaited(SystemSound.play(SystemSoundType.alert));
     if (sound && live && Platform.isWindows) {
       try {
         final beep = ffi.DynamicLibrary.open('user32.dll')
@@ -435,11 +451,12 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     partials.hours = resumeHourChoices.contains(hours) ? hours : 24;
     partials.load(config?.getStringList('partials') ?? const <String>[]);
     partials.persist = (rows) => unawaited(persist('partials', rows));
-    // The identity key, sealed by Windows (vault.dart) in the real app.
+    // The identity key, sealed by the system in the real app: DPAPI
+    // (vault.dart) or the Linux keyring (linux.dart).
     identities.load(config?.getString('identitySeed'),
         save: (seed) => unawaited(persist('identitySeed', seed)),
         sealed: config?.getString('identitySealed'),
-        vault: live && Platform.isWindows ? const DpapiVault() : null,
+        vault: !live ? null : Platform.isWindows ? const DpapiVault() : linuxApp ? const KeyringVault() : null,
         saveSealed: (sealed) => unawaited(persist('identitySealed', sealed)),
         dropPlain: () => unawaited(config?.remove('identitySeed').catchError((Object _) => false)),
         dropSealed: () => unawaited(config?.remove('identitySealed').catchError((Object _) => false)));
@@ -463,19 +480,26 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     if (live) purgeTimer = Timer.periodic(const Duration(minutes: 30), (_) => unawaited(cleanPartials()));
     // ZIPs of folders from earlier sessions.
     if (live) unawaited(removeFolderPacks());
-    showNews = live && !welcome && config?.getString('newsSeen') != appVersion;
-    riskPending = live && config?.getString('riskAccepted') != appVersion;
+    showNews = live && !welcome && config?.getString('newsSeen') != ownVersion;
+    riskPending = live && config?.getString('riskAccepted') != ownVersion;
     for (final item in (config?.getStringList('recent') ?? <String>[]).take(50)) {
       final row = TransferEntry.decode(item);
       if (row != null) recent.add(row);
     }
-    if (live && Platform.isWindows) {
+    if (_hasShell) {
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(_Updates(this).startupUpdates()); });
     }
     if (live) {
       unawaited(refreshNetwork());
       if (!welcome && !riskPending && autoDiscover) unawaited(startDiscovery());
     }
+  }
+  // Linux: the window is closing. Nearby devices drop this one at once.
+  // Windows does this in its own title bar.
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    if (linuxApp) sayGoodbye();
+    return AppExitResponse.exit;
   }
   @override
   void didChangePlatformBrightness() => update(() {});
@@ -895,6 +919,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
     refreshingTargets = true;
     try {
       final targets = <String>{'255.255.255.255'};
+      if (Platform.isLinux) targets.addAll(routeBroadcasts(await File('/proc/net/route').readAsString()));
       if (Platform.isWindows) {
         // The full path: never a powershell.exe from another folder.
         final shell = '${Platform.environment['SystemRoot'] ?? r'C:\Windows'}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
@@ -921,7 +946,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   }
   List<int> discoveryPacket(String kind) {
     final label = savedName.trim();
-    return utf8.encode(jsonEncode({'protocol':'most-discovery-1','id':identity,'kind':kind,'device':'windows','name':validDeviceLabel(label) ? label : 'Flit'}));
+    return utf8.encode(jsonEncode({'protocol':'most-discovery-1','id':identity,'kind':kind,'device':linuxApp ? 'linux' : 'windows','name':validDeviceLabel(label) ? label : 'Flit'}));
   }
   void sendDiscovery(RawDatagramSocket s, InternetAddress address, int port, String kind) {
     try {

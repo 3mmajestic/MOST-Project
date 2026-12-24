@@ -1,0 +1,162 @@
+name: MOST Linux prototype
+# Builds, tests and packs the Linux app. Work branches get the same build; only
+# main publishes, and only there the signing key is used.
+on:
+  push:
+    paths: ['linux/**', 'windows/app/**', 'shared/**', '.github/workflows/linux.yml']
+permissions:
+  contents: read
+concurrency:
+  group: most-linux-${{ github.ref }}
+  # Never stop a publication halfway.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  build:
+    # The oldest supported system: a program built here also runs on newer ones.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: '3.32.8'
+          cache: true
+      - name: Version
+        id: version
+        run: |
+          echo "version=$(linux/app/version.sh version)" >> "$GITHUB_OUTPUT"
+          echo "build=$(linux/app/version.sh build)" >> "$GITHUB_OUTPUT"
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-0 gnome-keyring dbus unzip
+      - name: Project
+        run: linux/app/setup.sh
+      - name: Analyze
+        working-directory: linux/generated
+        run: flutter analyze
+      - name: Build native AES library for tests
+        working-directory: linux/generated
+        run: dart run webcrypto:setup
+      - name: Test
+        working-directory: linux/generated
+        run: flutter test
+      - name: Test with and without a keyring
+        working-directory: linux/generated
+        env:
+          DBUS_SESSION_BUS_ADDRESS: 'disabled:'
+        run: |
+          MOST_TEST_NO_KEYRING=1 flutter test test/linux_test.dart
+          MOST_TEST_KEYRING=1 dbus-run-session -- bash -ec '
+            printf test | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            flutter test test/linux_test.dart'
+      - name: Build Linux
+        working-directory: linux/generated
+        run: flutter build linux --release
+      - name: Pack
+        run: linux/app/package.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: MOST-Linux-dev
+          path: linux/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Installs the .deb like a user would and tests the window and the tray icon.
+  install:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ['ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04', 'debian:12', 'debian:13']
+    container: ${{ matrix.system }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: MOST-Linux-dev
+          path: dist
+      - name: Install the package
+        run: |
+          apt-get update -q
+          apt-get install -qy --no-install-recommends ./dist/*.deb
+          flit="$(readlink -f /usr/bin/flit-transfer)"
+          ! ldd "$flit" /usr/lib/flit-transfer/lib/*.so | grep 'not found'
+      - name: Window, tray and exit
+        run: |
+          apt-get install -qy --no-install-recommends python3-gi xvfb xauth xdotool dbus libgl1-mesa-dri libx11-6
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x860x24' python3 linux/app/test/shell_test.py /usr/bin/flit-transfer
+      - name: The same from the .tar.gz
+        run: |
+          mkdir copy && tar -xzf dist/*.tar.gz -C copy
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x860x24' python3 linux/app/test/shell_test.py copy/Flit/most
+      - name: Uninstall
+        run: |
+          apt-get remove -qy flit-transfer
+          ! test -e /usr/lib/flit-transfer
+
+  # Signs and publishes. A job of its own: it runs no code of the packages the
+  # app is built with, so none of it can reach the key.
+  publish:
+    needs: [build, install]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.build.outputs.version }}
+      BUILD: ${{ needs.build.outputs.build }}
+      TAG: linux-${{ needs.build.outputs.version }}-b${{ needs.build.outputs.build }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Is this version new?
+        id: new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY_SET: ${{ secrets.UPDATE_KEYSTORE_BASE64 != '' && secrets.UPDATE_KEYSTORE_PASSWORD != '' }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::notice::$TAG already exists. Bump linuxVersion and linuxBuild to publish an update."
+          elif [ "$KEY_SET" != true ]; then
+            echo "::notice::The signing key is not configured. Nothing is published."
+          else
+            gh run download "$GITHUB_RUN_ID" -n MOST-Linux-dev -D dist
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign
+        if: steps.new.outputs.new == 'true'
+        env:
+          KEY_BASE64: ${{ secrets.UPDATE_KEYSTORE_BASE64 }}
+          KEY_PASSWORD: ${{ secrets.UPDATE_KEYSTORE_PASSWORD }}
+        run: linux/app/sign.sh dist
+      - name: Publish
+        if: steps.new.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" dist/* --prerelease --target "$GITHUB_SHA" \
+            --title "Flit Linux ${VERSION} (build ${BUILD})" \
+            --notes "Wersja testowa Flit (dawniej MOST) Linux ${VERSION} (build ${BUILD}), commit ${GITHUB_SHA::7}. Podpisana kluczem Flit. Bez niezależnego audytu bezpieczeństwa. Mint, Ubuntu i Debian: pobierz plik .deb i uruchom sudo apt install ./MOST-Linux-${VERSION}-b${BUILD}-amd64.deb. Inne systemy: rozpakuj .tar.gz i uruchom Flit/most."
+          # Keep the five newest Linux development releases, by build number.
+          gh release list --limit 100 --json tagName \
+            --jq '[.[] | select(.tagName | test("^linux-.+-b[0-9]+$"))] | sort_by(.tagName | capture("-b(?<b>[0-9]+)$").b | tonumber) | reverse | .[5:] | .[].tagName' |
+          while read -r old; do
+            gh release delete "$old" --yes --cleanup-tag
+          done

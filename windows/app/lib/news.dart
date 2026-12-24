@@ -253,7 +253,7 @@ extension _News on MostHomeState {
     // Opened from About it is only a reminder: nothing is remembered.
     final never = newsNever && !newsFromAbout;
     update(() => showNews = newsFromAbout = false);
-    if (never) unawaited(persist('newsSeen', appVersion));
+    if (never) unawaited(persist('newsSeen', ownVersion));
   }
 
   Widget _bullet(String text, Color dot) => Padding(
@@ -265,9 +265,12 @@ extension _News on MostHomeState {
     ]),
   );
 
+  List<ChangeEntry> get _changes => linuxApp ? linuxChangelog : changelog;
+  List<NewsLine> get _plans => linuxApp ? linuxNext : _next;
+
   // The versions before this one.
   List<Widget> _earlier(int limit) => [
-    for (final entry in changelog.skip(1).take(limit)) ...[
+    for (final entry in _changes.skip(1).take(limit)) ...[
       Text('${entry.version}, ${entry.date}', style: displayStyle(18, color: look.accent)),
       const SizedBox(height: 8),
       for (final line in entry.items) _bullet(tr(line.$1, line.$2), look.muted),
@@ -282,13 +285,13 @@ extension _News on MostHomeState {
         Expanded(child: Align(alignment: Alignment.bottomLeft,
           child: BigTitle(tr('Co nowego\nwe Flit', "What's new\nin Flit"), size: 52))),
         const SizedBox(height: 8),
-        Text('${tr("Wersja", "Version")} $appVersion, build $appBuild', style: const TextStyle(fontWeight: FontWeight.w500)),
+        Text('${tr("Wersja", "Version")} $ownVersion, build $ownBuild', style: const TextStyle(fontWeight: FontWeight.w500)),
       ]))),
     const SizedBox(height: 10),
     card([
       cardTitle(tr('W tej wersji', 'In this version')),
       const SizedBox(height: 4),
-      for (final item in changelog.first.items) _bullet(tr(item.$1, item.$2), brandOrange),
+      for (final item in _changes.first.items) _bullet(tr(item.$1, item.$2), brandOrange),
     ]),
     const SizedBox(height: 10),
     card([
@@ -298,10 +301,10 @@ extension _News on MostHomeState {
       const SizedBox(height: 8),
       cardTitle(tr('W planach', 'Next')),
       const SizedBox(height: 4),
-      for (final item in _next) _bullet(tr(item.$1, item.$2), look.muted),
+      for (final item in _plans) _bullet(tr(item.$1, item.$2), look.muted),
     ]),
     const SizedBox(height: 10),
-    PanelTile(padding: const EdgeInsets.fromLTRB(22, 6, 16, 10), child: Theme(
+    if (_changes.length > 1) ...[PanelTile(padding: const EdgeInsets.fromLTRB(22, 6, 16, 10), child: Theme(
       data: flitTheme(look).copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
         key: const ValueKey('news-log'),
@@ -316,6 +319,7 @@ extension _News on MostHomeState {
       ),
     )),
     const SizedBox(height: 10),
+    ],
     card([
       quiet(tr('Wersja rozwojowa bez niezależnego audytu bezpieczeństwa. Testuj na plikach bez poufnych danych.',
         'Development build without an independent security audit. Test with non-sensitive files.')),
