@@ -24,7 +24,9 @@ bool previewPixels(int width, int height, {required bool jpeg}) =>
     width * height <= (jpeg ? maxJpegPixels : maxPicturePixels);
 
 // The shorter side of the result has [side] pixels, or fewer if the picture
-// is smaller. Null when it cannot or should not be shown.
+// is smaller or very long. The longer side never has more than four times
+// [side]: every row of a list keeps its picture, also outside the screen.
+// Null when it cannot or should not be shown.
 Future<ui.Image?> decodeSmall(ui.ImmutableBuffer buffer, {required int side, required bool jpeg}) async {
   ui.ImageDescriptor? picture;
   ui.Codec? codec;
@@ -32,10 +34,10 @@ Future<ui.Image?> decodeSmall(ui.ImmutableBuffer buffer, {required int side, req
     picture = await ui.ImageDescriptor.encoded(buffer);
     final width = picture.width, height = picture.height;
     if (!previewPixels(width, height, jpeg: jpeg)) return null;
-    final small = min(width, height) <= side;
+    final shorter = min(width, height), target = min(side, 4 * side * shorter ~/ max(width, height));
     codec = await picture.instantiateCodec(
-      targetWidth: small || width > height ? null : side,
-      targetHeight: small || width <= height ? null : side);
+      targetWidth: shorter <= target || width > height ? null : target,
+      targetHeight: shorter <= target || width <= height ? null : target);
     // The frames of an animation always come in full size, so it keeps its icon.
     if (codec.frameCount != 1) return null;
     return (await codec.getNextFrame()).image;
@@ -53,7 +55,7 @@ bool _startsAsJpeg(List<int> start) => start.length > 1 && start[0] == 0xff && s
 // The last small pictures, so a list that is opened again does not decode
 // them again. One picture is decoded at a time.
 class Thumbnails {
-  // Both limits count: a panorama takes many times more than a usual photo.
+  // Both limits count: one picture can take many times more than another.
   static const room = 120, roomBytes = 24 << 20, side = 132, largeSide = 264;
   static final _kept = <String, ui.Image>{};
   static int _bytes = 0;

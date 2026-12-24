@@ -113,6 +113,21 @@ void main() {
     });
   });
 
+  // Two hundred rows of a list can each keep one.
+  testWidgets('A long picture does not take many times more memory', (tester) async {
+    await tester.runAsync(() async {
+      for (final (width, height, small) in [
+        (300, 300, (132, 132)), (1056, 264, (528, 132)), (1320, 132, (520, 52)),
+        (2640, 132, (520, 26)), (132, 2640, (26, 520)), (2000, 100, (520, 26)),
+      ]) {
+        final name = '${width}x$height.png';
+        final image = await Thumbnails.of(name, path: save(name, await _png(width, height)), side: 132);
+        expect((image!.width, image.height), small, reason: name);
+        image.dispose();
+      }
+    });
+  });
+
   // Twice: a turn left by the first test would never end in the second.
   for (final time in ['first', 'second']) {
     testWidgets('A free queue lets a file in at once, the $time time', (tester) async {
@@ -148,18 +163,18 @@ void main() {
 
   testWidgets('Kept pictures have a limit of memory, not only of number', (tester) async {
     await tester.runAsync(() async {
-      final panorama = await _png(5280, 264);
-      final paths = [for (var i = 0; i < 6; i++) save('panorama$i.png', panorama)];
+      final panorama = await _png(1056, 264);
+      final paths = [for (var i = 0; i < 26; i++) save('panorama$i.png', panorama)];
       for (final path in paths) {
         final image = await Thumbnails.of('panorama.png', path: path, side: Thumbnails.largeSide);
-        expect((image!.width, image.height), (5280, 264));
+        expect((image!.width, image.height), (1056, 264));
         image.dispose();
         final (count, bytes) = Thumbnails.kept;
         expect(count, lessThanOrEqualTo(Thumbnails.room));
-        expect(bytes, inInclusiveRange(5280 * 264 * 4, Thumbnails.roomBytes));
+        expect(bytes, inInclusiveRange(1056 * 264 * 4, Thumbnails.roomBytes));
       }
-      // Four of them fit; the newest are the ones that stay.
-      expect(Thumbnails.kept.$1, 4);
+      // 22 of them fit; the newest are the ones that stay.
+      expect(Thumbnails.kept.$1, 22);
       for (var i = 0; i < 200; i++) {
         Thumbnails.remember('content://maly/$i', await _dot());
       }
