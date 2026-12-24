@@ -13,7 +13,7 @@ Flit Android is the Android edition of Flit: direct, encrypted file sharing with
 - GUI 3.0: tiles instead of menus, the same screens as on Windows. Choose files, a folder or a text, then a device; every device has its own colour and screen. “Add more” adds files while others are on their way.
 - Discovery of nearby devices (UDP 45873) and connection by QR code or IP address.
 - Trusted devices: after the first code comparison a remembered device connects without the code, proving itself with an Ed25519 signature over each session.
-- Receiving without asking from trusted devices: off by default, turned on for each one separately (Settings → Security). Flit always asks about files that can run code.
+- Receiving without asking from trusted devices: off by default, turned on for each one separately (Settings → Security). Flit always asks about programs, scripts and other files that can run something. It recognises them by their name.
 - QR pairing: the QR code carries the device key and a one-time token, so scanning it replaces the code comparison; a different key stops the connection.
 - The identity key is sealed by Android Keystore; the trusted-devices list is protected by HMAC-SHA256.
 - Text sharing: links, notes and the clipboard, encrypted like files. Files, links and text also come in through Share in other apps.
