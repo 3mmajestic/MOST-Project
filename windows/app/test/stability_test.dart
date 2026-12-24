@@ -629,6 +629,9 @@ void main() {
       await pair.waitFor('offer', () => receiver.transferPhase == 'incoming');
       await receiver.answerOffer(true);
       await pair.waitFor('half', () => receiver.transferBytes > size ~/ 2, limit: const Duration(minutes: 1));
+      // Hold the rest: a fast machine would finish the file during the checks below.
+      sender.togglePause(false);
+      expect(sender.paused, isTrue);
       // What MOST has already stored, as killing the app would leave it.
       final stored = receiver.partials.rows.map((row) => row.encode()).toList();
       expect(stored, hasLength(1));
@@ -642,6 +645,7 @@ void main() {
       expect(await removeOrphanParts(target, afterRestart), 0);
       expect(row.file.existsSync(), isTrue);
       // A finished download is forgotten.
+      sender.togglePause(true);
       await pair.waitFor('finished', () => sender.transferPhase == 'done' && receiver.transferPhase == 'done',
           limit: const Duration(minutes: 2));
       expect(receiver.partials.rows, isEmpty);
