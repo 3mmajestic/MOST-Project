@@ -55,8 +55,10 @@ CONTROL
 # xz: Debian and Ubuntu differ in the default.
 dpkg-deb --root-owner-group -Zxz --build "$root" "dist/$name-amd64.deb"
 
-mkdir "$work/Flit"
-cp -r "$app/." "$work/Flit/"
-cp ../LICENSE "$work/Flit/LICENSE"
-tar --owner=0 --group=0 --numeric-owner --sort=name -C "$work" -czf "dist/$name-x64.tar.gz" Flit
+# Not "Flit": people name the folder for received files that, and unpacking
+# next to it would mix them with the program.
+mkdir "$work/flit-transfer"
+cp -r "$app/." "$work/flit-transfer/"
+cp ../LICENSE "$work/flit-transfer/LICENSE"
+tar --owner=0 --group=0 --numeric-owner --sort=name -C "$work" -czf "dist/$name-x64.tar.gz" flit-transfer
 ls -l dist
