@@ -35,6 +35,20 @@ const _reviewTypes = {
   'htm', 'html', 'xht', 'xhtml', 'svg', 'website', 'xbap', 'jnlp', 'hlp',
   'ins', 'isp', 'job', 'cer', 'crt', 'der', 'p7b', 'mobileconfig',
   'deb', 'rpm', 'dmg', 'pkg', 'app', 'command', 'run', 'so', 'dylib',
+  // Launchers, packages and scripts of Linux.
+  'desktop', 'appimage', 'flatpak', 'flatpakref', 'flatpakrepo', 'snap', 'pet', 'pup', 'slp', 'shar',
+  'bash', 'csh', 'fish', 'ksh', 'tcsh', 'zsh', 'efi',
+  // Scripts of programs that are often installed, add-ons, phone programs.
+  'pl', 'rb', 'lua', 'tcl', 'php', 'pyc', 'pyd', 'pyo', 'pyw', 'pyz', 'pyzw', 'ahk', 'au3', 'a3x',
+  'class', 'crx', 'oxt', 'vsix', 'vsto', 'dex', 'ipa',
+  // What is left of the lists of Outlook (blocked attachments) and Chrome
+  // (dangerous downloads), without types that are mostly plain data.
+  'accda', 'accdb', 'accdr', 'appcontent-ms', 'asp', 'aspx', 'bas', 'bgi', 'cdxml', 'chi', 'cnt', 'diagcfg',
+  'diagpkg', 'fxp', 'grp', 'hpj', 'htc', 'htt', 'inx', 'iqy', 'isu', 'its', 'mad', 'maf', 'mag', 'mam', 'maq',
+  'mar', 'mas', 'mau', 'mav', 'maw', 'mcf', 'mda', 'mdt', 'mdw', 'mdz', 'mmc', 'mof', 'msh1xml', 'msh2xml',
+  'msu', 'ops', 'osd', 'paf', 'pcd', 'plg', 'prf', 'prg', 'printerexport', 'psdm1', 'pssc', 'rgs', 'slk', 'u3p',
+  'udl', 'vbp', 'vbscript', 'vsdm', 'vsmacros', 'vssm', 'vstm', 'vsw', 'webpnp', 'wsb', 'xlsb', 'xnk', 'xrm-ms',
+  'xsl',
 };
 
 String? reviewExtension(String name) {
@@ -46,7 +60,9 @@ String? reviewExtension(String name) {
 
 // Files that act on what lies next to them: a program loads libraries and
 // settings from its own folder, Explorer reads desktop.ini, shortcuts and
-// themes of every folder it shows. These keep a folder of their own.
+// themes of every folder it shows. On Linux and Android a name that starts
+// with a dot does the same (.hidden, .nomedia), or runs at the next login
+// (.bash_profile). These keep a folder of their own.
 const _sideTypes = {
   'config', 'manifest', 'local', 'drv', 'ocx', 'ax', 'theme', 'themepack', 'deskthemepack',
 };
@@ -54,7 +70,7 @@ const _sideTypes = {
 bool needsOwnFolder(String name) {
   final lower = name.toLowerCase();
   final dot = lower.lastIndexOf('.');
-  return reviewExtension(name) != null || lower == 'desktop.ini' ||
+  return reviewExtension(name) != null || lower == 'desktop.ini' || lower.startsWith('.') ||
       (dot >= 0 && _sideTypes.contains(lower.substring(dot + 1)));
 }
 

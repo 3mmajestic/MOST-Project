@@ -137,7 +137,12 @@ extension PhoneTools on MostHomeState {
         }
       } else {
         final label = await androidChannel.invokeMethod<String>(action);
-        if (label != null) update(() => folderLabel = label);
+        if (label != null) {
+          update(() {
+            folderLabel = label;
+            folderMissing = false;
+          });
+        }
       }
     } on PlatformException catch (problem) {
       if (mounted) {
@@ -149,6 +154,19 @@ extension PhoneTools on MostHomeState {
     } catch (_) {
       if (mounted) error(tr('Sprawdź dostęp do folderu i wolne miejsce.', 'Check folder access and free space.'));
     } finally { update(() => picking = false); }
+  }
+
+  // The system keeps the address of a folder that was deleted since, is on a
+  // card that was taken out, or may no longer be written to. Asked before a
+  // file is accepted: otherwise all of it arrives and only then is it lost.
+  Future<void> checkFolder() async {
+    if (!androidTransfers || folderLabel.isEmpty) return;
+    final label = folderLabel;
+    var there = false;
+    try {
+      there = await androidChannel.invokeMethod<bool>('folderReady').timeout(const Duration(seconds: 5)) ?? false;
+    } catch (_) { /* No answer is a reason to ask. */ }
+    if (mounted && folderLabel == label && folderMissing == there) update(() => folderMissing = !there);
   }
 }
 

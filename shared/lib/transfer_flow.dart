@@ -339,7 +339,7 @@ extension TransferFlow on MostHomeState {
     try {
       final folder = !accept ? null : alone ? await readyFolder() : await chooseFolder(consent);
       if (!mounted || !identical(connection, client)) return;
-      if (alone && folder == null) {
+      if (alone && (folder == null || _sendsAlone == null)) {
         _askAfterAll();
         return;
       }
@@ -554,7 +554,7 @@ extension TransferFlow on MostHomeState {
         hash is! String || base64Decode(hash).length != 32) {
       throw const FormatException('Invalid offer');
     }
-    final next = canContinue ? consent?.advance(message, filename, size) : null;
+    final next = listGoesOn ? consent?.advance(message, filename, size) : null;
     final alone = next != null && arrivesAlone;
     showTransfer(incoming: true);
     update(() {
@@ -586,8 +586,8 @@ extension TransferFlow on MostHomeState {
     transferDiag.begin(sent: false, size: size);
     armTransferTimeout(client);
     if (next != null) {
-      await answerOffer(true, serial: offerSerial);
-    } else if (arrivesWithoutAsking) {
+      await answerOffer(true, serial: offerSerial, alone: alone);
+    } else if (arrivesWithoutAsking(message)) {
       await _takeWithoutAsking(offerSerial);
     } else {
       tell('offer');

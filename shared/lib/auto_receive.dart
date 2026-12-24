@@ -25,27 +25,43 @@ extension AutoReceive on MostHomeState {
 
   // The offer on hand. A list counts as a whole: one file that needs a
   // decision, or a list this device was not shown, and the question stays.
-  bool get arrivesWithoutAsking => _sendsAlone != null && plainFile(incomingName ?? '') &&
-      (incomingCount <= 1 || (manifest.isNotEmpty && manifest.every((row) => plainFile(row.$1))));
+  bool arrivesWithoutAsking(Map<String, dynamic> offer) {
+    if (_sendsAlone == null || !plainFile(incomingName ?? '')) return false;
+    if (manifest.isNotEmpty) return manifest.every((row) => plainFile(row.$1));
+    // A single file only when nothing in the offer says otherwise. A version
+    // without lists says nothing.
+    final index = offer['index'], count = offer['count'];
+    return !offer.containsKey('manifest') &&
+        ((index == null && count == null) || (index == 1 && count == 1));
+  }
+
+  // Whether the rest of an accepted list goes on. A tap covers all of it;
+  // without one the permission is checked again for each file, because it may
+  // have been turned off, or the device forgotten, since the last one.
+  bool get listGoesOn => canContinue && (!arrivesAlone || _sendsAlone != null);
 
   Future<void> _takeWithoutAsking(int serial) async {
     final device = _sendsAlone!;
     update(() {
       arrivesAlone = true;
       acceptGroup = manifest.length > 1;
-      securityLog.add(SecurityLevel.info,
-          'Przyjęto bez pytania od zaufanego urządzenia „${device.name}”',
-          'Accepted without asking from the trusted device “${device.name}”');
       // Its progress, unless something else is being read or set.
       if (const {'', 'device', 'transfer'}.contains(shownPage)) showTransfer();
     });
     await answerOffer(true, serial: serial, alone: true);
+    // Unless the question came after all, or the session ended meanwhile.
+    if (!arrivesAlone) return;
+    securityLog.add(SecurityLevel.info,
+        'Przyjęto bez pytania od zaufanego urządzenia „${device.name}”',
+        'Accepted without asking from the trusted device “${device.name}”');
   }
 
-  // The folder went away since it was chosen: the question comes after all.
+  // The folder is gone, or the permission was just taken back: the question
+  // comes after all. Later files of a list are then asked for one by one.
   void _askAfterAll() {
     update(() {
       arrivesAlone = acceptGroup = false;
+      consent = null;
       transferPhase = 'incoming';
     });
     tell('offer');
