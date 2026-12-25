@@ -44,6 +44,11 @@ const _messages = {
   'Błąd wyboru folderu': 'Could not select the folder',
   'Nie udało się wysłać decyzji o odbiorze': 'Failed to send transfer decision',
   'Oba urządzenia wysyłają. Ponów próbę z jednego urządzenia.': 'Both devices are sending. Retry from one device.',
+  // Sending to several devices (several.dart).
+  'Nie widać tego urządzenia w sieci': 'This device is not visible on the network',
+  'Nie udało się wysłać tekstu': 'Could not send the text',
+  'To urządzenie ma starszą wersję Flita: jeden plik na raz. Ponów, aby wysłać resztę.':
+      'This device has an older version of Flit: one file at a time. Try again to send the rest.',
   'Odbiorca odrzucił plik': 'The recipient declined the file',
   'Wysyłanie…': 'Sending…',
   'Oczekiwanie na potwierdzenie zapisu': 'Waiting for save confirmation',
@@ -58,6 +63,7 @@ const _messages = {
   'Nie otrzymano potwierdzenia zapisu': 'Save confirmation not received',
   'Druga strona zakończyła sesję': 'The other device ended the session',
   'Połączenie zostało przerwane': 'Connection interrupted',
+  'Drugie urządzenie nie przyjęło połączenia. Może być połączone z innym. Rozłącz je tam albo spróbuj za chwilę.': 'The other device did not take the connection. It may be connected to another one. Disconnect it there or try again in a moment.',
   'Porównaj kod na obu urządzeniach': 'Compare the code on both screens',
   'Druga strona zaakceptowała kod': 'The other device approved',
   'Błąd zapisu. Sprawdź uprawnienia i wolne miejsce w folderze.': 'Save failed. Check permissions and free space.',

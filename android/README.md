@@ -6,21 +6,25 @@ Flit Android is the Android edition of Flit: direct, encrypted file sharing with
 
 > **Development build.** Flit is still being tested and has not had an independent security audit. Every new version starts with a risk warning. Do not send confidential data or the only copy of a file.
 
-**Current version: 0.3.33-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Version history before 0.3.19](CHANGELOG.md) · [Polski](README.pl.md)
+**Current version: 0.3.40-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Version history before 0.3.19](CHANGELOG.md) · [Polski](README.pl.md)
 
 ## What works today
 
 - GUI 3.0: tiles instead of menus, the same screens as on Windows. Choose files, a folder or a text, then a device; every device has its own colour and screen. “Add more” adds files while others are on their way.
-- Discovery of nearby devices (UDP 45873) and connection by QR code or IP address.
-- Trusted devices: after the first code comparison a remembered device connects without the code, proving itself with an Ed25519 signature over each session.
+- Discovery of nearby devices (UDP 45873) and connection by QR code or IP address. It works without a router too, and goes on by itself after the network was gone for a moment.
+- Trusted devices: after the first code comparison a remembered device connects without the code, proving itself with an Ed25519 signature over each session. If you pick a device from the list and another one has the same name, Flit still asks for the code. After a trusted device gets a new name it asks once and remembers it if “Remember this device” stays selected.
+- Receiving without asking from trusted devices: off by default, turned on for each one separately (Settings → Security). Flit always asks about programs, scripts and other files that can run something. It recognises them by their name.
 - QR pairing: the QR code carries the device key and a one-time token, so scanning it replaces the code comparison; a different key stops the connection.
 - The identity key is sealed by Android Keystore; the trusted-devices list is protected by HMAC-SHA256.
+- Sending the same files and text to several devices, one after another. Each has its own connection, key or code check and consent, and the recipients do not need the newest version.
 - Text sharing: links, notes and the clipboard, encrypted like files. Files, links and text also come in through Share in other apps.
 - Mutual verification: X25519 key exchange (version 3, with a key commitment and signed device identity), HKDF-SHA256, AES-256-GCM and a 16-character code compared on both screens.
 - Streaming transfers in encrypted 64 KiB blocks, file queues and folders as ZIP archives, with SHA-256 of the whole file checked before saving.
 - Resuming: an interrupted transfer continues where it stopped, also after the app was closed or crashed. Parts are kept for 1 or 24 hours (default) or not at all.
 - Free space check before receiving, clear status messages and notices.
 - File types shown by icon, kind and extension on the list and in requests; a separate warning for files that can run code.
+- Photo previews on the list to send and after receiving, made in memory only.
+- A “Flit” tile in the quick settings of the phone opens the list of files to send right away. Add it where the buttons of the top panel are edited (Android 7 or newer).
 - Background connection with a foreground service and generic lock-screen notifications.
 - Settings → Security: active protections, a cryptography self-test and a memory-only security log.
 - Optional local history (file and device names, sizes, dates; never file contents) and transfer diagnostics.

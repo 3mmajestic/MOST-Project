@@ -10,12 +10,13 @@ part of 'main.dart';
 // slashes (readable everywhere), links and junctions are skipped (no loops,
 // nothing outside the folder), empty folders are kept.
 
-const _packScript = r'''
+const folderPackScript = r'''
 $ErrorActionPreference = 'Stop'
 $job = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'job.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$source = (Get-Item -LiteralPath $job.source -Force).FullName.TrimEnd('\')
+# Keep the trailing separator: D: is relative to the current directory on D.
+$source = (Get-Item -LiteralPath $job.source -Force).FullName
 $level = [System.IO.Compression.CompressionLevel]::Fastest
 $stream = [System.IO.File]::Open($job.target, [System.IO.FileMode]::CreateNew)
 try {
@@ -45,11 +46,13 @@ String folderZipName(String folderPath) {
   return base.isNotEmpty && !base.contains(':') && validTransferName(name) ? name : 'Folder.zip';
 }
 
-Directory get folderPackRoot => Directory('${Directory.systemTemp.path}${Platform.pathSeparator}MOST-zip');
+Directory get folderPackRoot => Platform.isLinux ? Directory('${linuxCacheFolder.path}/MOST-zip')
+    : Directory('${Directory.systemTemp.path}${Platform.pathSeparator}MOST-zip');
 
 // Packs [folder] into a new ZIP in MOST's temporary folder. Throws when the
 // folder cannot be packed, for example when a file is open in another program.
 Future<File> packFolder(String folder) async {
+  if (Platform.isLinux) return linuxPackFolder(folder);
   final source = Directory(folder);
   if (!await source.exists()) throw const FileSystemException('No folder');
   await folderPackRoot.create(recursive: true);
@@ -58,7 +61,7 @@ Future<File> packFolder(String folder) async {
   final name = folderZipName(folder);
   final target = File('${work.path}$sep$name');
   final script = File('${work.path}${sep}pack.ps1');
-  await script.writeAsString(_packScript);
+  await script.writeAsString(folderPackScript);
   await File('${work.path}${sep}job.json').writeAsString(jsonEncode({
     'source': source.absolute.path, 'target': target.path, 'base': name.substring(0, name.length - 4),
   }));

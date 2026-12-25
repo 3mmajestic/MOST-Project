@@ -5,11 +5,14 @@ part of 'main.dart';
 extension AndroidSave on IncomingFile {
   // keepWhenCancelled: leave the verified file in place when the user
   // closes the save dialog; the caller then keeps it with keep().
+  // ask: show the dialog although a folder is chosen, because it is gone.
   Future<String?> saveWithPicker({
     required String name,
     required String expectedHash,
     required bool Function() active,
+    bool ask = false,
     bool keepWhenCancelled = false,
+    bool picture = false,
   }) async {
     var leave = false;
     try {
@@ -21,8 +24,16 @@ extension AndroidSave on IncomingFile {
         if (staged == null) 'bytes': bytes else 'stagedPath': staged.path,
         'size': size,
         'sha256': expectedHash,
+        if (ask) 'ask': true,
       });
       leave = saved == null && keepWhenCancelled && staged != null && active();
+      // Only the system can open the saved file, so its small picture is made
+      // from the checked copy, before that is removed.
+      if (picture && saved != null && canPreview(name, size)) {
+        final image = await Thumbnails.within(const Duration(seconds: 3), (wanted) => Thumbnails.of(name,
+          path: staged?.path, bytes: staged == null ? bytes : null, side: Thumbnails.largeSide, wanted: wanted));
+        if (image != null) Thumbnails.remember(saved, image);
+      }
       return saved;
     } finally {
       if (!leave) await discard();

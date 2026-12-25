@@ -36,7 +36,7 @@ extension PhoneCopies on MostHomeState {
   void dropUnusedCopies() {
     if (!ownsCopies || copies.isEmpty) return;
     final needed = <String>{
-      for (final file in [...files, ...batch.skip(batchSent), ...following, outgoingSource?.file])
+      for (final file in [...files, ...batch.skip(batchSent), ...following, ...?delivery?.files, outgoingSource?.file])
         if (file?.path case final path?) path,
     };
     final sent = [for (final entry in recent) if (sentFiles[entry] case final file?) (entry, file)];

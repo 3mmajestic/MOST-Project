@@ -1,5 +1,6 @@
 // Screenshots of chosen screens for visual review. Runs only with
 // MOST_SNAPSHOTS=1 (manual CI run with "snapshots"), never in normal tests.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -46,8 +47,10 @@ Future<void> _fonts() async {
 }
 
 class _Peer extends Fake implements Socket {
+  _Peer([this.host = '192.168.1.24']);
+  final String host;
   @override
-  InternetAddress get remoteAddress => InternetAddress('192.168.1.24');
+  InternetAddress get remoteAddress => InternetAddress(host);
   @override
   void destroy() {}
 }
@@ -72,6 +75,7 @@ void _linked(MostHomeState s) {
   s.connection = _Peer();
   s.approval.local = s.approval.remote = true;
   s.peerTrusted = true;
+  s.peerIdentity = PeerIdentity('k', '1A2B 3C4D 5E6F 7081 92A3');
   s.sendFrame = (_) async {};
   s.keepHistory = true;
   final now = DateTime.now();
@@ -95,6 +99,60 @@ void _sending(MostHomeState s) {
   s.meter..sample(1000, 12000000)..sample(2000, 24500000);
 }
 
+// The same files for three devices. The first has them all and the second is
+// getting them; [over]: the last one did not want them.
+void _several(MostHomeState s, {bool over = false, bool code = false}) {
+  _nearby(s);
+  final files = [
+    PlatformFile(name: 'wakacje.zip', path: 'a', size: 60331648),
+    PlatformFile(name: 'raport-2026.pdf', path: 'b', size: 50331648),
+    PlatformFile(name: 'zdjecie.jpg', path: 'c', size: 3200000),
+  ];
+  Stop to(String id, Glyph glyph) {
+    final (name, address, _) = s.peers[id]!;
+    return Stop(id, address, PeerLook(name, glyph, toneBook.of(name)), files, null);
+  }
+  final job = Delivery([to('a', Glyph.laptop), to('b', Glyph.phone), to('c', Glyph.computer)], files, null);
+  s.delivery = job;
+  job.stops.first..state = StopState.done ..files.clear();
+  final now = job.stops[1];
+  if (over) {
+    now..state = StopState.done ..files.clear();
+    job.stops.last..state = StopState.failed ..reason = 'Odbiorca odrzucił plik';
+    return;
+  }
+  job..moving = true ..current = now ..ended = Completer<String?>();
+  now.state = StopState.active;
+  s.connection = _Peer(now.address);
+  if (code) {
+    s.verificationCode = '4F2A91C7D03E7B58';
+    s.approveSession = () async {};
+    s.peerIdentity = PeerIdentity('AAAA', 'A1B2 C3D4 E5F6 0718 9A0B');
+    return;
+  }
+  now.files.removeAt(0);
+  s.approval.local = s.approval.remote = true;
+  s.sendFrame = (_) async {};
+  s.batch = files;
+  s.batchSent = 1;
+  s.outgoingName = 'raport-2026.pdf';
+  s.transferPhase = 'sending';
+  s.transferTotal = 50331648;
+  s.transferBytes = 32505856;
+  s.meter..sample(1000, 12000000)..sample(2000, 24500000);
+}
+
+// The question about a trusted key that may belong to another device than the
+// chosen one. [trusted]: names on the list, the first one belongs to that key.
+void _doubt(MostHomeState s, List<String> trusted, {bool warning = false}) {
+  _several(s, code: true);
+  for (final (index, name) in trusted.indexed) {
+    s.trust.remember(PeerIdentity(index == 0 ? 'AAAA' : 'other', 'A1B2 C3D4 E5F6 0718 9A0B'), name);
+  }
+  s.identityWarning = warning;
+  s.page = 'several';
+}
+
 void main() {
   final enabled = Platform.environment['MOST_SNAPSHOTS'] == '1';
   if (enabled) autoUpdateGoldenFiles = true;
@@ -103,6 +161,8 @@ void main() {
     '01_start': (wide, (s) { _nearby(s); s.keepHistory = true; s.recent.add(TransferEntry('wakacje.zip', 5, false, DateTime.now())); }),
     '02_start_files': (wide, (s) { _nearby(s); _files(s); }),
     '03_start_empty': (wide, (s) {}),
+    '03b_no_network': (wide, (s) { s.socket = _Udp(); s.noAddress = true; }),
+    '03c_no_network_small': (const Size(440, 640), (s) { s.socket = _Udp(); s.noAddress = true; }),
     '04_start_small': (const Size(440, 640), _nearby),
     '05_start_default': (const Size(1264, 681), _nearby),
     '06_device': (wide, (s) { _linked(s); s.page = 'device'; }),
@@ -183,11 +243,28 @@ void main() {
     '15_history': (wide, (s) { _linked(s); s.page = 'history'; }),
     '16_settings': (const Size(1280, 2400), (s) => s.page = 'settings'),
     '17_security': (const Size(1280, 1500), (s) => s.page = 'security'),
+    '17b_trusted': (const Size(1280, 2300), (s) {
+      _nearby(s);
+      s.trust.remember(PeerIdentity('m', '9F8E 7D6C 5B4A 3928 1706'), 'Laptop w pracy');
+      s.trust.receiveAlone('k', true);
+      s.downloadDir = '/home/anna/Pobrane';
+      s.page = 'security';
+    }),
     '18_welcome': (wide, (s) => s.welcome = true),
     '19_risk': (wide, (s) => s.riskPending = true),
     '20_news': (const Size(1280, 1100), (s) { _nearby(s); s.showNews = true; }),
     '21_text_out': (wide, (s) { _nearby(s); s.composingText = true; }),
     '22_light_start': (wide, (s) { _nearby(s); s.appearance = 'light'; }),
+    '36_mark': (wide, (s) { _nearby(s); _files(s); ['a', 'b'].forEach(s.toggleMark); }),
+    '37_mark_small': (const Size(440, 640), (s) { _nearby(s); _files(s); ['a', 'b'].forEach(s.toggleMark); }),
+    '38_several': (wide, (s) { _several(s); s.page = 'several'; }),
+    '39_several_code': (wide, (s) { _several(s, code: true); s.page = 'several'; }),
+    '40_several_over': (wide, (s) { _several(s, over: true); s.page = 'several'; }),
+    '41_several_small': (const Size(440, 640), (s) { _several(s); s.page = 'several'; }),
+    '42_several_start': (wide, _several),
+    '43_code_other_name': (wide, (s) => _doubt(s, ['Telefon służbowy'])),
+    '44_code_same_name': (wide, (s) => _doubt(s, ['Pixel 9', 'Pixel 9'])),
+    '45_code_taken_small': (const Size(440, 560), (s) => _doubt(s, ['Telefon służbowy', 'Pixel 9'], warning: true)),
     '23_light_device': (wide, (s) { _linked(s); s.appearance = 'light'; s.page = 'device'; }),
   };
 

@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui' show ImageFilter;
+import 'dart:ui' as ui show Codec, Image, ImageDescriptor, ImmutableBuffer;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cryptography/cryptography.dart';
@@ -22,6 +24,7 @@ part 'tiles.dart';
 part 'screens.dart';
 part 'profile_editor.dart';
 part 'queue_consent.dart';
+part 'auto_receive.dart';
 part 'streaming.dart';
 part 'wire_frames.dart';
 part 'metrics.dart';
@@ -35,6 +38,7 @@ part 'updater.dart';
 part 'news.dart';
 part 'diagnostics.dart';
 part 'reliability.dart';
+part 'discovery.dart';
 part 'file_kinds.dart';
 part 'dev_warning.dart';
 part 'toast.dart';
@@ -47,6 +51,8 @@ part 'secure_session.dart';
 part 'session_flow.dart';
 part 'brand.dart';
 part 'send_again.dart';
+part 'several.dart';
+part 'thumbnail.dart';
 part 'transfer_flow.dart';
 part 'vault.dart';
 part 'android_save.dart';
@@ -63,7 +69,7 @@ void main() {
 // Largest exactly representable integer across JSON implementations.
 const maxFileBytes = 0x1fffffffffffff;
 const chunkBytes = 16 * 1024;
-const appVersion = '0.3.33-dev';
+const appVersion = '0.3.40-dev';
 
 bool validTransferName(String name) =>
     name.isNotEmpty &&
@@ -184,9 +190,12 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       stopDiscovery();
       return;
     }
-    final frozenSoon = !backgroundListen && connection == null && socket != null;
+    final frozenSoon = !backgroundListen && connection == null && !delivering && socket != null;
     if (state == AppLifecycleState.paused && frozenSoon) sayGoodbye();
-    if (appVisible && !wasVisible && socket != null) announce();
+    if (appVisible && !wasVisible && socket != null) {
+      wakeDiscovery(); // in the background Android may have held the packets back
+      announce();
+    }
   }
   @override
   void didChangeLocales(List<Locale>? locales) => update(() {});
@@ -240,6 +249,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     await cleanPartials();
   }
   String language = 'pl', appearance = 'dark', folderLabel = '';
+  // The chosen folder was gone when it was last needed (checkFolder), so the
+  // place is asked for, as if none was chosen.
+  bool folderMissing = false;
   // Where the user is and how they got there (screens.dart).
   String page = '';
   final trail = <String>[];
@@ -319,6 +331,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   QueueConsent? consent;
   List<(String,int)> manifest = const [];
   bool acceptGroup = false;
+  // Accepted for a trusted device, without a question (auto_receive.dart).
+  bool arrivesAlone = false;
   bool get canContinue => verified && repeatAllowed && transferPhase == 'done';
   bool get androidTransfers => Platform.isAndroid;
   // Only on iPhone (ios_support.dart).
@@ -351,7 +365,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       if (!mounted || socket == null || generation != connectionGeneration) { await server.close(); return; }
       connectionServer = server;
       server.listen((client) {
-        if (!mounted || connection != null || connecting) { client.destroy(); return; }
+        if (!mounted || connection != null || connecting || delivering) { client.destroy(); return; }
         if (!_fromLocalNetwork(client)) {
           String address;
           try { address = client.remoteAddress.address; } catch (_) { address = '?'; }
@@ -402,15 +416,17 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   (bool, bool, bool, bool)? _serviceState;
   Future<void> setTransferService(bool active, {bool receiving = false}) async {
     if (!(androidTransfers || onIphone) || !widget.live) return;
-    final connected = connection != null;
-    final keep = active || connected || (backgroundListen && socket != null);
-    final state = (keep, active, active && receiving, connected);
+    // On the way to several devices the phone stays awake between them too.
+    final running = active || delivering;
+    final connected = connection != null || delivering;
+    final keep = running || connected || (backgroundListen && socket != null);
+    final state = (keep, running, active && receiving, connected);
     if (state == _serviceState || (!keep && _serviceState == null)) return;
     _serviceState = keep ? state : null;
     try {
       await androidChannel.invokeMethod<void>(
         keep ? 'startTransferService' : 'stopTransferService',
-        {'english':english, 'progress':progressNotice, 'busy':active, 'receiving':active && receiving,
+        {'english':english, 'progress':progressNotice, 'busy':running, 'receiving':active && receiving,
          'connected':connected},
       );
     } catch (_) {
@@ -463,12 +479,6 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   bool peerTrusted = false, identityWarning = false;
   // "Remember this device" in the code dialog.
   late bool trustOnApprove = widget.live;
-  String sessionPeerName(String address) {
-    for (final peer in peers.values) {
-      if (peer.$2 == address) return peer.$1;
-    }
-    return address;
-  }
   void finishApproval() {
     if (!verified) return;
     _rememberPeer();
@@ -478,7 +488,6 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     connectionStatus = 'Obie strony potwierdziły kod';
   }
   void resetHandshake() {
-    clearTransfer();
     sendFrame = null;
     handshakeTimer?.cancel();
     handshakeTimer = null;
@@ -491,8 +500,11 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     approveSession = null;
     peerIdentity = null;
     peerTrusted = false;
-    composingText = false;
-    if (incomingText == null) _nextText();
+    // A window that is open over a delivery belongs to none of its devices.
+    if (!delivering) {
+      composingText = false;
+      if (incomingText == null) _nextText();
+    }
     identityWarning = false;
     trustOnApprove = widget.live;
     codeHeld = false;
@@ -523,7 +535,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       notifyBackground('offer');
       pulse();
     }
+    // Nobody was asked, so a phone in the pocket says that something came.
+    if (kind == 'saved' && arrivesAlone) notifyBackground('saved');
   }
+  void deliveryEnded(bool complete) => notifyBackground(complete ? 'delivered' : 'undelivered');
   void showTransfer({bool incoming = false}) {
     if (!incoming) _enter('transfer');
   }
@@ -535,12 +550,22 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   bool codeHeld = false;
   // Tapped a device while something waited: this goes there once confirmed.
   Waiting? sendOnConnect;
+  // The device whose tile opened this session (several.dart).
+  Choice? tapped;
+  final endedSessions = EndedSessions(); // session_flow.dart
   // Files added during a transfer follow it.
   final following = <PlatformFile>[];
   // A text written before a device was chosen (waitingText in screens.dart).
   final heldText = HeldText();
   // The other device of this session, for the history.
   String sessionName = '';
+  // A device that left once its files were saved here: their page stays on
+  // screen until it is put away. Only while there is no connection.
+  PeerLook? partedFrom;
+  // Devices marked on the start screen, and the way of the same files to
+  // each of them (several.dart).
+  final marked = <String, Choice>{};
+  Delivery? delivery;
   String? hoverPeer; // only where files can be dropped
   bool get pickerBusy => picking;
   bool get historyOn => history;
@@ -560,14 +585,18 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   // Opens the system settings when they stand in the way (iPhone only).
   VoidCallback? get networkFix => discoveryStatus == iosNetworkDenied ? iosSettings : null;
   String get savedWhere => onIphone ? iosSavedWhere
-      : folderLabel.isEmpty ? tr('Plik jest tam, gdzie go zapisano.', 'The file is where you saved it.')
+      : folderLabel.isEmpty || folderMissing ? tr('Plik jest tam, gdzie go zapisano.', 'The file is where you saved it.')
       : tr('Zapisano w: $folderLabel', 'Saved to: $folderLabel');
   String get receiveWhere => onIphone ? tr('Trafi do folderu Flit w aplikacji Pliki.', 'Goes to the Flit folder in the Files app.')
+      : folderMissing ? tr('Folder „$folderLabel” jest niedostępny. Miejsce zapisu wybierzesz po odebraniu.',
+          'The folder “$folderLabel” is not available. You choose where to save it after receiving.')
       : folderLabel.isNotEmpty ? tr('Trafi do: $folderLabel.', 'Goes to: $folderLabel.')
       : androidTransfers ? tr('Miejsce zapisu wybierzesz po odebraniu.', 'You choose where to save it after receiving.')
       : tr('Folder zapisu wybierzesz za chwilę.', 'You choose the folder next.');
   void pageOpened(String value) {
     if (value == 'history') trimHistory();
+    // Both say whether files have a folder to go to.
+    if (value == 'settings' || value == 'security') unawaited(checkFolder());
   }
   void setHistory(bool on) => change('history', on, () {
     history = on;
@@ -599,10 +628,25 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   // the list is scrolled.
   void stopOutgoing(String reason) {
     update(() => clearTransfer(status: reason));
-    error(reason);
+    if (delivering) {
+      stopEnded(reason);
+    } else {
+      error(reason);
+    }
   }
   void recordTransfer(String name, int size, bool received) => record(name, size, received);
-  Future<String?> chooseFolder(QueueConsent? grant) async => grant?.folder ?? await receiveFolder();
+  Future<String?> chooseFolder(QueueConsent? grant) async {
+    await checkFolder();
+    return grant?.folder ?? await receiveFolder();
+  }
+  // The folder set for received files; null while none is set or it is gone.
+  // (An iPhone has one of its own.)
+  Future<String?> readyFolder() async {
+    if (!hasReadyFolder) return null;
+    await checkFolder();
+    return folderMissing ? null : await receiveFolder();
+  }
+  bool get hasReadyFolder => onIphone || folderLabel.isNotEmpty;
   String stagingFolder(String chosen) => androidTransfers ? Directory.systemTemp.path : onIphone ? iosParts : chosen;
   Future<void> saveIncoming(IncomingFile buffer, Socket client, String name,
       Future<void> Function(String path, {bool marked}) saved) async {
@@ -640,7 +684,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
         name: name,
         expectedHash: hash,
         active: active,
+        ask: folderMissing,
         keepWhenCancelled: peerResume && partials.enabled,
+        // The one shown on the last screen.
+        picture: lastIncoming,
       );
     } on PlatformException catch (error) {
       if (!active()) return;
@@ -678,6 +725,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     // Keeps the session alive in the background and with the screen locked.
     unawaited(setTransferService(false));
     pulse();
+    clearTransfer();
     resetHandshake();
     setState(() => connectionStatus = 'Uzgadnianie kluczy…');
     unawaited(runHandshake(client, initiator));
@@ -688,7 +736,11 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   int codeNotices = 0; // counted for the stability tests
   void sessionReachedCode(bool initiator) {
     codeNotices++;
-    if (!initiator) notifyBackground('connect');
+    if (delivering) {
+      notifyBackground('code');
+    } else if (!initiator) {
+      notifyBackground('connect');
+    }
   }
   Future<void> connectPeer([String? direct]) async {
     final address = direct ?? peers[selectedPeer]?.$2;
@@ -696,6 +748,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     final generation = connectionGeneration;
     setState(() { connecting = true; connectionStatus = 'Łączenie…'; });
     try {
+      await endedSessions.noticed(address);
+      if (!mounted || generation != connectionGeneration) return;
       final client = await Socket.connect(address, 45874, timeout: const Duration(seconds: 5));
       if (!mounted || generation != connectionGeneration || socket == null) { client.destroy(); return; }
       attachConnection(client, initiator: true);
@@ -705,46 +759,45 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
           networkLog('TCP → $address: $e');
           connectionStatus = 'Nie udało się połączyć. Otwórz Flit na drugim urządzeniu i sprawdź, czy oba są w tej samej sieci.';
         });
-        error(connectionStatus);
+        if (!delivering) error(connectionStatus);
       }
     } finally {
-      if (mounted && generation == connectionGeneration) setState(() => connecting = false);
+      if (mounted && generation == connectionGeneration) {
+        setState(() => connecting = false);
+        // Put off while connecting; after a success the end of the session does it.
+        if (iosResume && appVisible) unawaited(Future<void>(iosRestart));
+      }
     }
   }
-  void disconnectConnection({String reason = 'Rozłączono'}) {
+  // [parted]: see endSession.
+  void disconnectConnection({String reason = 'Rozłączono', PeerLook? parted}) {
     final waitingForSave = transferPhase == 'awaiting';
     final notify = connection != null && transferPhase != 'done';
     if (notify) networkLog(translate(reason));
-    resetHandshake();
-    leaveSession();
-    sendOnConnect = null;
-    connection?.destroy();
-    connection = null;
+    endSession(parted);
     unawaited(setTransferService(false));
     if (mounted) {
       setState(() => connectionStatus = reason);
-      if (notify) {
+      if (notify && !delivering) {
         final message = translate(reason);
         final warning = tr('Plik mógł zostać zapisany. Sprawdź u odbiorcy przed ponowną wysyłką.',
             'The file may have been saved. Check with the recipient before resending.');
         error(waitingForSave ? '$message. $warning' : reason);
       }
     }
+    stopEnded(reason);
     // The ports may be dead after a break in the background (ios_support.dart).
     if (iosResume && appVisible) unawaited(Future<void>(iosRestart));
   }
   void closeConnectionTransport() {
-    resetHandshake();
-    leaveSession();
-    sendOnConnect = null;
+    endSession(partedFrom);
     connectionGeneration++;
     connecting = false;
-    connection?.destroy();
-    connection = null;
     unawaited(setTransferService(false));
     connectionServer?.close();
     connectionServer = null;
     connectionStatus = 'Brak połączenia';
+    stopEnded('Rozłączono');
   }
   RawDatagramSocket? socket;
   Timer? beacon, sweep;
@@ -794,6 +847,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       iosSend(kind, [address.address]);
       return;
     }
+    if (s is DiscoveryPort && !s.takes(address.address)) return;
     try {
       final bytes = s.send(discoveryPacket(kind), address, port);
       if (bytes > 0) { sentPackets++; networkLog('TX $kind → ${address.address}:$port'); }
@@ -818,11 +872,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       }
     }
     try {
-      final s = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 45873, reuseAddress: false);
+      final s = await openDiscovery(broadcast: !onIphone);
       if (!mounted) { s.close(); return; }
       socket = s;
-      stage = 'broadcast';
-      if (!onIphone) s.broadcastEnabled = true;
       stage = 'listen';
       subscription = s.listen((event) {
         if (event != RawSocketEvent.read || !mounted) return;
@@ -858,7 +910,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
             });
           } catch (_) { /* Ignore malformed packets. */ }
         }
-      }, onError: (Object e) { if (mounted) { stopDiscovery(); setState(() { discoveryStatus = 'Błąd UDP'; networkLog('UDP stream: $e'); }); } });
+      }, onError: (Object e) { if (mounted) { stopDiscovery(); setState(() { discoveryStatus = udpProblem(e, 'Błąd UDP'); networkLog('UDP stream: $e'); }); } });
       setState(() { discoveryStatus = 'Wyszukiwanie aktywne'; networkLog('UDP uruchomione na porcie ${s.port}'); });
       stage = 'announce';
       announce();
@@ -874,9 +926,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       if (mounted) {
         stopDiscovery();
         setState(() {
-          discoveryStatus = !portInUse(e) ? 'Nie udało się uruchomić UDP ($stage)'
-              : onIphone ? 'Port wykrywania jest zajęty. Zamknij Flit na liście aplikacji i otwórz ponownie.'
-              : 'Port wykrywania jest zajęty przez poprzednie uruchomienie Flit. Zamknij Flit przyciskiem Wstecz i otwórz ponownie.';
+          discoveryStatus = udpProblem(e, 'Nie udało się uruchomić UDP ($stage)');
           networkLog('UDP $stage: $e');
         });
       }
@@ -888,6 +938,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       }
     }
   }
+  String udpProblem(Object e, String other) => !portInUse(e) ? other
+    : onIphone ? 'Port wykrywania jest zajęty. Zamknij Flit na liście aplikacji i otwórz ponownie.'
+    : 'Port wykrywania jest zajęty przez poprzednie uruchomienie Flit. Zamknij Flit przyciskiem Wstecz i otwórz ponownie.';
   void announce() {
     final s = socket;
     if (s == null || !mounted) return;
@@ -937,6 +990,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   // are read again, and a session whose local address is gone ends with a
   // clear message instead of hanging until the timeout.
   Set<String>? _knownAddresses;
+  bool noAddress = false; // see noNetwork
   bool _watchingNetwork = false;
   Future<void> watchNetwork() async {
     if (_watchingNetwork || socket == null) return;
@@ -964,6 +1018,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       if (link != null && !connectionStillLocal(link, current)) {
         disconnectConnection(reason: 'Zmieniono sieć. Połączenie zostało zakończone.');
       }
+      wakeDiscovery();
       await refreshNetwork();
       await refreshTargets();
       if (mounted) announce();
@@ -971,6 +1026,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       // Checked again with the next announcement.
     } finally {
       _watchingNetwork = false;
+      noteNetwork(hasAddress: _knownAddresses?.isNotEmpty ?? true);
     }
   }
   // Tells nearby devices to remove this one now, not after the timeout.
@@ -996,6 +1052,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   void stopDiscovery({bool quiet = false}) {
     if (!quiet) sayGoodbye();
     _knownAddresses = null;
+    noAddress = false;
     closeConnectionTransport();
     sweep?.cancel();
     beacon?.cancel();
@@ -1112,6 +1169,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     setState(() => booting = false);
+    if (widget.live && Platform.isAndroid) unawaited(pickFromTile());
     await refreshNetwork();
     if (mounted && widget.live && Platform.isAndroid && updateCheck && !welcome) unawaited(startupUpdateCheck());
     if (mounted && widget.live && autoDiscover && !welcome && !riskPending) await startDiscovery();
@@ -1163,9 +1221,10 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   }
   void error(String message) {
     final bar = ScaffoldMessenger.of(context);
-    bar.hideCurrentSnackBar();
+    bar.clearSnackBars(); // also those that wait: this one is newer
     bar.showSnackBar(mostToast(context, translate(message), look: look));
   }
+  void hideMessage() => ScaffoldMessenger.of(context).clearSnackBars();
   void addFiles(List<PlatformFile> incoming) {
     if (!mounted) return;
     // Large files start hashing now, while a device is chosen and verified.

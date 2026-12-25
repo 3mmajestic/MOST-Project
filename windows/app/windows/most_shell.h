@@ -1,11 +1,13 @@
 #pragma once
 
+#include <cstdint>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 #include <windows.h>
 #include <shellapi.h>
 #include <string>
 #include "resource.h"
+#include "most_clipboard.h"
 
 // Owned by the one Windows runner window. All operations run on its UI thread.
 namespace most_shell {
@@ -79,6 +81,12 @@ inline bool Notify(HWND hwnd, const std::string& kind) {
     body = polish ? L"Nowy plik czeka na Twoj\u0105 decyzj\u0119." : L"A file is waiting for your approval.";
   } else if (kind == "saved") {
     body = polish ? L"Zapisano odebrany plik." : L"Received file saved.";
+  } else if (kind == "delivered") {
+    body = polish ? L"Wys\u0142ane do wszystkich wybranych urz\u0105dze\u0144."
+                  : L"Sent to all the devices you chose.";
+  } else if (kind == "undelivered") {
+    body = polish ? L"Nie wsz\u0119dzie si\u0119 uda\u0142o. Otw\u00f3rz Flit, aby ponowi\u0107."
+                  : L"Not sent everywhere. Open Flit to try the rest again.";
   } else if (kind == "sent") {
     body = polish ? L"Odbiorca potwierdzi\u0142 zapis." : L"The recipient confirmed the save.";
   } else if (kind == "stopped") {
@@ -99,7 +107,31 @@ inline void Bind(HWND hwnd, flutter::BinaryMessenger* messenger) {
       messenger, "pl.majestic.most/desktop", &flutter::StandardMethodCodec::GetInstance());
   channel.SetMethodCallHandler([hwnd](const auto& call, auto result) {
     const auto* arg = call.arguments();
-    if (call.method_name() == "configure" && arg) {
+    if (call.method_name() == "clipboard") {
+      // Only the explicit paste action invokes this method.
+      Value answer;
+      try {
+        auto paste = most_clipboard::Read(hwnd);
+        flutter::EncodableMap map;
+        if (!paste.paths.empty()) {
+          flutter::EncodableList paths;
+          for (auto& path : paste.paths) paths.emplace_back(std::move(path));
+          map.emplace(Value("paths"), Value(std::move(paths)));
+        } else if (!paste.image.empty()) {
+          map.emplace(Value("image"), Value(std::move(paste.image)));
+        }
+        if (!map.empty()) answer = Value(std::move(map));
+      } catch (most_clipboard::Failure reason) {
+        using Failure = most_clipboard::Failure;
+        result->Error(reason == Failure::too_many ? "too-many" :
+                      reason == Failure::too_large ? "too-large" : "busy");
+        return;
+      } catch (const std::bad_alloc&) {
+        result->Error("busy");
+        return;
+      }
+      result->Success(answer);
+    } else if (call.method_name() == "configure" && arg) {
       const auto* flags = std::get_if<int32_t>(arg);
       result->Success(Value(flags != nullptr && Configure(hwnd, *flags)));
     } else if (call.method_name() == "notice" && arg) {

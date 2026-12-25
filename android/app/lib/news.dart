@@ -14,6 +14,56 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.3.40-dev', '25.12.2026', [
+    ('Wysyłanie do kilku urządzeń: zaznacz kółko na każdym z nich, a te same pliki i tekst pójdą do nich po kolei. Flit za każdym razem sprawdza klucz albo prosi o porównanie kodu. „Ponów nieudane” wysyła jeszcze raz tylko tam, gdzie nie ma potwierdzenia, że wszystko doszło. Odbiorcy nie muszą mieć nowej wersji.',
+      'Sending to several devices: select the circle on each of them, and the same files and text go to them one after another. Flit checks the key or asks you to compare the code every time. “Try the rest again” sends only where there is no confirmation that everything arrived. The recipients do not need the new version.'),
+    ('Flit zostaje widoczny, gdy sieć na chwilę zniknie, i sam wraca do szukania urządzeń. Szuka ich też bez routera, na przykład w hotspocie bez internetu. Zanik sieci nie kończy się już komunikatem „Błąd UDP”.',
+      'Flit stays visible when the network disappears for a moment and goes back to looking for devices by itself. It also looks for them without a router, for example on a hotspot without internet. Losing the network no longer ends with “UDP error”.'),
+    ('Gdy wybierzesz z listy urządzenie, a inne ma tę samą nazwę, Flit prosi o porównanie kodu przy każdym nowym połączeniu, także gdy wysyłasz tylko do jednego. Po zmianie nazwy zaufanego urządzenia pyta raz i zapamiętuje nową, jeśli zostawisz zaznaczone „Zapamiętaj to urządzenie”. Nadaj urządzeniom różne nazwy albo usuń stary wpis (Ustawienia → Bezpieczeństwo → Zaufane urządzenia), a przestanie pytać.',
+      'When you pick a device from the list and another one has the same name, Flit asks you to compare the code on every new connection, also when you send to a single one. After a trusted device gets a new name it asks once and remembers it if “Remember this device” stays selected. Give the devices different names or remove the old entry (Settings → Security → Trusted devices), and it stops asking.'),
+    ('Ekran „Odebrane!” nie znika już, gdy nadawca się rozłączy.',
+      'The “Received!” screen no longer disappears when the sender disconnects.'),
+    ('Naprawione: gdy druga osoba potwierdziła kod pierwsza, wybrane pliki i tekst czekały na liście zamiast ruszyć.',
+      'Fixed: when the other person confirmed the code first, the chosen files and text stayed on the list instead of going.'),
+  ]),
+  ChangeEntry('0.3.39-dev', '24.12.2026', [
+    ('Kafelek „Flit” w szybkich ustawieniach telefonu: jedno dotknięcie otwiera listę plików do wysłania. Aby go dodać, rozwiń górny panel telefonu, wejdź w edycję przycisków (zwykle ołówek) i przeciągnij „Flit” do używanych. Zablokowany telefon najpierw poprosi o odblokowanie.',
+      'A “Flit” tile in the quick settings of the phone: one tap opens the list of files to send. To add it, pull down the panel at the top of the phone, edit its buttons (usually a pencil) and drag “Flit” to the active ones. A locked phone asks you to unlock it first.'),
+    ('Miniatury zdjęć na liście do wysłania i po odebraniu zdjęcia. Flit robi je tylko w pamięci, a samego pliku nie zmienia.',
+      'Photo previews on the list to send and after a photo arrives. Flit makes them in memory only and does not change the file.'),
+    ('Odbiór bez pytania od Twoich zaufanych urządzeń. Włączasz go osobno przy każdym: Ustawienia → Bezpieczeństwo → Zaufane urządzenia. O programy, skrypty i inne pliki, które mogą coś uruchomić, Flit i tak zapyta. Rozpoznaje je po nazwie.',
+      'Receiving without asking from your trusted devices. You turn it on for each one separately: Settings → Security → Trusted devices. Flit still asks about programs, scripts and other files that can run something. It recognises them by their name.'),
+    ('Gdy folder pobierania zniknął albo Flit stracił do niego dostęp, dowiesz się o tym przed odbiorem, a nie dopiero na końcu. Miejsce na plik wskażesz wtedy w oknie telefonu.',
+      'If the download folder is gone or Flit has lost access to it, you learn that before receiving, not at the very end. You then choose a place for the file in a window of the phone.'),
+    ('Więcej rodzajów plików wymaga osobnego „Odbierz”, bo mogą coś uruchomić, na przykład programy dla Linuksa i skrypty popularnych programów.',
+      'More kinds of files need an “Accept” of their own because they can run something, for example programs for Linux and scripts of popular programs.'),
+  ]),
+  ChangeEntry('0.3.38-dev', '24.12.2026', [
+    ('Pliki o tej samej nazwie: numer trafia przed rozszerzenie, na przykład „Pobrane (1).zip” zamiast „Pobrane.zip (1)”. Dzięki temu łatwiej otworzysz taki plik na telefonie i komputerze.',
+      'Files with the same name: the number goes before the extension, for example “Downloads (1).zip” instead of “Downloads.zip (1)”. That makes such a file easier to open on the phone and the computer.'),
+  ]),
+  ChangeEntry('0.3.37-dev', '24.12.2026', [
+    ('Odbieranie dużych plików: Flit zapisuje dane na dysk większymi porcjami, więc robi to rzadziej. Sprawdzanie, czy plik dotarł w całości, jest takie samo. Ile zyskasz, zależy od sieci i urządzeń.',
+      'Receiving large files: Flit writes data to storage in larger portions, so it does so less often. The check that a file arrived complete stays the same. How much you gain depends on the network and the devices.'),
+  ]),
+  ChangeEntry('0.3.36-dev', '23.12.2026', [
+    ('Duże foldery: z telefonu wyślesz folder, który ma do 65 000 plików i folderów. Wcześniej limit wynosił 1000.',
+      'Large folders: the phone can send a folder with up to 65,000 files and folders. The limit used to be 1,000.'),
+    ('Udostępnianie do Flita przyjmuje naraz do 100 plików zamiast 50 i mówi, ile pominęło.',
+      'Sharing to Flit takes up to 100 files at once instead of 50 and says how many it skipped.'),
+    ('Zerwane połączenie: gdy drugie urządzenie zniknie z sieci, Flit sam to zauważy, zwykle po około półtorej minuty. Urządzenie uśpione na dłużej też może stracić połączenie.',
+      'Lost connections: when the other device disappears from the network, Flit notices by itself, usually after about a minute and a half. A device that sleeps for longer may also lose its connection.'),
+    ('Gdy drugie urządzenie nie przyjmie połączenia, Flit podpowie, że może być już połączone z innym.',
+      'When the other device does not accept a connection, Flit points out that it may already be connected to another one.'),
+  ]),
+  ChangeEntry('0.3.35-dev', '23.12.2026', [
+    ('Szybsze odbieranie dużych plików: Flit dużo sprawniej sprawdza, czy plik dotarł w całości. Samo sprawdzanie jest tak samo dokładne jak wcześniej. Ile zyskasz, zależy od sieci i urządzeń.',
+      'Faster receiving of large files: Flit checks much more efficiently that a file arrived complete. The check itself is as strict as before. How much you gain depends on the network and the devices.'),
+  ]),
+  ChangeEntry('0.3.34-dev', '23.12.2026', [
+    ('Do urządzenia idzie tylko to, co czekało, gdy go dotykasz albo skanujesz jego kod QR. Plik albo tekst dodany później, także przed potwierdzeniem połączenia, zostaje na ekranie startowym i czeka na osobne dotknięcie.',
+      'A device gets only what was waiting when you tapped it or scanned its QR code. A file or a text added later, also before the connection is confirmed, stays on the start screen and waits for a tap of its own.'),
+  ]),
   ChangeEntry('0.3.33-dev', '23.12.2026', [
     ('Link albo tekst z innej aplikacji: w przeglądarce dotknij Udostępnij i wybierz Flit, a potem urządzenie.',
       'A link or a text from another app: tap Share in the browser and choose Flit, then a device.'),

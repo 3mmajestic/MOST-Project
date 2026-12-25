@@ -20,9 +20,10 @@ class _VictimState extends MostHomeState {
   Future<String?> receiveFolder() async => folder;
 }
 
-void main() {
-  testWidgets('A hostile device is always disconnected and leaves no file', (tester) async {
-    SharedPreferences.setMockInitialValues({'onboarded': true, 'newsSeen': appVersion, 'history': true});
+// The app with a folder for what it receives.
+void _victimTest(String what, Future<void> Function(WidgetTester tester, MostHomeState victim, Directory target) body) {
+  testWidgets(what, (tester) async {
+    SharedPreferences.setMockInitialValues({'language': 'pl', 'onboarded': true, 'newsSeen': appVersion, 'history': true});
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(700, 900);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -35,7 +36,7 @@ void main() {
       try {
         final target = await Directory('${root.path}${Platform.pathSeparator}received').create();
         victim.folder = target.path;
-        await hostileScenarios(victim, target);
+        await body(tester, victim, target);
         return true;
       } finally {
         victim.closeConnectionTransport();
@@ -46,4 +47,13 @@ void main() {
     expect(ok, isTrue);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+}
+
+void main() {
+  _victimTest('A hostile device is always disconnected and leaves no file', (tester, victim, target) async {
+    await hostileScenarios(victim, target);
+    await refusalScenarios(victim);
+  });
+  _victimTest('What a device sent stays on screen when it leaves',
+      (tester, victim, _) => leavingScenarios(tester, victim));
 }

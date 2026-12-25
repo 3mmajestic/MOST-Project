@@ -66,13 +66,15 @@ extension PhoneTools on MostHomeState {
     if (ms - _noticeAt < 300 && bytes < transferTotal) return;
     _noticeAt = ms;
     if (progressNotice && Platform.isAndroid && transferTotal > 0) {
-      unawaited(androidChannel.invokeMethod<void>('progress', bytes * 100 ~/ transferTotal)
+      final percent = delivering ? (severalLevel * 100).floor() : bytes * 100 ~/ transferTotal;
+      unawaited(androidChannel.invokeMethod<void>('progress', percent)
         .catchError((Object _) {}));
     }
   }
 
   Future<dynamic> onNative(MethodCall call) async {
     if (call.method == 'shared') await importShared();
+    if (call.method == 'pickFiles') await pickFromTile();
     if (call.method == 'updateStatus') updates.nativeStatus(call.arguments);
     if (call.method == 'hashProgress') {
       final args = call.arguments;
@@ -82,12 +84,34 @@ extension PhoneTools on MostHomeState {
     }
   }
 
+  // The Flit tile in quick settings: straight to the list of files. During
+  // the start load() asks again, once there is a screen. A question or a
+  // window over the app comes first; the tap is then only a way in.
+  Future<void> pickFromTile() async {
+    if (booting) return;
+    try {
+      if (await androidChannel.invokeMethod<bool>('takePick') != true) return;
+    } catch (_) {
+      return;
+    }
+    // Coming back through the tile closed a list opened before.
+    for (var i = 0; i < 20 && mounted && picking; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    if (!mounted || welcome || _Mobile(this)._covered) return;
+    putAway();
+    final before = Set<PlatformFile>.identity()..addAll(files);
+    await pick(more: transferBusy || delivering);
+    if (!mounted || transferPhase != 'idle' || delivering || files.every(before.contains)) return;
+    update(showQueue);
+  }
+
   Future<void> importShared() async {
     try {
       final rows = await androidChannel.invokeListMethod<dynamic>('sharedItems');
       if (!mounted || rows == null || rows.isEmpty) return;
       final items = <PlatformFile>[];
-      var texts = 0;
+      var texts = 0, failed = 0, skipped = 0;
       for (final r in rows) {
         if (r is! Map) continue;
         if (nativeFile(r) case final file?) {
@@ -96,17 +120,31 @@ extension PhoneTools on MostHomeState {
           // A link or a text, never sent before a tap on a device. The other
           // side refuses a text with a NUL character.
           final text = (r['text'] as String).replaceAll('\u0000', '');
-          if (text.trim().isEmpty) continue;
+          if (text.trim().isEmpty) {
+            failed++;
+            continue;
+          }
           putText(text);
           texts++;
+        } else if (r['skipped'] is int) {
+          skipped += r['skipped'] as int;
+        } else {
+          failed++;
         }
       }
       addFiles(items);
-      // What was shared to Flit waits on the start screen for a device.
-      if (items.length + texts > 0 && transferPhase == 'idle') update(showQueue);
-      if (items.length + texts != rows.length) {
+      // What was shared to Flit waits on the start screen for a device. It
+      // takes the place of what a device sent before it left.
+      if (items.length + texts > 0 && connection == null) putAway();
+      if (items.length + texts > 0 && transferPhase == 'idle' && !delivering) update(showQueue);
+      if (skipped > 0) {
+        // More than one approval on the other device can cover.
+        final unread = failed == 0 ? '' : tr(' Nie udało się też odczytać: $failed.', ' Could not read: $failed.');
+        error(tr('Za dużo plików naraz. Pominięto: $skipped. Udostępnij je osobno albo wyślij cały folder.$unread',
+            'Too many files at once. Skipped: $skipped. Share them separately or send the whole folder.$unread'));
+      } else if (failed > 0) {
         error(tr('Pominięto za duże lub niedostępne pliki.', 'Skipped large or unavailable files.'));
-      } else if (texts > 0 && transferPhase != 'idle') {
+      } else if (texts > 0 && (transferPhase != 'idle' || delivering)) {
         error(tr('Tekst czeka na ekranie startowym.', 'The text waits on the start screen.'));
       }
     } catch (_) {
@@ -125,16 +163,41 @@ extension PhoneTools on MostHomeState {
         }
       } else {
         final label = await androidChannel.invokeMethod<String>(action);
-        if (label != null) update(() => folderLabel = label);
+        if (label != null) {
+          update(() {
+            folderLabel = label;
+            folderMissing = false;
+          });
+        }
+      }
+    } on PlatformException catch (problem) {
+      if (mounted) {
+        error(problem.code == 'TREE_TOO_MANY'
+            ? tr('Ten folder ma ponad 65 000 plików i folderów. Wyślij jego podfoldery osobno.',
+                'This folder has more than 65,000 files and folders. Send its subfolders separately.')
+            : tr('Sprawdź dostęp do folderu i wolne miejsce.', 'Check folder access and free space.'));
       }
     } catch (_) {
       if (mounted) error(tr('Sprawdź dostęp do folderu i wolne miejsce.', 'Check folder access and free space.'));
     } finally { update(() => picking = false); }
   }
+
+  // The system keeps the address of a folder that was deleted since, is on a
+  // card that was taken out, or may no longer be written to. Asked before a
+  // file is accepted: otherwise all of it arrives and only then is it lost.
+  Future<void> checkFolder() async {
+    if (!androidTransfers || folderLabel.isEmpty) return;
+    final label = folderLabel;
+    var there = false;
+    try {
+      there = await androidChannel.invokeMethod<bool>('folderReady').timeout(const Duration(seconds: 5)) ?? false;
+    } catch (_) { /* No answer is a reason to ask. */ }
+    if (mounted && folderLabel == label && folderMissing == there) update(() => folderMissing = !there);
+  }
 }
 
 extension Pairing on MostHomeState {
-  bool get pairingBusy => starting || connecting || connection != null;
+  bool get pairingBusy => starting || connecting || connection != null || delivering;
 
   Future<void> handlePairingScan(Iterable<String?> values) async {
     if (!mounted || shownPage != 'scan' || pairingBusy) return;

@@ -14,6 +14,54 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.1.37-dev', '25.12.2026', [
+    ('Wysyłanie do kilku urządzeń: zaznacz kółko na każdym z nich, a te same pliki i tekst pójdą do nich po kolei. Flit za każdym razem sprawdza klucz albo prosi o porównanie kodu. „Ponów nieudane” wysyła jeszcze raz tylko tam, gdzie nie ma potwierdzenia, że wszystko doszło. Odbiorcy nie muszą mieć nowej wersji.',
+      'Sending to several devices: select the circle on each of them, and the same files and text go to them one after another. Flit checks the key or asks you to compare the code every time. “Try the rest again” sends only where there is no confirmation that everything arrived. The recipients do not need the new version.'),
+    ('Flit zostaje widoczny, gdy sieć na chwilę zniknie, i sam wraca do szukania urządzeń. Szuka ich też bez routera, na przykład gdy dwa komputery łączy kabel. Zanik sieci nie kończy się już komunikatem „Błąd UDP”.',
+      'Flit stays visible when the network disappears for a moment and goes back to looking for devices by itself. It also looks for them without a router, for example when a cable connects two computers. Losing the network no longer ends with “UDP error”.'),
+    ('Gdy wybierzesz z listy urządzenie, a inne ma tę samą nazwę, Flit prosi o porównanie kodu przy każdym nowym połączeniu, także gdy wysyłasz tylko do jednego. Po zmianie nazwy zaufanego urządzenia pyta raz i zapamiętuje nową, jeśli zostawisz zaznaczone „Zapamiętaj to urządzenie”. Nadaj urządzeniom różne nazwy albo usuń stary wpis (Ustawienia → Bezpieczeństwo → Zaufane urządzenia), a przestanie pytać.',
+      'When you pick a device from the list and another one has the same name, Flit asks you to compare the code on every new connection, also when you send to a single one. After a trusted device gets a new name it asks once and remembers it if “Remember this device” stays selected. Give the devices different names or remove the old entry (Settings → Security → Trusted devices), and it stops asking.'),
+    ('Ekran „Odebrane!” nie znika już, gdy nadawca się rozłączy.',
+      'The “Received!” screen no longer disappears when the sender disconnects.'),
+    ('Naprawione: gdy druga osoba potwierdziła kod pierwsza, wybrane pliki i tekst czekały na liście zamiast ruszyć.',
+      'Fixed: when the other person confirmed the code first, the chosen files and text stayed on the list instead of going.'),
+  ]),
+  ChangeEntry('0.1.36-dev', '24.12.2026', [
+    ('Ctrl+V: skopiuj pliki w Eksploratorze albo zrób zrzut ekranu i wklej je do Flita. Na ekranie połączonego urządzenia pliki idą od razu do niego. Skopiowany tekst trafi do okna „Wyślij tekst”. Nic nie wyjdzie, dopóki nie potwierdzisz.',
+      'Ctrl+V: copy files in File Explorer or take a screenshot and paste them into Flit. On the screen of a connected device the files go to it right away. Copied text goes into the “Send text” window. Nothing is sent until you confirm.'),
+    ('Miniatury zdjęć na liście do wysłania i po odebraniu zdjęcia. Flit robi je tylko w pamięci, a samego pliku nie zmienia.',
+      'Photo previews on the list to send and after a photo arrives. Flit makes them in memory only and does not change the file.'),
+    ('Odbiór bez pytania od Twoich zaufanych urządzeń. Włączasz go osobno przy każdym: Ustawienia → Bezpieczeństwo → Zaufane urządzenia. O programy, skrypty i inne pliki, które mogą coś uruchomić, Flit i tak zapyta. Rozpoznaje je po nazwie.',
+      'Receiving without asking from your trusted devices. You turn it on for each one separately: Settings → Security → Trusted devices. Flit still asks about programs, scripts and other files that can run something. It recognises them by their name.'),
+    ('Więcej rodzajów plików wymaga osobnego „Odbierz”, bo mogą coś uruchomić, na przykład programy dla Linuksa i skrypty popularnych programów.',
+      'More kinds of files need an “Accept” of their own because they can run something, for example programs for Linux and scripts of popular programs.'),
+  ]),
+  ChangeEntry('0.1.35-dev', '24.12.2026', [
+    ('Odbieranie dużych plików: Flit zapisuje dane na dysk większymi porcjami, więc robi to rzadziej. Sprawdzanie, czy plik dotarł w całości, jest takie samo. Ile zyskasz, zależy od sieci i urządzeń.',
+      'Receiving large files: Flit writes data to storage in larger portions, so it does so less often. The check that a file arrived complete stays the same. How much you gain depends on the network and the devices.'),
+  ]),
+  ChangeEntry('0.1.34-dev', '23.12.2026', [
+    ('Wysyłanie całego dysku, na przykład D:, pakuje teraz na pewno ten dysk. Wcześniej mógł spakować się inny folder z tego dysku.',
+      'Sending a whole drive, such as D:, now always packs that drive. Before, another folder of that drive could be packed.'),
+    ('Plik upuszczony na urządzenie nie zabiera już ze sobą czekającego tekstu. Flit poprosi, aby najpierw wysłać lub usunąć ten tekst.',
+      'A file dropped on a device no longer takes a waiting text along. Flit asks you to send or remove that text first.'),
+    ('Zerwane połączenie: gdy drugie urządzenie zniknie z sieci, Flit sam to zauważy, zwykle po około półtorej minuty. Urządzenie uśpione na dłużej też może stracić połączenie.',
+      'Lost connections: when the other device disappears from the network, Flit notices by itself, usually after about a minute and a half. A device that sleeps for longer may also lose its connection.'),
+    ('Gdy drugie urządzenie nie przyjmie połączenia, Flit podpowie, że może być już połączone z innym.',
+      'When the other device does not accept a connection, Flit points out that it may already be connected to another one.'),
+  ]),
+  ChangeEntry('0.1.33-dev', '23.12.2026', [
+    ('Szybsze odbieranie dużych plików: Flit dużo sprawniej sprawdza, czy plik dotarł w całości. Samo sprawdzanie jest tak samo dokładne jak wcześniej. Ile zyskasz, zależy od sieci i urządzeń.',
+      'Faster receiving of large files: Flit checks much more efficiently that a file arrived complete. The check itself is as strict as before. How much you gain depends on the network and the devices.'),
+  ]),
+  ChangeEntry('0.1.32-dev', '23.12.2026', [
+    ('Do urządzenia idzie tylko to, co czekało, gdy je klikasz. Plik albo tekst dodany później, także przed potwierdzeniem połączenia, zostaje na ekranie startowym i czeka na osobne kliknięcie.',
+      'A device gets only what was waiting when you clicked it. A file or a text added later, also before the connection is confirmed, stays on the start screen and waits for a click of its own.'),
+    ('Aktualizacje lepiej chronią Twoje pliki: pobranie nowej wersji nie usuwa kopii zapasowej po niedokończonej aktualizacji. Działa to od następnej aktualizacji.',
+      'Updates protect your files better: downloading a new version does not remove the backup of an unfinished update. This works from the next update on.'),
+    ('Aktualizacja działa też w folderach z polskimi literami w nazwie, również od następnej aktualizacji.',
+      'Updating also works in folders with Polish letters in their names, from the next update on as well.'),
+  ]),
   ChangeEntry('0.1.31-dev', '23.12.2026', [
     ('Odebrane pliki lądują prosto w wybranym folderze, bez podfolderów MOST-xxxx. Zajęta nazwa dostaje numer, np. „raport (2).pdf”, więc nic nie jest nadpisywane. Pliki, które mogą uruchomić kod, dalej trafiają do własnego podfolderu.',
       'Received files land straight in the chosen folder, without MOST-xxxx subfolders. A name that is taken gets a number, like “report (2).pdf”, so nothing is overwritten. Files that can run code still get a subfolder of their own.'),
@@ -227,7 +275,7 @@ extension _News on MostHomeState {
     // Opened from About it is only a reminder: nothing is remembered.
     final never = newsNever && !newsFromAbout;
     update(() => showNews = newsFromAbout = false);
-    if (never) unawaited(persist('newsSeen', appVersion));
+    if (never) unawaited(persist('newsSeen', ownVersion));
   }
 
   Widget _bullet(String text, Color dot) => Padding(
@@ -239,9 +287,12 @@ extension _News on MostHomeState {
     ]),
   );
 
+  List<ChangeEntry> get _changes => linuxApp ? linuxChangelog : changelog;
+  List<NewsLine> get _plans => linuxApp ? linuxNext : _next;
+
   // The versions before this one.
   List<Widget> _earlier(int limit) => [
-    for (final entry in changelog.skip(1).take(limit)) ...[
+    for (final entry in _changes.skip(1).take(limit)) ...[
       Text('${entry.version}, ${entry.date}', style: displayStyle(18, color: look.accent)),
       const SizedBox(height: 8),
       for (final line in entry.items) _bullet(tr(line.$1, line.$2), look.muted),
@@ -256,13 +307,13 @@ extension _News on MostHomeState {
         Expanded(child: Align(alignment: Alignment.bottomLeft,
           child: BigTitle(tr('Co nowego\nwe Flit', "What's new\nin Flit"), size: 52))),
         const SizedBox(height: 8),
-        Text('${tr("Wersja", "Version")} $appVersion, build $appBuild', style: const TextStyle(fontWeight: FontWeight.w500)),
+        Text('${tr("Wersja", "Version")} $ownVersion, build $ownBuild', style: const TextStyle(fontWeight: FontWeight.w500)),
       ]))),
     const SizedBox(height: 10),
     card([
       cardTitle(tr('W tej wersji', 'In this version')),
       const SizedBox(height: 4),
-      for (final item in changelog.first.items) _bullet(tr(item.$1, item.$2), brandOrange),
+      for (final item in _changes.first.items) _bullet(tr(item.$1, item.$2), brandOrange),
     ]),
     const SizedBox(height: 10),
     card([
@@ -272,10 +323,10 @@ extension _News on MostHomeState {
       const SizedBox(height: 8),
       cardTitle(tr('W planach', 'Next')),
       const SizedBox(height: 4),
-      for (final item in _next) _bullet(tr(item.$1, item.$2), look.muted),
+      for (final item in _plans) _bullet(tr(item.$1, item.$2), look.muted),
     ]),
     const SizedBox(height: 10),
-    PanelTile(padding: const EdgeInsets.fromLTRB(22, 6, 16, 10), child: Theme(
+    if (_changes.length > 1) ...[PanelTile(padding: const EdgeInsets.fromLTRB(22, 6, 16, 10), child: Theme(
       data: flitTheme(look).copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
         key: const ValueKey('news-log'),
@@ -290,6 +341,7 @@ extension _News on MostHomeState {
       ),
     )),
     const SizedBox(height: 10),
+    ],
     card([
       quiet(tr('Wersja rozwojowa bez niezależnego audytu bezpieczeństwa. Testuj na plikach bez poufnych danych.',
         'Development build without an independent security audit. Test with non-sensitive files.')),

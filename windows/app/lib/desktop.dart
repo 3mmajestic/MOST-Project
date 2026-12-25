@@ -58,6 +58,7 @@ class _WindowLayout {
 extension DesktopActions on MostHomeState {
   // Free bytes for the current user on the volume of [path], or null.
   static Future<int?> freeSpace(String path) async {
+    if (Platform.isLinux) return linuxFreeSpace(path);
     if (!Platform.isWindows) return null;
     try {
       return using((arena) {
@@ -96,26 +97,26 @@ extension DesktopActions on MostHomeState {
     }
   }
 
-  // Dropped files and folders, checked like files chosen in the picker.
-  Future<List<PlatformFile>?> _dropped(DropDoneDetails details) async {
+  // Dropped or pasted files and folders, checked like files chosen in the picker.
+  Future<List<PlatformFile>?> _checked(List<String> paths) async {
     try {
       final selection = <PlatformFile>[];
-      for (final item in details.files) {
-        if (await FileSystemEntity.type(item.path) == FileSystemEntityType.directory) {
+      for (final path in paths) {
+        if (await FileSystemEntity.type(path) == FileSystemEntityType.directory) {
           // A folder travels as one ZIP, like on Android.
-          final zip = await addFolder(item.path);
+          final zip = await addFolder(path);
           if (zip == null) return null;
           selection.add(zip);
           continue;
         }
-        final file = File(item.path);
+        final file = File(path), name = path.split(Platform.pathSeparator).last;
         if (!await file.exists()) throw const FormatException();
         final bytes = await file.length();
-        if (!validTransferName(item.name) || !validTransferSize(bytes)) {
+        if (!validTransferName(name) || !validTransferSize(bytes)) {
           if (mounted) error(tr('Sprawdź nazwy i rozmiary plików.', 'Check the file names and sizes.'));
           return null;
         }
-        selection.add(PlatformFile(name: item.name, path: item.path, size: bytes));
+        selection.add(PlatformFile(name: name, path: path, size: bytes));
       }
       return selection;
     } catch (_) {
@@ -133,14 +134,29 @@ extension DesktopActions on MostHomeState {
       dragging = false;
       hoverPeer = null;
     });
-    if (details.files.isEmpty || pickerBusy || decisionPending || connecting) return;
+    if (details.files.isEmpty) return;
+    await _give(() => _checked([for (final item in details.files) item.path]), peer: peer, session: session);
+  }
+
+  // [read] gives the files once it is clear that they can go there.
+  Future<void> _give(Future<List<PlatformFile>?> Function() read, {String? peer, bool session = false}) async {
+    // Files on their way to several devices: these wait for a tap of their own.
+    if (delivering) {
+      if (pickerBusy) return;
+      final selection = await read();
+      if (selection != null && mounted) addFiles(selection);
+      return;
+    }
+    if (pickerBusy || decisionPending || connecting) return;
     putAway();
+    // The device of this page already left: they wait on the start screen.
+    if (connection == null) session = false;
     final sending = sendingNow;
     // On its page or on its tile of the start screen.
-    final here = session || peer != null && linkedAddress != null && peers[peer]?.$2 == linkedAddress;
+    final here = session || _linkedWith(peer);
     if (here && sending) {
       final link = connection;
-      final selection = await _dropped(details);
+      final selection = await read();
       if (selection == null || !mounted) return;
       addFiles(selection);
       await follow([for (final file in selection) if (files.any((item) => identical(item, file))) file], link);
@@ -151,21 +167,31 @@ extension DesktopActions on MostHomeState {
       error(tr('Poczekaj, aż skończy się bieżący transfer.', 'Wait until the current transfer ends.'));
       return;
     }
-    // Files that already wait were chosen for something else.
-    if ((peer != null || session) && files.isNotEmpty) {
-      error(tr('Wyślij lub wyczyść bieżącą listę przed nowym zrzutem.',
-          'Send or clear the current selection before dropping more files.'));
-      return;
+    // openDevice also sends pending text. An open session only offers files.
+    bool conflicts() {
+      if (peer != null && waitingText != null) {
+        error(tr('Najpierw wyślij lub usuń oczekujący tekst.',
+            'Send or remove the pending text first.'));
+        return true;
+      }
+      if ((!session && peer == null) || files.isEmpty) return false;
+      error(tr('Najpierw wyślij lub wyczyść bieżącą listę.',
+          'Send or clear the current list first.'));
+      return true;
     }
-    final link = connection, target = peers[peer]?.$2;
-    final selection = await _dropped(details);
-    if (selection == null || selection.isEmpty || !mounted) return;
+    if (conflicts()) return;
+    final link = connection, target = peers[peer];
+    final choice = target == null ? null : _choiceOf(peer!); // as the tiles stand now
+    final selection = await read();
+    // Reading metadata or packing a folder can take time.
+    if (selection == null || selection.isEmpty || !mounted || conflicts()) return;
     addFiles(selection);
+    final now = peers[peer];
     if (session) {
       // A lost session leaves them waiting on the start screen.
       if (link != null && identical(connection, link) && verified) await offerFile();
-    } else if (peer != null && target != null && peers[peer]?.$2 == target) {
-      await openDevice(peer);
+    } else if (peer != null && target != null && now?.$1 == target.$1 && now?.$2 == target.$2) {
+      await openDevice(peer, choice); // still the device they were dropped on
     }
   }
 
@@ -180,11 +206,15 @@ extension DesktopActions on MostHomeState {
       // The portable app is usable even when the shell is unavailable.
     }
     if (!mounted || revision != _shellRevision) return;
-    update(() { toTray = false; notices = false; });
+    // On Linux notifications work without a tray icon.
+    update(() { toTray = false; if (!linuxApp) notices = false; });
     unawaited(persist('toTray', false));
-    unawaited(persist('notices', false));
-    final message = tr('Zasobnik Windows jest niedostępny. Flit pozostanie w oknie.',
-        'Windows tray unavailable. Flit will stay in a window.');
+    if (!linuxApp) unawaited(persist('notices', false));
+    final message = linuxApp
+        ? tr('Ten pulpit nie pokazuje ikon w zasobniku. Flit pozostanie w oknie.',
+            'This desktop shows no tray icons. Flit will stay in a window.')
+        : tr('Zasobnik Windows jest niedostępny. Flit pozostanie w oknie.',
+            'Windows tray unavailable. Flit will stay in a window.');
     if (messenger.currentState == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) error(message); });
     } else {
@@ -200,7 +230,9 @@ extension DesktopActions on MostHomeState {
       // Delivery is optional, including when Explorer is restarting.
     }
     if (mounted && kind == 'test') {
-      error(tr('Windows nie przyjął powiadomienia.', 'Windows did not accept the notification.'));
+      error(linuxApp
+          ? tr('System nie przyjął powiadomienia.', 'The system did not accept the notification.')
+          : tr('Windows nie przyjął powiadomienia.', 'Windows did not accept the notification.'));
     }
   }
 
@@ -216,6 +248,11 @@ extension DesktopActions on MostHomeState {
   Future<void> openDirectory(String path) async {
     try {
       final folder = Directory(path);
+      if (Platform.isLinux) {
+        if (path.isEmpty || !folder.isAbsolute || !await folder.exists()) throw const FileSystemException();
+        await linuxOpen(folder.path);
+        return;
+      }
       final windows = Platform.environment['SystemRoot'];
       if (path.isEmpty || !folder.isAbsolute || windows == null ||
           !await folder.exists()) {

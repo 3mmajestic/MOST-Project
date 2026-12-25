@@ -1,5 +1,6 @@
 // Screenshots of the main screens for visual review. Runs only with
 // MOST_SNAPSHOTS=1 (manual CI run with "snapshots"), never in normal tests.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -16,8 +17,10 @@ class _Udp extends Fake implements RawDatagramSocket {
 }
 
 class _Peer extends Fake implements Socket {
+  _Peer([this.host = '192.168.1.182']);
+  final String host;
   @override
-  InternetAddress get remoteAddress => InternetAddress('192.168.1.182');
+  InternetAddress get remoteAddress => InternetAddress(host);
   @override
   void destroy() {}
 }
@@ -70,6 +73,7 @@ void _linked(MostHomeState s) {
   s.connection = _Peer();
   s.approval.local = s.approval.remote = true;
   s.peerTrusted = true;
+  s.peerIdentity = PeerIdentity('k', '1A2B 3C4D 5E6F 7081 92A3');
   s.sendFrame = (_) async {};
   s.history = true;
   final now = DateTime.now();
@@ -89,6 +93,60 @@ void Function(MostHomeState s) _iphone(void Function(MostHomeState s) setup) => 
   setup(s);
 };
 
+// The same files for three devices. The first has them all and the second is
+// getting them; [over]: the last one did not want them.
+void _several(MostHomeState s, {bool over = false, bool code = false}) {
+  _nearby(s);
+  final files = [
+    PlatformFile(name: 'wakacje.zip', path: 'a', size: 60331648),
+    PlatformFile(name: 'raport-2026.pdf', path: 'b', size: 50331648),
+    PlatformFile(name: 'zdjecie.jpg', path: 'c', size: 3200000),
+  ];
+  Stop to(String id, Glyph glyph) {
+    final (name, address, _) = s.peers[id]!;
+    return Stop(id, address, PeerLook(name, glyph, toneBook.of(name)), files, null);
+  }
+  final job = Delivery([to('a', Glyph.laptop), to('b', Glyph.phone), to('c', Glyph.computer)], files, null);
+  s.delivery = job;
+  job.stops.first..state = StopState.done ..files.clear();
+  final now = job.stops[1];
+  if (over) {
+    now..state = StopState.done ..files.clear();
+    job.stops.last..state = StopState.failed ..reason = 'Odbiorca odrzucił plik';
+    return;
+  }
+  job..moving = true ..current = now ..ended = Completer<String?>();
+  now.state = StopState.active;
+  s.connection = _Peer(now.address);
+  if (code) {
+    s.verificationCode = '4F2A91C7D03E7B58';
+    s.approveSession = () async {};
+    s.peerIdentity = PeerIdentity('AAAA', 'A1B2 C3D4 E5F6 0718 9A0B');
+    return;
+  }
+  now.files.removeAt(0);
+  s.approval.local = s.approval.remote = true;
+  s.sendFrame = (_) async {};
+  s.batch = files;
+  s.batchSent = 1;
+  s.outgoingName = 'raport-2026.pdf';
+  s.transferPhase = 'sending';
+  s.transferTotal = 50331648;
+  s.transferBytes = 32505856;
+  s.meter..sample(1000, 12000000)..sample(2000, 24500000);
+}
+
+// The question about a trusted key that may belong to another device than the
+// chosen one. [trusted]: names on the list, the first one belongs to that key.
+void _doubt(MostHomeState s, List<String> trusted, {bool warning = false}) {
+  _several(s, code: true);
+  for (final (index, name) in trusted.indexed) {
+    s.trust.remember(PeerIdentity(index == 0 ? 'AAAA' : 'other', 'A1B2 C3D4 E5F6 0718 9A0B'), name);
+  }
+  s.identityWarning = warning;
+  s.page = 'several';
+}
+
 void main() {
   final enabled = Platform.environment['MOST_SNAPSHOTS'] == '1';
   if (enabled) autoUpdateGoldenFiles = true;
@@ -97,6 +155,8 @@ void main() {
     '01_start': (phone, (s) { _nearby(s); s.history = true; s.recent.add(TransferEntry('wakacje.zip', 5, false, DateTime.now())); }),
     '02_start_files': (phone, (s) { _nearby(s); _files(s); }),
     '03_start_empty': (phone, (s) {}),
+    '03b_no_network': (phone, (s) { s.socket = _Udp(); s.noAddress = true; }),
+    '03c_no_network_small': (const Size(320, 568), (s) { s.socket = _Udp(); s.noAddress = true; }),
     '04_start_small': (const Size(320, 568), (s) { _nearby(s); }),
     '05_start_side': (const Size(860, 400), (s) { _nearby(s); }),
     '06_start_tablet': (const Size(1100, 760), (s) { _nearby(s); }),
@@ -175,6 +235,13 @@ void main() {
     '19_history': (phone, (s) { _linked(s); s.page = 'history'; }),
     '20_settings': (const Size(412, 2700), (s) => s.page = 'settings'),
     '21_security': (const Size(412, 1500), (s) => s.page = 'security'),
+    '21b_trusted': (const Size(412, 2700), (s) {
+      _nearby(s);
+      s.trust.remember(PeerIdentity('m', '9F8E 7D6C 5B4A 3928 1706'), 'Laptop w pracy');
+      s.trust.receiveAlone('k', true);
+      s.folderLabel = 'Pobrane/Flit';
+      s.page = 'security';
+    }),
     '22_about': (const Size(412, 1500), (s) => s.page = 'about'),
     '23_welcome': (phone, (s) => s.welcome = true),
     '24_risk': (phone, (s) => s.riskPending = true),
@@ -244,13 +311,24 @@ void main() {
     }),
     '46_english': (phone, (s) { _nearby(s); _files(s); s.language = 'en'; }),
     '47_text_waits': (phone, (s) { _nearby(s); s.waitingText = 'https://example.com'; }),
-    '48_iphone_start': (phone, _iphone((s) { _nearby(s); _files(s); })),
-    '49_iphone_blocked': (phone, _iphone((s) {
+    '48_mark': (phone, (s) { _nearby(s); _files(s); ['a', 'b'].forEach(s.toggleMark); }),
+    '49_mark_small': (const Size(320, 568), (s) { _nearby(s); _files(s); ['a', 'b'].forEach(s.toggleMark); }),
+    '50_several': (phone, (s) { _several(s); s.page = 'several'; }),
+    '51_several_over': (phone, (s) { _several(s, over: true); s.page = 'several'; }),
+    '52_several_small': (const Size(320, 568), (s) { _several(s); s.page = 'several'; }),
+    '53_several_side': (const Size(860, 400), (s) { _several(s); s.page = 'several'; }),
+    '54_several_start': (phone, _several),
+    '55_several_tablet': (const Size(1100, 760), (s) { _several(s, over: true); s.page = 'several'; }),
+    '56_code_other_name': (phone, (s) => _doubt(s, ['Telefon służbowy'])),
+    '57_code_same_name': (phone, (s) => _doubt(s, ['Pixel 9', 'Pixel 9'])),
+    '58_code_taken_small': (const Size(320, 568), (s) => _doubt(s, ['Telefon służbowy', 'Pixel 9'], warning: true)),
+    '59_iphone_start': (phone, _iphone((s) { _nearby(s); _files(s); })),
+    '60_iphone_blocked': (phone, _iphone((s) {
       s.socket = _Udp();
       s.addresses = ['192.168.1.112'];
       s.discoveryStatus = iosNetworkDenied;
     })),
-    '50_iphone_received': (phone, _iphone((s) {
+    '61_iphone_received': (phone, _iphone((s) {
       _linked(s);
       s.page = 'transfer';
       s.incomingName = 'IMG_4127.HEIC';
@@ -258,8 +336,8 @@ void main() {
       s.transferPhase = 'done';
       s.transferTotal = s.transferBytes = 3145728;
     })),
-    '51_iphone_settings': (const Size(412, 2300), _iphone((s) => s.page = 'settings')),
-    '52_iphone_security': (const Size(412, 1500), _iphone((s) => s.page = 'security')),
+    '62_iphone_settings': (const Size(412, 2300), _iphone((s) => s.page = 'settings')),
+    '63_iphone_security': (const Size(412, 1500), _iphone((s) => s.page = 'security')),
     '32_transferdiag': (const Size(412, 1300), (s) {
       s.page = 'transferdiag';
       s.transferDiag.records.add(TransferRecord(sent: false, size: 1326291000, at: DateTime(2026, 12, 17))

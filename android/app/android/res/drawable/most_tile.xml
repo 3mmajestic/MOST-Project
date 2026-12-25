@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The wing in one colour for the quick settings tile; Android tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="64" android:viewportHeight="64">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M12 53C10 28 26 12 54 11C52 21 45 27 35 28.5C40 28.5 43 28 46 27C43 36 36 40.5 27 41.5C31 41.8 33 41.5 36 41C32 48.5 22 50 12 53Z"/>
+</vector>

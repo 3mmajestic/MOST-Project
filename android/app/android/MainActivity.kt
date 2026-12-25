@@ -8,6 +8,7 @@ import java.io.File
 import java.security.MessageDigest
 import android.util.Base64
 import java.util.concurrent.Executors
+import java.util.zip.Deflater
 import java.util.zip.ZipOutputStream
 import java.util.zip.ZipEntry
 import android.content.Context
@@ -20,6 +21,7 @@ import android.provider.Settings
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -27,6 +29,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.util.Locale
 
 class MainActivity : FlutterActivity() {
     private val channelName = "pl.majestic.most/android"
@@ -41,14 +44,23 @@ class MainActivity : FlutterActivity() {
     private var bridge: MethodChannel? = null
     private val shares = mutableListOf<Map<String, Any>>()
     private var installSession = -1
+    // The quick settings tile asked for the list of files (FlitTile).
+    private var pickAsked = false
 
     companion object {
         private const val TREE = 7521
         private const val NOTICE_CONNECT = 45875
         private const val NOTICE_OFFER = 45876
         private const val NOTICE_TEXT = 45877
+        private const val NOTICE_SAVED = 45878
+        private const val NOTICE_SENT = 45879
         private const val NOTICE_CHANNEL = "most_requests"
         private const val ZIP_TREE = 7522
+        // A plain ZIP holds at most 65535 entries. More would need ZIP64,
+        // which not every program and Android version reads.
+        private const val ZIP_ENTRIES = 65_000
+        // One approval on the other device covers at most 100 files.
+        private const val SHARED_FILES = 100
         private const val MAX = 9007199254740991L
         private const val CREATE_DOCUMENT_REQUEST = 7421
         // Private copies of files to send: made by file_picker (each in a
@@ -91,6 +103,8 @@ class MainActivity : FlutterActivity() {
             worker.execute { sweepCopies(started) }
         }
         super.onCreate(savedInstanceState)
+        // Only a fresh start: a screen that Android restores keeps the old intent.
+        if (savedInstanceState == null) receivePick(intent)
     }
 
     // The list of files to send lives only as long as the process, so copies
@@ -136,7 +150,16 @@ class MainActivity : FlutterActivity() {
                         result.success(shares.toList())
                         shares.clear()
                     }
+                    "takePick" -> {
+                        result.success(pickAsked)
+                        pickAsked = false
+                    }
                     "folderLabel" -> result.success(settings.getString("label", ""))
+                    // Not on the worker: packing a folder keeps it busy for minutes.
+                    "folderReady" -> Thread {
+                        val ready = folderReady()
+                        runOnUiThread { result.success(ready) }
+                    }.start()
                     "appBuild" -> result.success(installedBuild())
                     "installUpdate" -> installUpdate(call.argument<String>("path"), result)
                     "forgetFolder" -> {
@@ -208,6 +231,8 @@ class MainActivity : FlutterActivity() {
                             manager.cancel(NOTICE_CONNECT)
                             manager.cancel(NOTICE_OFFER)
                             manager.cancel(NOTICE_TEXT)
+                            manager.cancel(NOTICE_SAVED)
+                            manager.cancel(NOTICE_SENT)
                         }
                         result.success(null)
                     }
@@ -311,6 +336,20 @@ class MainActivity : FlutterActivity() {
             "text" -> Triple(NOTICE_TEXT,
                 if (english) "A text arrived" else "Otrzymano tekst",
                 if (english) "Open Flit to see it." else "Otwórz Flit, aby go zobaczyć.")
+            "saved" -> Triple(NOTICE_SAVED,
+                if (english) "Files arrived" else "Odebrano pliki",
+                if (english) "They came from your trusted device." else "Przyszły z Twojego zaufanego urządzenia.")
+            // Sending to several devices (several.dart): one of them is new,
+            // or all of them had their turn.
+            "code" -> Triple(NOTICE_CONNECT,
+                if (english) "Compare the code" else "Porównaj kod",
+                if (english) "Open Flit and compare the code on both screens." else "Otwórz Flit i porównaj kod na obu ekranach.")
+            "delivered" -> Triple(NOTICE_SENT,
+                if (english) "Sent to all devices" else "Wysłane do wszystkich",
+                if (english) "Each device you chose has it now." else "Każde wybrane urządzenie już to ma.")
+            "undelivered" -> Triple(NOTICE_SENT,
+                if (english) "Not sent everywhere" else "Nie wszędzie się udało",
+                if (english) "Open Flit to try the rest again." else "Otwórz Flit, aby ponowić resztę.")
             else -> return
         }
         runCatching {
@@ -381,6 +420,14 @@ class MainActivity : FlutterActivity() {
         return result.toList()
     }
 
+    // The type Android itself gives this extension, looked up the way the
+    // system does it (FileUtils.splitFileName). With any other type, also the
+    // general one, a second "a.zip" is saved as "a.zip (1)", not "a (1).zip".
+    private fun documentType(fileName: String): String =
+        MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(fileName.substringAfterLast('.', "").lowercase(Locale.getDefault()))
+            ?: "application/octet-stream"
+
     private fun launchSaveDialog(call: MethodCall, result: MethodChannel.Result) {
         if (pendingSaveResult != null) {
             result.error("SAVE_IN_PROGRESS", "A save dialog is already open.", null)
@@ -397,13 +444,14 @@ class MainActivity : FlutterActivity() {
             return
         }
         val payload = Payload(bytes, staged, size, hash)
-        val tree = settings.getString("tree", null)?.let(Uri::parse)
+        // "ask": the chosen folder is gone, so the user picks a place.
+        val tree = if (call.argument<Boolean>("ask") == true) null else settings.getString("tree", null)?.let(Uri::parse)
         if (tree != null) {
             worker.execute {
                 var document: Uri? = null
                 try {
                     val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-                    val target = DocumentsContract.createDocument(contentResolver, parent, "application/octet-stream", fileName)
+                    val target = DocumentsContract.createDocument(contentResolver, parent, documentType(fileName), fileName)
                         ?: throw IOException()
                     document = target
                     writePayload(target, payload)
@@ -417,7 +465,7 @@ class MainActivity : FlutterActivity() {
         }
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/octet-stream"
+            type = documentType(fileName)
             putExtra(Intent.EXTRA_TITLE, fileName)
         }
         pendingSaveResult = result
@@ -452,8 +500,9 @@ class MainActivity : FlutterActivity() {
                         label
                     }
                     runOnUiThread { result.success(answer) }
-                } catch (_: Exception) {
-                    runOnUiThread { result.error("TREE_FAILED", null, null) }
+                } catch (error: Exception) {
+                    val code = if (error is TooManyEntriesException) "TREE_TOO_MANY" else "TREE_FAILED"
+                    runOnUiThread { result.error(code, null, null) }
                 }
             }
             return
@@ -509,6 +558,26 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // Whether a file could be saved in the chosen folder now. Its address
+    // stays after the folder was deleted, its card taken out or the access
+    // taken back in the system settings.
+    private fun folderReady(): Boolean {
+        val tree = settings.getString("tree", null)?.let(Uri::parse) ?: return false
+        return try {
+            val type = DocumentsContract.Document.COLUMN_MIME_TYPE
+            val flags = DocumentsContract.Document.COLUMN_FLAGS
+            val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            contentResolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission } &&
+                contentResolver.query(folder, arrayOf(type, flags), null, null, null)?.use {
+                    it.moveToFirst() &&
+                        it.getString(it.getColumnIndexOrThrow(type)) == DocumentsContract.Document.MIME_TYPE_DIR &&
+                        (it.getInt(it.getColumnIndexOrThrow(flags)) and DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE) != 0
+                } == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun forgetTree() {
         settings.getString("tree", null)?.let {
             runCatching {
@@ -561,6 +630,9 @@ class MainActivity : FlutterActivity() {
             var remaining = minOf(MAX, file.parentFile?.usableSpace ?: MAX)
             var entries = 0
             ZipOutputStream(file.outputStream().buffered()).use { zip ->
+                // As on Windows: photos and videos do not get smaller, so a
+                // higher level would only take longer.
+                zip.setLevel(Deflater.BEST_SPEED)
                 fun visit(id: String, prefix: String, depth: Int) {
                     require(depth <= 32)
                     val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
@@ -568,11 +640,12 @@ class MainActivity : FlutterActivity() {
                         DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                         DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                         DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null) ?: throw IOException()
+                    val names = EntryNames()
                     cursor.use {
                         while (it.moveToNext()) {
-                            require(++entries <= 1000)
+                            if (++entries > ZIP_ENTRIES) throw TooManyEntriesException()
                             val child = it.getString(0)
-                            val name = prefix + cleanName(it.getString(1))
+                            val name = prefix + names.unique(cleanName(it.getString(1)))
                             val folder = it.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
                             zip.putNextEntry(ZipEntry(if (folder) "$name/" else name))
                             if (!folder) {
@@ -594,7 +667,17 @@ class MainActivity : FlutterActivity() {
             installStatus(intent)
             return
         }
+        receivePick(intent)
         receiveShare(intent)
+    }
+
+    // Opened again from recent apps, the intent of the tile is an old one.
+    private fun receivePick(source: Intent?) {
+        if (source?.action != FlitTile.PICK) return
+        source.action = null
+        if (source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        pickAsked = true
+        bridge?.invokeMethod("pickFiles", null)
     }
 
     @Suppress("DEPRECATION")
@@ -609,7 +692,7 @@ class MainActivity : FlutterActivity() {
         source.action = null
         worker.execute {
             val items = mutableListOf<Map<String, Any>>()
-            for (uri in uris.take(50)) {
+            for (uri in uris.take(SHARED_FILES)) {
                 try {
                     require(uri.scheme == "content" && uri.authority != null)
                     val title = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -620,7 +703,8 @@ class MainActivity : FlutterActivity() {
                 } catch (_: Exception) { items.add(emptyMap()) }
             }
             if (text != null) items.add(mapOf("text" to text))
-            else if (uris.size > 50 || uris.isEmpty()) items.add(emptyMap())
+            else if (uris.isEmpty()) items.add(emptyMap())
+            else if (uris.size > SHARED_FILES) items.add(mapOf("skipped" to uris.size - SHARED_FILES))
             runOnUiThread {
                 shares.addAll(items)
                 bridge?.invokeMethod("shared", null)
@@ -783,3 +867,29 @@ class MainActivity : FlutterActivity() {
 
 // The sealed identity key cannot be opened on this phone any more.
 private class VaultLostException : Exception()
+
+private class TooManyEntriesException : Exception()
+
+// Two names of one folder can become the same after cleaning, and a ZIP with
+// a repeated entry cannot be written: the second is "name (2).ext". Compared
+// without case, because Windows would unpack "A" and "a" into one file.
+internal class EntryNames {
+    private val used = HashSet<String>()
+    // The next number to try, so many equal names do not start from 2 again.
+    private val numbers = HashMap<String, Int>()
+
+    fun unique(name: String): String {
+        val key = name.lowercase()
+        if (used.add(key)) return name
+        val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+        var number = numbers[key] ?: 2
+        while (true) {
+            val next = "${name.substring(0, dot)} ($number)${name.substring(dot)}"
+            number++
+            if (used.add(next.lowercase())) {
+                numbers[key] = number
+                return next
+            }
+        }
+    }
+}

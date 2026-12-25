@@ -34,6 +34,7 @@ $described = $info -replace '(VALUE "FileDescription", )"most"', '$1"Flit"'
 if ($described -eq $info) { throw 'The Flutter Windows resource template changed. Review the Flit description.' }
 Set-Content $rc -Value $described -Encoding utf8
 Copy-Item app/windows/most_shell.h $runner -Force
+Copy-Item app/windows/most_clipboard.h $runner -Force
 Copy-Item app/assets/most.ico "$runner/resources/app_icon.ico" -Force
 Copy-Item app/lib/*.dart generated/lib/ -Force
 Copy-Item app/test/*.dart generated/test/ -Force

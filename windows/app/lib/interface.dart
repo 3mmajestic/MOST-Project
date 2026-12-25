@@ -17,7 +17,7 @@ extension _Interface on MostHomeState {
         final edge = box.maxWidth < 660 ? 12.0 : 20.0;
         // Lists run to the bottom edge; whole-screen pages keep a margin.
         final inset = EdgeInsets.fromLTRB(edge, 0, edge, edge);
-        final whole = const {'welcome', 'device', 'transfer'}.contains(shownPage);
+        final whole = const {'welcome', 'device', 'transfer', 'several'}.contains(shownPage);
         return Stack(fit: StackFit.expand, children: [
           ExcludeFocus(excluding: covered, child: ExcludeSemantics(excluding: covered, child: IgnorePointer(
             ignoring: covered, child: Padding(padding: whole ? inset : inset.copyWith(bottom: 0), child: AnimatedSwitcher(
@@ -35,10 +35,10 @@ extension _Interface on MostHomeState {
             animate: animate, padding: inset, child: asksCode ? codeScreen() : offerScreen()),
           // First of all: the development-build warning.
           if (riskPending) RiskNotice(
-            english: english, version: appVersion,
+            english: english, version: ownVersion,
             onAccept: () {
               update(() => riskPending = false);
-              unawaited(persist('riskAccepted', appVersion));
+              unawaited(persist('riskAccepted', ownVersion));
               // Discovery waits for the warning to be accepted.
               if (!welcome && autoDiscover && socket == null) unawaited(startDiscovery());
             },
@@ -85,6 +85,7 @@ extension _Interface on MostHomeState {
     'welcome' => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1180), child: welcomeScreen())),
     'device' => deviceScreen(),
     'transfer' => transferScreen(),
+    'several' => severalScreen(),
     'queue' => queuePage(),
     'link' => linkPage(),
     'history' => _historyPage(),
@@ -187,11 +188,16 @@ extension _Interface on MostHomeState {
         (v) => preference('autoDiscover', v, () => autoDiscover = v),
         hint: tr('Widoczność udostępnia nazwę i adres IP w sieci lokalnej.', 'Visibility shares your name and IP on the local network.')),
       toggle(tr('Zamykaj do zasobnika', 'Close to system tray'), toTray, (v) => changeShell(tray: v),
-        hint: tr('Przycisk × ukrywa okno. Flit nadal działa. Aby zakończyć, kliknij ikonę prawym przyciskiem.',
-          'The × button hides the window. Flit keeps running. Right-click the tray icon to quit.')),
-      toggle(tr('Powiadomienia Windows', 'Windows notifications'), notices, (v) => changeShell(notifications: v),
-        hint: tr('Gdy okno jest w tle. Bez nazw plików i adresów IP. Włącza ikonę w zasobniku.',
-          'While Flit is in the background. No file names or IPs. Enables the tray icon.')),
+        hint: linuxApp
+          ? tr('Przycisk × ukrywa okno. Flit nadal działa. Aby zakończyć, wybierz „Zakończ Flit” z menu ikony.',
+              'The × button hides the window. Flit keeps running. To quit, choose "Quit Flit" from the icon menu.')
+          : tr('Przycisk × ukrywa okno. Flit nadal działa. Aby zakończyć, kliknij ikonę prawym przyciskiem.',
+              'The × button hides the window. Flit keeps running. Right-click the tray icon to quit.')),
+      toggle(linuxApp ? tr('Powiadomienia', 'Notifications') : tr('Powiadomienia Windows', 'Windows notifications'), notices, (v) => changeShell(notifications: v),
+        hint: linuxApp
+          ? tr('Gdy okno jest w tle. Bez nazw plików i adresów IP.', 'While Flit is in the background. No file names or IPs.')
+          : tr('Gdy okno jest w tle. Bez nazw plików i adresów IP. Włącza ikonę w zasobniku.',
+              'While Flit is in the background. No file names or IPs. Enables the tray icon.')),
       if (notices) Align(alignment: Alignment.centerLeft, child: TextButton(
         onPressed: () => notifyShell('test'),
         child: Text(tr('Wyślij powiadomienie testowe', 'Show test notification')))),
@@ -213,13 +219,13 @@ extension _Interface on MostHomeState {
       ]),
     ]),
     _resumeCard(),
-    updatesCard(),
+    linuxApp ? linuxUpdatesCard() : updatesCard(),
     SizedBox(height: 230, child: TileBox(color: brandOrange, radius: 32, padding: const EdgeInsets.all(28),
       art: const [Positioned(right: -30, top: -40, child: WingArt(size: 270, color: orangeShade))],
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Expanded(child: Align(alignment: Alignment.bottomLeft, child: BigTitle('Flit', size: 84))),
         const SizedBox(height: 6),
-        const Text('$appVersion, build $appBuild, 3mmajestic', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500)),
+        Text('$ownVersion, build $ownBuild, 3mmajestic', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500)),
         const SizedBox(height: 14),
         PillRow(children: [Pill(tr('Co nowego i dziennik zmian', "What's new and changelog"), key: const ValueKey('about-news'),
           onPressed: () => update(() { showNews = true; newsNever = false; newsFromAbout = true; }))]),
@@ -231,9 +237,9 @@ extension _Interface on MostHomeState {
   // Interrupted downloads: how long the received part is kept.
   Widget _resumeCard() => card([
     cardTitle(tr('Przerwane transfery', 'Interrupted transfers')),
-    quiet(tr('Gdy połączenie zerwie się w trakcie odbioru, Flit zachowa odebraną część w ukrytym folderze. '
+    quiet(tr('Gdy połączenie zerwie się w trakcie odbioru, Flit zachowa odebraną część w ${linuxApp ? 'osobnym' : 'ukrytym'} folderze. '
         'Wyślij ten sam plik ponownie, a transfer ruszy od miejsca przerwania. Cały plik jest nadal sprawdzany przez SHA-256.',
-        'If the connection drops while receiving, Flit keeps the received part in a hidden folder. '
+        'If the connection drops while receiving, Flit keeps the received part in a ${linuxApp ? 'separate' : 'hidden'} folder. '
         'Send the same file again and the transfer continues where it stopped. The whole file is still checked with SHA-256.')),
     settingChoice(tr('Zachowuj odebraną część', 'Keep the received part'), '${partials.hours}', {
       '0': tr('Nie', 'Off'), '1': tr('1 godzinę', '1 hour'), '24': tr('24 godziny', '24 hours'),
@@ -262,14 +268,21 @@ extension _Interface on MostHomeState {
         protections: [
           ...sharedProtections(english),
           keyProtectionItem(english, identities, trust),
+          if (linuxApp) SecurityItem(Icons.shield_outlined, tr('Bez prawa uruchamiania', 'Not executable'),
+            tr('Odebrany plik nie dostaje prawa uruchamiania: program z sieci nie włączy się od samego kliknięcia.',
+              'A received file is not marked executable: a program from the network does not run from a click alone.'))
+          else ...[
           SecurityItem(Icons.shield_outlined, tr('Oznaczenie „pobrano z sieci”', 'Mark of the Web'),
             tr('Odebrane pliki są traktowane jak pobrane z internetu: SmartScreen sprawdza programy, a Office otwiera dokumenty w Widoku chronionym.',
               'Received files are treated like downloads: SmartScreen checks programs and Office opens documents in Protected View.')),
           SecurityItem(Icons.system_update_alt, tr('Podpisane aktualizacje', 'Signed updates'),
             tr('Podpis RSA-4096 i podpisany manifest wersji; paczka jest sprawdzana jeszcze raz tuż przed instalacją.',
               'RSA-4096 signature and a signed version manifest; the package is checked again right before installing.')),
+          ],
           SecurityItem(Icons.notifications_off_outlined, tr('Dyskretne powiadomienia', 'Discreet notifications'),
-            tr('Powiadomienia Windows nie pokazują nazw plików ani kodów.', 'Windows notifications show no file names or codes.')),
+            linuxApp
+              ? tr('Powiadomienia nie pokazują nazw plików ani kodów.', 'Notifications show no file names or codes.')
+              : tr('Powiadomienia Windows nie pokazują nazw plików ani kodów.', 'Windows notifications show no file names or codes.')),
         ],
         session: connection == null ? const [] : [
           (tr('Urządzenie', 'Device'), linkedAddress ?? '—'),
@@ -283,9 +296,10 @@ extension _Interface on MostHomeState {
           if (verified) (tr('Szyfrowanie', 'Encryption'), 'AES-256-GCM · $transportLabel'),
         ],
         trust: trust,
+        folderReady: hasReadyFolder,
         ownFingerprint: identities.fingerprint,
         onNewIdentity: newIdentity,
-        extraTests: [
+        extraTests: linuxApp ? const [] : [
           SelfTest('Klucz podpisu aktualizacji', 'Update signing key', () async {
             await native.RsassaPkcs1V15PublicKey.importSpkiKey(hexBytes(updatePublicKey), native.Hash.sha256);
             return 'RSA-4096 · SHA-256';
@@ -314,7 +328,7 @@ extension _Interface on MostHomeState {
     card([
       cardTitle(tr('Transmisja', 'Transport')),
       toggle(tr('Tryb zgodności', 'Compatibility mode'), legacyMode,
-        connection != null ? null : (v) => preference('legacyMode', v, () => legacyMode = v),
+        connection != null || delivering ? null : (v) => preference('legacyMode', v, () => legacyMode = v),
         hint: tr('Bloki 16 KiB w Base64 zamiast binarnych 64 KiB. Wolniej; tylko do szukania problemów ze starszymi wersjami.',
           '16 KiB Base64 blocks instead of binary 64 KiB. Slower; only for troubleshooting older versions.')),
       const SizedBox(height: 6),
@@ -333,7 +347,7 @@ extension _Interface on MostHomeState {
       infoRow(tr('Weryfikacja', 'Verification'), tr('16-znakowy kod na obu ekranach', '16-character code on both screens')),
       infoRow(tr('Bloki danych', 'Data blocks'), legacyMode ? '16 KiB Base64' : tr('64 KiB binarnie (16 KiB Base64 dla starszych wersji)', '64 KiB binary (16 KiB Base64 for older versions)')),
       infoRow(tr('Integralność', 'Integrity'), tr('SHA-256 całego pliku, sprawdzana przed zapisem', 'SHA-256 of the whole file, checked before saving')),
-      infoRow(tr('Wersja', 'Version'), '$appVersion · build $appBuild'),
+      infoRow(tr('Wersja', 'Version'), '$ownVersion · build $ownBuild'),
     ]),
     _diagnosticsCard(),
     card([
@@ -351,7 +365,7 @@ extension _Interface on MostHomeState {
       const SizedBox(height: 8),
       if (networkLogs.isEmpty) quiet(tr('Brak zdarzeń.', 'No events yet.'))
       else for (final entry in networkLogs.take(40))
-        Text(entry, style: TextStyle(fontSize: 12.5, color: look.muted, fontFamily: 'Consolas', height: 1.4)),
+        Text(entry, style: TextStyle(fontSize: 12.5, color: look.muted, fontFamily: linuxApp ? 'monospace' : 'Consolas', height: 1.4)),
     ]),
   ]);
 
@@ -390,7 +404,7 @@ extension _Interface on MostHomeState {
         Wrap(spacing: 8, runSpacing: 8, children: [
           FilledButton(
             onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: diagnosticReport(rows, 'Windows', tr)));
+              await Clipboard.setData(ClipboardData(text: diagnosticReport(rows, linuxApp ? 'Linux' : 'Windows', tr, version: ownVersion)));
               error(tr('Skopiowano raport.', 'Report copied.'));
             },
             child: Text(tr('Kopiuj raport', 'Copy report'))),

@@ -98,16 +98,27 @@ class _Pair {
     }
   }
 
-  // A relay between the devices, for tests that cut a transfer at an exact
-  // point: bytes from left to right are counted, and once [cutAt] is reached
-  // the relay passes nothing more and closes both connections. Polling the
-  // received byte count instead could let a fast machine finish the file
-  // before the drop.
+  // A relay between the devices, for tests that stop a transfer at an exact
+  // point: bytes from left to right are counted. At [cutAt] the rest is lost
+  // and the test closes both connections; at [holdAt] the rest waits for
+  // [release]. Polling the received byte count instead lets a fast machine
+  // finish the file first: one read can bring several MiB, and the timer of
+  // the test runs only after all of them.
   ServerSocket? relayListener;
   Socket? relayIn, relayOut;
+  StreamSubscription<Uint8List>? _passing;
   int relayed = 0;
-  int? cutAt;
+  int? cutAt, holdAt;
   bool cut = false;
+  Uint8List? held;
+
+  void release() {
+    final rest = held!;
+    held = null;
+    relayed += rest.length;
+    relayOut!.add(rest);
+    _passing!.resume();
+  }
 
   void _cut() {
     relayIn?.destroy();
@@ -124,17 +135,26 @@ class _Pair {
     relayOut = await Socket.connect(listener!.address, listener!.port, timeout: const Duration(seconds: 5));
     incoming = await accepted.timeout(const Duration(seconds: 5));
     relayed = 0;
-    cutAt = null;
+    cutAt = holdAt = null;
     cut = false;
+    held = null;
     final toRight = relayOut!, toLeft = relayIn!;
-    toLeft.listen((data) {
+    _passing = toLeft.listen((data) {
       if (cut) return;
-      final limit = cutAt;
+      final limit = cutAt ?? holdAt;
       if (limit != null && relayed + data.length >= limit) {
-        // Pass nothing more; the test closes both sides (dropHalfway) once
-        // the receiver has worked through what it already got.
+        final last = limit - relayed;
+        toRight.add(Uint8List.sublistView(data, 0, last));
         relayed = limit;
-        cut = true;
+        if (cutAt != null) {
+          // The test closes both sides (dropHalfway) once the receiver has
+          // worked through what it already got.
+          cut = true;
+        } else {
+          holdAt = null;
+          held = Uint8List.sublistView(data, last);
+          _passing!.pause();
+        }
         return;
       }
       relayed += data.length;
@@ -206,6 +226,8 @@ class _DeviceState extends MostHomeState {
   String? folder;
   @override
   Future<String?> receiveFolder() async => folder;
+  @override
+  bool get hasReadyFolder => folder != null;
 }
 
 Future<void> _withPair(WidgetTester tester, Future<void> Function(_Pair pair, Directory root) body) async {
@@ -356,6 +378,46 @@ void main() {
     });
   });
 
+  testWidgets('Without asking: a trusted device sends a list, a forgotten one asks again', (tester) async {
+    await _withPair(tester, (pair, root) async {
+      final sender = pair.left, receiver = pair.right;
+      final target = await _target(pair, root);
+      Future<void> send(List<String> names) async {
+        sender.addFiles([for (final (i, name) in names.indexed)
+          PlatformFile(name: name, size: 90000 + i, path:
+              (await _writePattern('${root.path}${Platform.pathSeparator}$name', 90000 + i, i)).path)]);
+        await sender.offerFile();
+      }
+      await pair.attach(remember: true);
+      await pair.left.approveSession!();
+      await pair.right.approveSession!();
+      await pair.waitFor('approval', () => sender.verified && receiver.verified && sender.sendFrame != null);
+      // Trusted from the next connection on, but that alone still asks.
+      await send(['a.txt', 'b.jpg', 'c.pdf']);
+      await pair.waitFor('question', () => receiver.transferPhase == 'incoming');
+      await receiver.answerOffer(false);
+      await pair.waitFor('declined', () => sender.transferPhase == 'idle' && receiver.transferPhase == 'idle');
+      receiver.trust.receiveAlone(receiver.peerIdentity!.key, true);
+      await sender.offerFile();
+      await pair.waitFor('list saved', () => sender.files.isEmpty && receiver.transferPhase == 'done');
+      expect(receiver.arrivesAlone, isTrue);
+      expect(receiver.shownPage, 'transfer');
+      expect(await _received(target), hasLength(3));
+      for (final file in await _received(target)) {
+        final i = const ['a.txt', 'b.jpg', 'c.pdf'].indexOf(file.uri.pathSegments.last);
+        await _expectPattern(file, 90000 + i, i);
+      }
+      // Forgotten in the middle of the session: the next offer asks.
+      receiver.trust.clear();
+      sender.finishTransfer();
+      await send(['d.txt']);
+      await pair.waitFor('question after forgetting', () => receiver.transferPhase == 'incoming');
+      expect(receiver.arrivesAlone, isFalse);
+      expect(await _received(target), hasLength(3));
+      await receiver.answerOffer(false);
+    });
+  });
+
   testWidgets('Stability: 16 files of awkward sizes in one session', (tester) async {
     await _withPair(tester, (pair, root) async {
       final sender = pair.left, receiver = pair.right;
@@ -492,30 +554,32 @@ void main() {
         disconnecting: true, limit: const Duration(seconds: 30));
   }
 
-  // Cuts the connection when a bit over half of the file went over the wire (relay),
-  // so the receiver never gets the whole file, however fast the machine.
-  Future<void> dropHalfway(_Pair pair, MostHomeState sender, MostHomeState receiver,
-      PlatformFile selection) async {
+  // Cuts the connection when a bit over half of the file, or [bytes] of it, went
+  // over the wire (relay), so the receiver never gets the whole file, however
+  // fast the machine. Returns where the receiver continued from.
+  Future<int> dropHalfway(_Pair pair, MostHomeState sender, MostHomeState receiver,
+      PlatformFile selection, {int? bytes}) async {
     await pair.connect(relay: true);
     if (sender.files.isEmpty) sender.addFiles([selection]);
     await sender.offerFile();
     await pair.waitFor('offer', () => receiver.transferPhase == 'incoming');
     // 60 % on the wire: a little over half of the file reaches the disk.
-    pair.cutAt = pair.relayed + selection.size * 3 ~/ 5;
+    final wire = bytes ?? selection.size * 3 ~/ 5;
+    pair.cutAt = pair.relayed + wire;
     await receiver.answerOffer(true);
     await pair.waitFor('drop point', () => pair.cut, limit: const Duration(minutes: 1));
-    // Close only after the receiver worked through all it got: its file has
-    // not grown for half a second.
-    var length = -1;
-    while (receiver.incomingFile != null && receiver.incomingFile!.length != length) {
-      length = receiver.incomingFile!.length;
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    }
+    final from = receiver.resumedFrom;
+    // Close only after the receiver worked through what it got: all but the
+    // frame cut in two and the few bytes around each one. Waiting until its
+    // file stops growing would end too early on a busy machine.
+    await pair.waitFor('worked through', limit: const Duration(minutes: 1),
+        () => (receiver.incomingFile?.length ?? 0) > from + wire - 3 * binaryChunkBytes);
     pair._cut();
     await pair.waitFor('both noticed', () => sender.connection == null && receiver.connection == null,
         disconnecting: true, limit: const Duration(seconds: 30));
     expect(receiver.recent.where((item) => item.received && item.filename == selection.name), isEmpty,
         reason: 'the file must not arrive whole before the drop');
+    return from;
   }
 
   Future<void> sendAgain(_Pair pair, MostHomeState sender, MostHomeState receiver,
@@ -569,12 +633,16 @@ void main() {
       final target = await _target(pair, root);
       const size = 24 * 1024 * 1024 + 5;
       final source = await _writePattern('${root.path}${Platform.pathSeparator}zamkniety.bin', size, 29);
-      await pair.connect();
+      await pair.connect(relay: true);
       sender.addFiles([PlatformFile(name: 'zamkniety.bin', size: size, path: source.path)]);
       await sender.offerFile();
       await pair.waitFor('offer', () => receiver.transferPhase == 'incoming');
+      // The relay keeps the rest: a fast machine would finish the file before the checks below.
+      pair.holdAt = pair.relayed + size * 3 ~/ 5;
       await receiver.answerOffer(true);
-      await pair.waitFor('half', () => receiver.transferBytes > size ~/ 2, limit: const Duration(minutes: 1));
+      // Not transferBytes, which follows only every 100 ms.
+      await pair.waitFor('half', () => pair.held != null && receiver.incomingFile!.length > size ~/ 2,
+          limit: const Duration(minutes: 1));
       // What MOST has already stored, as killing the app would leave it.
       final stored = receiver.partials.rows.map((row) => row.encode()).toList();
       expect(stored, hasLength(1));
@@ -582,11 +650,13 @@ void main() {
       final afterRestart = PartialStore()..load(stored);
       final row = afterRestart.find(receiver.incomingHash!, size, 'zamkniety.bin', target.path);
       expect(row, isNotNull);
-      expect(await row!.file.length(), greaterThan(size ~/ 2));
+      // Up to two write buffers (streaming.dart) may still be on their way to the disk.
+      expect(await row!.file.length(), greaterThan(size ~/ 2 - 8 * binaryChunkBytes));
       // Startup cleanup leaves it alone.
       expect(await removeOrphanParts(target, afterRestart), 0);
       expect(row.file.existsSync(), isTrue);
       // A finished download is forgotten.
+      pair.release();
       await pair.waitFor('finished', () => sender.transferPhase == 'done' && receiver.transferPhase == 'done',
           limit: const Duration(minutes: 2));
       expect(receiver.partials.rows, isEmpty);
@@ -601,21 +671,13 @@ void main() {
       const size = 48 * 1024 * 1024 + 11;
       final source = await _writePattern('${root.path}${Platform.pathSeparator}dwa.bin', size, 17);
       final selection = PlatformFile(name: 'dwa.bin', size: size, path: source.path);
-      await pair.connect();
-      sender.addFiles([selection]);
-      await sender.offerFile();
-      await pair.waitFor('offer', () => receiver.transferPhase == 'incoming');
-      await receiver.answerOffer(true);
-      await dropWhen(pair, sender, receiver, () => receiver.transferBytes > size ~/ 4);
+      expect(await dropHalfway(pair, sender, receiver, selection, bytes: size ~/ 4), 0);
       await pair.waitFor('first part', () => receiver.partials.count == 1, disconnecting: true);
       final first = await receiver.partials.rows.single.file.length();
+      expect(first, greaterThan(0));
 
-      await sendAgain(pair, sender, receiver, selection);
-      await pair.waitFor('resumed once', () => receiver.transferPhase == 'receiving');
-      expect(receiver.resumedFrom, first);
-      // Soon after resuming, while most of the file is still to come, so a
-      // fast machine cannot finish before the connection breaks.
-      await dropWhen(pair, sender, receiver, () => receiver.transferBytes > first + 4 * 1024 * 1024);
+      await pair.close();
+      expect(await dropHalfway(pair, sender, receiver, selection, bytes: size ~/ 4), first);
       await pair.waitFor('second part', () => receiver.partials.count == 1, disconnecting: true);
       final second = await receiver.partials.rows.single.file.length();
       expect(second, greaterThan(first));

@@ -92,6 +92,7 @@ extension _Mobile on MostHomeState {
     'welcome' => _whole(welcomeScreen()),
     'device' => _whole(deviceScreen()),
     'transfer' => _whole(transferScreen()),
+    'several' => _whole(severalScreen()),
     'queue' => queuePage(),
     'link' => _linkPage(),
     'scan' => _whole(_scanPage()),
@@ -288,7 +289,9 @@ extension _Mobile on MostHomeState {
     card([
       cardTitle(tr('Folder pobierania', 'Download folder')),
       quiet(onIphone ? tr('Aplikacja Pliki → Na moim iPhonie → Flit', 'Files app → On My iPhone → Flit')
-        : folderLabel.isEmpty ? tr('Pytaj przy odbiorze', 'Ask on receipt') : folderLabel),
+        : folderLabel.isEmpty ? tr('Pytaj przy odbiorze', 'Ask on receipt')
+        : folderMissing ? tr('$folderLabel: folder niedostępny. Wybierz go ponownie.', '$folderLabel: not available. Choose it again.')
+        : folderLabel),
       if (!onIphone) ...[
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: [
@@ -348,6 +351,7 @@ extension _Mobile on MostHomeState {
               'Unfinished files stay in Flit\'s private storage, out of reach of other apps.')),
         ],
         trust: trust,
+        folderReady: hasReadyFolder && !folderMissing,
         ownFingerprint: identities.fingerprint,
         onNewIdentity: newIdentity,
         session: connection == null ? const [] : [

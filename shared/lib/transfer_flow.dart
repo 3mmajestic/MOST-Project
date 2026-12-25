@@ -32,6 +32,8 @@ void addToList(List<PlatformFile> files, Iterable<PlatformFile> chosen, {Iterabl
 
 extension TransferFlow on MostHomeState {
   int get batchCount => batch.length;
+  // Of the files that come in, or the only one.
+  bool get lastIncoming => incomingIndex >= incomingCount;
 
   void releasePreparation() {
     preparation?.complete();
@@ -39,13 +41,18 @@ extension TransferFlow on MostHomeState {
   }
 
   void clearTransfer({String status = 'Gotowy do transferu', bool continuing = false}) {
+    if (partedFrom != null) {
+      partedFrom = null;
+      trail.remove('transfer');
+      if (page == 'transfer') page = '';
+    }
     releasePreparation();
     if (!continuing) {
       batch = const [];
       batchSent = 0;
       following.clear();
     }
-    repeatAllowed = false;
+    repeatAllowed = arrivesAlone = false;
     forgetQueue();
     binaryChunks = false;
     _releaseIncoming();
@@ -63,6 +70,7 @@ extension TransferFlow on MostHomeState {
     // another SHA-256, so the file is hashed again before the next attempt.
     final unconfirmed = transferPhase == 'awaiting' ? outgoingSource?.file.path : null;
     if (unconfirmed != null) FileHashes.forget(unconfirmed);
+    if (transferPhase == 'awaiting') delivery?.current?.unsure = true;
     transferPhase = 'idle';
     transferStatus = status;
     unawaited(outgoingSource?.dispose());
@@ -180,7 +188,7 @@ extension TransferFlow on MostHomeState {
   Future<void> offerFile({List<PlatformFile>? only}) async {
     final chosen = List<PlatformFile>.unmodifiable(only ?? files);
     if (!verified || connection == null || sendFrame == null || chosen.isEmpty ||
-        picking || transferPhase != 'idle') {
+        picking && !delivering || transferPhase != 'idle') {
       return;
     }
     for (final item in chosen) {
@@ -190,7 +198,7 @@ extension TransferFlow on MostHomeState {
         return;
       }
     }
-    showTransfer();
+    if (!delivering) showTransfer();
     batch = chosen;
     batchSent = 0;
     await offerNext();
@@ -329,15 +337,20 @@ extension TransferFlow on MostHomeState {
   // ----------------------------------------------------------- Receiving
 
   // [serial]: the offer the user saw; an answer to an older one is ignored.
-  Future<void> answerOffer(bool accept, {int? serial}) async {
+  // [alone]: accepted for a trusted device, without a tap (auto_receive.dart).
+  Future<void> answerOffer(bool accept, {int? serial, bool alone = false}) async {
     if (serial != null && serial != offerSerial) return;
     final client = connection;
     final send = sendFrame;
     if (client == null || send == null || transferPhase != 'incoming') return;
     update(() => transferPhase = 'choosing');
     try {
-      final folder = accept ? await chooseFolder(consent) : null;
+      final folder = !accept ? null : alone ? await readyFolder() : await chooseFolder(consent);
       if (!mounted || !identical(connection, client)) return;
+      if (alone && (folder == null || _sendsAlone == null)) {
+        _askAfterAll();
+        return;
+      }
       if (folder == null) {
         update(() => clearTransfer(status: 'Transfer odrzucony'));
         await send({'type':'reject'});
@@ -497,7 +510,8 @@ extension TransferFlow on MostHomeState {
     } else if (type == 'wait') {
       // The recipient is checking a kept part, verifying or saving.
       if (transferPhase == 'offered' || transferPhase == 'awaiting') armTransferTimeout(client);
-    } else if (type == 'offer' && hasOfferCollision(transferPhase)) {
+    } else if (type == 'offer' && (hasOfferCollision(transferPhase) ||
+        delivering && (transferPhase == 'idle' || canContinue))) {
       // A slow file read must not let 'busy' reach the other side first.
       // Wait only until our offer enters FrameQueue, never for a peer reply.
       // clearTransfer also releases the wait on failure or disconnection.
@@ -514,7 +528,7 @@ extension TransferFlow on MostHomeState {
         'space' => 'Odbiorca ma za mało wolnego miejsca na ten plik',
         _ => 'Odbiorca odrzucił plik',
       });
-      tell('stopped');
+      if (!delivering) tell('stopped');
     } else if (type == 'accept' && transferPhase == 'offered') {
       await _startSending(message, client, send);
     } else if (type == 'chunk' && transferPhase == 'receiving') {
@@ -549,11 +563,13 @@ extension TransferFlow on MostHomeState {
         hash is! String || base64Decode(hash).length != 32) {
       throw const FormatException('Invalid offer');
     }
-    final next = canContinue ? consent?.advance(message, filename, size) : null;
+    final next = listGoesOn ? consent?.advance(message, filename, size) : null;
+    final alone = next != null && arrivesAlone;
     showTransfer(incoming: true);
     update(() {
       clearTransfer();
       consent = next;
+      arrivesAlone = alone;
       binaryChunks = supportsBinaryChunks && message['binary64'] == true;
       peerResume = resumeProtocol && message['resume'] == true;
       final index = message['index'], count = message['count'];
@@ -579,7 +595,9 @@ extension TransferFlow on MostHomeState {
     transferDiag.begin(sent: false, size: size);
     armTransferTimeout(client);
     if (next != null) {
-      await answerOffer(true, serial: offerSerial);
+      await answerOffer(true, serial: offerSerial, alone: alone);
+    } else if (arrivesWithoutAsking(message)) {
+      await _takeWithoutAsking(offerSerial);
     } else {
       tell('offer');
     }
@@ -642,7 +660,7 @@ extension TransferFlow on MostHomeState {
             'File received: SHA-256 matched, saved${marked ? ' with the Mark of the Web' : ''}');
         transferStatus = 'Plik zapisany. Wysyłanie potwierdzenia…';
       });
-      if (incomingCount <= incomingIndex) tell('saved');
+      if (lastIncoming) tell('saved');
       await send({'type':'complete', if (repeatAllowed) 'repeat': true});
       if (!active()) return;
       transferDiag.finish();
@@ -665,6 +683,7 @@ extension TransferFlow on MostHomeState {
       unawaited(outgoingSource?.dispose());
       outgoingSource = null;
       files.removeWhere((file) => identical(file, item));
+      delivery?.current?.files.removeWhere((file) => identical(file, item));
       batchSent++;
       repeatAllowed = message['repeat'] == true;
       transferPhase = 'done';
@@ -675,6 +694,9 @@ extension TransferFlow on MostHomeState {
     if (canContinue && batchSent < batchCount && !pauseAfter) {
       clearTransfer(continuing: true);
       await offerNext();
+    } else if (delivering) {
+      stopEnded(batchSent < batchCount
+          ? 'To urządzenie ma starszą wersję Flita: jeden plik na raz. Ponów, aby wysłać resztę.' : null);
     } else {
       tell(batchSent < batchCount ? 'stopped' : 'sent');
       // Files added meanwhile with "Add more" follow as the next transfer.

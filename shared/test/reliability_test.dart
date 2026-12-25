@@ -153,6 +153,41 @@ void main() {
     expect(await saved!.readAsBytes(), data);
   });
 
+  test('Binary writes batch on disk and keep the exact tail across a disconnect', () async {
+    const size = 2 * 1024 * 1024 + 17;
+    final data = Uint8List.fromList(List.generate(size, (i) => i % 251));
+    final first = IncomingFile(size, binary: true, staging: root);
+    final path = (await first.stagedPath())!;
+    const split = 1024 * 1024 + 23;
+    Future<void> feed(IncomingFile file, int end) async {
+      while (file.length < end) {
+        final next = (file.length + 60001).clamp(0, end);
+        await file.appendChunk(file.length, Uint8List.sublistView(data, file.length, next));
+      }
+    }
+    await feed(first, split);
+    expect(await File(path).length(), inInclusiveRange(split - 4 * binaryChunkBytes, split - 1));
+    expect(await first.keep(), path);
+    expect(await File(path).length(), split);
+    final second = IncomingFile(size, binary: true, resume: File(path));
+    expect(await second.restore(), split);
+    await feed(second, size);
+    // A final write failure must surface while the download can still resume.
+    expect(await File(path).length(), size);
+    final hash = FileDigest(size: size);
+    await hash.add(data);
+    await second.save(destination: root, name: 'tail.bin', expectedHash: await hash.base64(),
+        active: () => true, onSaved: (file) async => expect(await file.readAsBytes(), data));
+  });
+
+  test('Cancelling a buffered download removes its staging file', () async {
+    final file = IncomingFile(2 << 20, binary: true, staging: root);
+    final path = (await file.stagedPath())!;
+    await file.appendChunk(0, Uint8List(binaryChunkBytes));
+    await file.discard();
+    expect(await File(path).exists(), isFalse);
+  });
+
   test('A complete but unsaved file can be kept and saved later', () async {
     const size = 2 * 1024 * 1024;
     final data = Uint8List.fromList(List<int>.generate(size, (i) => (i * 13) & 255));
@@ -319,6 +354,33 @@ void main() {
     expect(sameAddresses({'192.168.1.5', '10.0.0.2'}, {'10.0.0.2', '192.168.1.5'}), isTrue);
     expect(sameAddresses({'192.168.1.5'}, {'192.168.0.7'}), isFalse);
     expect(sameAddresses({'192.168.1.5'}, <String>{}), isFalse);
+  });
+
+  test('The system checks an open link, so a vanished device is noticed', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final accepted = server.first;
+    final link = await Socket.connect(server.address, server.port);
+    final other = await accepted;
+    int read(int level, int option) => ByteData.sublistView(
+        link.getRawOption(RawSocketOption(level, option, Uint8List(4)))).getInt32(0, Endian.host);
+    try {
+      expect(watchLink(link), isTrue);
+      final options = Platform.isWindows ? [(6, 3), (6, 17), (6, 16), (0xffff, 8)]
+          : Platform.isLinux ? [(6, 4), (6, 5), (6, 6), (1, 9)] : null;
+      if (options != null) {
+        final set = [for (final (level, option) in options) read(level, option)];
+        expect(set.take(3), [linkIdleSeconds, linkProbeSeconds, linkProbes]);
+        expect(set.last, isNot(0));
+      }
+      // Longer than a short loss of Wi-Fi, shorter than the transfer timeout.
+      expect(linkIdleSeconds + linkProbeSeconds * linkProbes, inInclusiveRange(60, 119));
+    } finally {
+      link.destroy();
+      other.destroy();
+      await server.close();
+    }
+    // A link that is already closed must not stop the session code.
+    expect(watchLink(link), isFalse);
   });
 
   test('The speed of a resumed transfer counts only new bytes', () {

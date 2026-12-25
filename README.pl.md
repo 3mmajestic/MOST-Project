@@ -2,7 +2,7 @@
 
 **Różne urządzenia. Jedno połączenie.**
 
-Flit przesyła pliki i tekst bezpośrednio między Windows a Androidem w sieci lokalnej: szyfrowane od końca do końca, bez kont, chmury i telemetrii.
+Flit przesyła pliki i tekst bezpośrednio między Windows, Androidem i Linuksem w sieci lokalnej: szyfrowane od końca do końca, bez kont, chmury i telemetrii.
 
 Do wersji 0.1.28 (Windows) i 0.3.30 (Android) włącznie Flit nazywał się MOST. To ta sama aplikacja; identyfikatory pakietów, teksty protokołu i nazwy pobieranych plików zachowują starą nazwę, żeby działały aktualizacje i starsze wersje.
 
@@ -16,17 +16,18 @@ Do wersji 0.1.28 (Windows) i 0.3.30 (Android) włącznie Flit nazywał się MOST
 | --- | --- |
 | [`windows/`](windows/README.pl.md) | Aplikacja Windows (Flutter): okno i jego ustawienia, upuszczanie plików, integracja z powłoką Windows, DPAPI i aktualizator. |
 | [`android/`](android/README.pl.md) | Aplikacja Android (Flutter + Kotlin): ustawienia, skaner QR, usługa pierwszoplanowa, Android Keystore i aktualizator. |
+| [`linux/`](linux/README.pl.md) | Aplikacja na Linuksa (wersja testowa): aplikacja z `windows/` z własnym oknem GTK, zasobnikiem, pękiem kluczy i paczkami. |
 | [`ios/`](ios/README.md) | Aplikacja na iPhone'a (prototyp): aplikacja mobilna z `android/` z własną częścią natywną w Swifcie. |
-| `shared/` | Kod używany przez obie aplikacje, w jednej kopii: protokół i szyfrowanie sesji, zaufane urządzenia, parowanie QR, wznawianie, ekrany (`look.dart`, `tiles.dart`, `screens.dart`), komunikaty, centrum bezpieczeństwa, czcionki i testy. |
-| `.github/workflows/` | `windows.yml` i `android.yml` budują aplikację, gdy zmieni się ona albo `shared/` na `main`; `check.yml` analizuje i testuje obie na innych gałęziach; `ios.yml` rusza ręcznie. |
+| `shared/` | Kod używany przez wszystkie aplikacje, w jednej kopii: protokół i szyfrowanie sesji, zaufane urządzenia, parowanie QR, wznawianie, ekrany (`look.dart`, `tiles.dart`, `screens.dart`), komunikaty, centrum bezpieczeństwa, czcionki i testy. |
+| `.github/workflows/` | `windows.yml` i `android.yml` budują aplikację, gdy zmieni się ona albo `shared/` na `main`; `check.yml` analizuje i testuje obie na innych gałęziach; `linux.yml` buduje, instaluje i testuje aplikację na Linuksa na każdej gałęzi, a publikuje ją z `main`; `ios.yml` rusza ręcznie. |
 
-Pliki z `shared/` są `part of 'main.dart'` w obu aplikacjach. Workflowy kopiują je obok plików danej aplikacji przed analizą, testami i kompilacją, więc zmiana w `shared/` jest sprawdzana na obu platformach.
+Pliki z `shared/` są `part of 'main.dart'` we wszystkich aplikacjach. Workflowy kopiują je obok plików danej aplikacji przed analizą, testami i kompilacją, więc zmiana w `shared/` jest sprawdzana na każdej platformie.
 
 ## Kompilacja i wydania
 
-Push do `main` uruchamia analizę Fluttera i wszystkie testy, a potem buduje aplikację. Podpisana wersja testowa trafia jako pre-release do [Releases](https://github.com/3mmajestic/MOST-Project/releases), skąd aplikacje same się aktualizują. Publikacja wymaga sekretów repozytorium:
+Push do `main` uruchamia analizę Fluttera i wszystkie testy, a potem buduje aplikację. Podpisana wersja testowa trafia jako pre-release do [Releases](https://github.com/3mmajestic/MOST-Project/releases), skąd aplikacje Windows i Android same się aktualizują; wersja na Linuksa tylko informuje o nowej. Publikacja wymaga sekretów repozytorium:
 
-- Windows: `UPDATE_KEYSTORE_BASE64`, `UPDATE_KEYSTORE_PASSWORD`
+- Windows i Linux: `UPDATE_KEYSTORE_BASE64`, `UPDATE_KEYSTORE_PASSWORD`
 - Android: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
 
 Bez nich aplikacje są analizowane, testowane i budowane, ale nie publikowane.

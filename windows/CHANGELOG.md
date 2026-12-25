@@ -1,5 +1,51 @@
 # Historia zmian MOST
 
+## 0.1.37-dev · v52 · 25.12.2026
+
+- Wysyłanie do kilku urządzeń (`several.dart`): zaznaczone urządzenia dostają te same pliki i tekst po kolei, każde w zwykłym połączeniu, z własnym sprawdzeniem klucza albo kodu i według własnych ustawień odbioru. Odbiorcy nie potrzebują nowej wersji. „Ponów nieudane” wysyła tylko to, czego dane urządzenie nie potwierdziło. Pasek zadań pokazuje postęp całej kolejki, a na końcu jest jedno powiadomienie.
+- Zaufany klucz wystarcza bez pytania tylko urządzeniu wybranemu na liście (`Choice`, `openDevice`), także przy jednym. Gdy tę samą nazwę ma więcej niż jedno urządzenie, Flit prosi o porównanie kodu przy każdym nowym połączeniu, a po zmianie nazwy zaufanego urządzenia raz (z zaznaczonym „Zapamiętaj to urządzenie”).
+- Wykrywanie (`discovery.dart`) samo otwiera port ponownie, a adres, do którego nie ma drogi, pomija przez 30 s. Zamiast „Błąd UDP” jest „Brak sieci”. Działa też bez bramy.
+- Ekran „Odebrane!” zostaje po rozłączeniu nadawcy, a komunikat na końcu podaje prawdziwy powód.
+- Pliki i tekst ruszają także wtedy, gdy druga strona potwierdziła kod pierwsza.
+- Szyfrowanie, parowanie i protokół transferu bez zmian.
+
+## 0.1.36-dev · v51 · 24.12.2026
+
+- Ctrl+V i Shift+Insert (`clipboard.dart`, `most_clipboard.h`): pliki (`CF_HDROP`) albo obraz (PNG, DIBV5, DIB) trafiają tam, gdzie po upuszczeniu na okno, a tekst do okna „Wyślij tekst”. Schowek jest czytany tylko po naciśnięciu skrótu. Limity: 1000 pozycji, 64 MiB i 64 mln pikseli.
+- Miniatury zdjęć (`thumbnail.dart`) powstają tylko w pamięci, a po odebraniu dopiero po sprawdzeniu SHA-256 i zapisie. Rodzaj, rozmiar (do 40 MiB) i wymiary są sprawdzane przed dekodowaniem.
+- Odbiór bez pytania (`auto_receive.dart`): domyślnie wyłączony, włączany osobno przy zaufanym urządzeniu. Zgoda leży na liście zaufanych urządzeń, objętej HMAC. Pliki, które mogą coś uruchomić, i listy z choć jednym takim plikiem dalej wymagają zgody.
+- Więcej typów plików wymaga osobnej zgody (`reviewExtension`): programy i skrypty Linuksa, skrypty popularnych programów i reszta typów z list Outlooka i Chrome'a. Plik z nazwą od kropki dostaje własny folder `MOST-xxxx`.
+- Szyfrowanie, parowanie i protokół transferu bez zmian.
+
+## 0.1.35-dev · v50 · 24.12.2026
+
+- Odbiór plików od 1 MiB w blokach binarnych: zapis na dysk przez jeden bufor 256 KiB zamiast osobno dla każdego bloku 64 KiB.
+- Końcówka trafia na dysk przed zamknięciem pliku i przy zachowaniu części do wznowienia. Po awaryjnym zamknięciu aplikacji wznowienie może przesłać ponownie do 256 KiB więcej.
+- Szyfrowanie, parowanie, SHA-256 i protokół transferu bez zmian.
+
+## 0.1.34-dev · v49 · 23.12.2026
+
+- Pakowanie całego dysku zachowuje końcowy ukośnik (`D:\`). Bez niego PowerShell brał bieżący folder tego dysku.
+- Plik upuszczony na urządzenie nie zabiera czekającego tekstu. Flit prosi, aby najpierw wysłać lub usunąć tekst, i sprawdza to ponownie po odczytaniu plików.
+- Systemowe sprawdzanie łącza TCP (30 s ciszy, potem co 10 s, 6 prób) wykrywa urządzenie, które zniknęło z sieci.
+- Osobny komunikat, gdy drugie urządzenie odrzuci połączenie, zanim odpowie.
+- Szyfrowanie, parowanie i protokół transferu bez zmian.
+
+## 0.1.33-dev · v48 · 23.12.2026
+
+- Suma SHA-256 plików od 1 MiB przy wysyłaniu i odbieraniu liczy się kodem natywnym (`webcrypto`), w osobnym izolacie (`FileDigest`, `HashBlock`). Gdy kod natywny nie działa, Flit wraca do poprzedniego sposobu.
+- Odbiorca dalej sprawdza sumę całego pliku przed zapisaniem go w folderze. Aktualizator liczy sumy tak jak wcześniej.
+- Szyfrowanie, parowanie i protokół transferu bez zmian.
+
+## 0.1.32-dev · v47 · 23.12.2026
+
+- Do urządzenia idzie tylko to, co czekało przy kliknięciu (`Waiting`, `waitingNow`, `HeldText`). Wcześniej tekst albo plik dodany przed potwierdzeniem połączenia szedł razem z resztą. To, co zdjęto z listy przed potwierdzeniem, nie idzie.
+- Aktualizator: pobieranie nie usuwa planu ani kopii zapasowej niedokończonej aktualizacji, także innej instalacji (`prepareDownload`). Po niepełnym przywróceniu plan i kopie zostają do kolejnej próby. Nieczytelny plan, albo plan bez wyniku po ręcznej zmianie na inną kompilację, trafia z całym folderem do `update-backup-*`.
+- Pliki tymczasowe aktualizatora mają losowe nazwy tworzone na wyłączność, zapisane w planie (`suffix=`). Plan z 0.1.31 nadal się czyta.
+- `start-update.ps1` w UTF-8 z BOM: polskie litery w ścieżkach działają w Windows PowerShell 5.1.
+- Aktualizację z 0.1.31 wykonuje jeszcze skrypt z 0.1.31.
+- Szyfrowanie, parowanie i protokół transferu bez zmian.
+
 ## 0.1.31-dev · v46 · 23.12.2026
 
 - Odebrany plik trafia prosto do wybranego folderu (`publish`, `flat`). Zajęta nazwa dostaje numer (`_reserve`), a istniejący plik nigdy nie jest nadpisywany. Pliki, które mogą uruchamiać kod albo wpływać na pliki obok (`needsOwnFolder`: exe, dll, desktop.ini i podobne), dalej dostają podfolder `MOST-xxxx`.

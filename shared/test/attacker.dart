@@ -8,6 +8,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
 
@@ -211,6 +212,162 @@ Future<void> hostileScenarios(MostHomeState victim, Directory target) async {
   expect(await File(victim.lastSavedPath!).readAsBytes(), content);
   honest.close();
   await until('end', victim, () => victim.connection == null);
+}
+
+// A busy Flit closes a new connection before saying anything. The one that
+// called is told so; a silent caller is only an interrupted connection.
+Future<void> refusalScenarios(MostHomeState app) async {
+  // Closed while the app's first message is still unread, the system answers
+  // with a reset instead of a clean end.
+  for (final (initiator, reset) in [(true, false), (false, false), (true, true), (false, true)]) {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final accepted = server.first;
+    final link = await Socket.connect(server.address, server.port);
+    app.attachConnection(link, initiator: initiator);
+    final other = await accepted;
+    if (reset) await Future<void>.delayed(const Duration(milliseconds: 100));
+    other.destroy();
+    await server.close();
+    await until('refused', app, () => app.connection == null);
+    expect(app.connectionStatus, initiator ? startsWith('Drugie urządzenie nie przyjęło połączenia')
+        : 'Połączenie zostało przerwane');
+  }
+}
+
+// The other device leaves, here a friendly one. What it sent stays on screen
+// until it is put away; everything else ends in words that fit.
+Future<void> leavingScenarios(WidgetTester tester, MostHomeState app) async {
+  const left = 'Druga strona zakończyła sesję';
+  final done = find.byKey(const ValueKey('transfer-done'));
+  // The first frame starts a change of pages, the second one is after it.
+  Future<void> look() async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  Future<Attacker> offers(String name, {bool older = false, Map<String, dynamic> more = const {}}) async {
+    app.peers['ola'] = ('Laptop Oli', InternetAddress.loopbackIPv4.address, DateTime.now());
+    final device = await attack(app);
+    await device.send({'type': 'offer', 'name': name, 'size': 3, 'hash': await _sha([1, 2, 3]),
+      if (!older) 'repeat': true, ...more});
+    await until('offer', app, () => app.transferPhase == 'incoming');
+    return device;
+  }
+  // The person here takes it with the button, and it is saved. [group]: with
+  // everything that comes after it.
+  Future<Attacker> gives(String name, {bool older = false, bool group = false, Map<String, dynamic> more = const {}}) async {
+    final device = await offers(name, older: older, more: more);
+    app.update(() {
+      app.acceptGroup = group;
+      app.showTransfer();
+    });
+    unawaited(app.answerOffer(true));
+    expect((await device.read())['type'], 'accept');
+    await device.send({'type': 'chunk', 'offset': 0, 'data': base64Encode([1, 2, 3])});
+    await device.send({'type': 'end'});
+    expect((await device.read())['type'], 'complete');
+    await until('saved', app, () => app.transferPhase == 'done');
+    await look();
+    return device;
+  }
+  Future<void> leaves(Attacker device) async {
+    device.close();
+    await until('end', app, () => app.connection == null);
+    app.peers.clear(); // its name is remembered, not looked up again
+    await look();
+  }
+  void expectKept(String name) {
+    expect(app.shownPage, 'transfer', reason: name);
+    expect(app.connectionStatus, anyOf(left, 'Brak połączenia'), reason: name);
+    expect(find.text('Od: Laptop Oli'), findsOneWidget, reason: name);
+    expect(find.text(name), findsOneWidget);
+    expect(find.descendant(of: done, matching: find.text('Gotowe')), findsOneWidget, reason: name);
+    expect(find.textContaining('starszą wersję'), findsNothing, reason: name);
+  }
+  void expectGone(String why, [String status = left]) {
+    expect(app.partedFrom, isNull, reason: why);
+    expect((app.shownPage, app.transferPhase, app.connectionStatus), ('', 'idle', status), reason: why);
+  }
+
+  // An older version closes after each file, a new one when it is done.
+  for (final older in [true, false]) {
+    final device = await gives('zdjęcie $older.txt', older: older);
+    expect(find.textContaining('starszą wersję'), older ? findsOneWidget : findsNothing);
+    await leaves(device);
+    expect(find.byType(SnackBar), findsNothing);
+    expectKept('zdjęcie $older.txt');
+    await tester.tap(done);
+    await look();
+    expectGone('put away');
+  }
+
+  // It is still there after a look at another page. Going back closes it.
+  await leaves(await gives('umowa.txt'));
+  app.openPage('history');
+  await look();
+  app.goBack();
+  await look();
+  expectKept('umowa.txt');
+  app.goBack();
+  await look();
+  expectGone('back');
+
+  // Nothing is lost when the connection breaks at that moment, or when this
+  // device starts to listen anew.
+  final broken = await gives('plan.txt');
+  await broken.raw(utf8.encode('{"half a'));
+  await leaves(broken);
+  expectKept('plan.txt');
+  app.closeConnectionTransport();
+  await look();
+  expectKept('plan.txt');
+
+  // The next session takes its place, also behind another page.
+  app.openPage('history');
+  final next = await attack(app);
+  expect((app.partedFrom, app.transferPhase), (null, 'idle'));
+  app.goBack();
+  expect(app.shownPage, '');
+  await leaves(next);
+  expectGone('idle');
+
+  // So does a device that is opened here (without a network, no connection).
+  await leaves(await gives('lista.txt'));
+  app.peers['biuro'] = ('Komputer biuro', '192.0.2.1', DateTime.now());
+  await app.openDevice('biuro');
+  expectGone('another device');
+
+  // Refused, and a text alone: the text stays.
+  final refused = await offers('nie.txt');
+  await app.answerOffer(false);
+  expect((await refused.read())['type'], 'reject');
+  await leaves(refused);
+  expectGone('refused');
+  final writes = await attack(app);
+  await writes.send({'type': 'text', 'text': 'Kod: 4512'});
+  await until('text', app, () => app.incomingText != null);
+  await leaves(writes);
+  expectGone('text');
+  expect(app.incomingText, 'Kod: 4512');
+  app.closeIncomingText();
+
+  // Not everything came, or it ended with an error: no page that says all is well.
+  for (final (group, manifest) in [(true, true), (false, true), (false, false)]) {
+    await leaves(await gives('pierwszy.txt', group: group, more: {'index': 1, 'count': 2,
+      if (manifest) 'manifest': [['pierwszy.txt', 3], ['drugi.txt', 3]]}));
+    expectGone('half a list, group: $group, manifest: $manifest');
+  }
+  await leaves(await gives('drugi.txt', more: {'index': 2, 'count': 2}));
+  expectKept('drugi.txt');
+  for (final (what, status) in [('unknown', 'Niepoprawny komunikat protokołu'), ('repeated', 'Połączenie zostało przerwane')]) {
+    final rude = await gives('ostatni.txt');
+    final frame = await rude.send({'type': what == 'unknown' ? 'format-disk' : 'text', 'text': 'Tekst'});
+    if (what == 'repeated') await rude.raw(frame);
+    await until(what, app, () => app.connection == null);
+    rude.close();
+    expectGone(what, status);
+    if (what == 'repeated') app.closeIncomingText();
+  }
 }
 
 // Random input for the parsers of hostile_test.dart, the same every run.

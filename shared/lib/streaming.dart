@@ -41,7 +41,7 @@ class TransferSource {
       if (_cancelled) throw const FormatException('Cancelled');
       if (known != null) return known;
     }
-    final hash = FileDigest(size: file.size);
+    final hash = FileDigest(size: file.size, fast: true);
     var count = 0;
     final needsSpool = file.path == null && file.bytes == null;
     if (needsSpool) _spool = _PartialFile(Directory.systemTemp);
@@ -132,14 +132,35 @@ class _PartialFile {
     return _pending = _open();
   }
 
-  Future<void> write(List<int> data) {
+  // Only large binary downloads batch writes. Reuse one buffer and keep
+  // the existing single outstanding disk operation, even during cleanup.
+  Uint8List? _buffer;
+  int _used = 0;
+
+  Future<void> write(List<int> data, {bool batch = false}) {
     if (_cleanup != null) throw const FormatException('Cancelled');
-    return _pending = _write(data);
+    return _pending = _write(data, batch);
   }
 
-  Future<void> _write(List<int> data) async {
-    await _open();
-    await _writer!.writeFrom(data);
+  Future<void> _write(List<int> data, bool batch) async {
+    if (_writer == null) await _open();
+    if (!batch) {
+      if (_used != 0) await _drain();
+      await _writer!.writeFrom(data);
+      return;
+    }
+    final buffer = _buffer ??= Uint8List(4 * binaryChunkBytes);
+    if (_used + data.length > buffer.length) await _drain();
+    buffer.setRange(_used, _used + data.length, data);
+    _used += data.length;
+    if (_used == buffer.length) await _drain();
+  }
+
+  Future<void> _drain() async {
+    if (_used == 0) return;
+    final count = _used;
+    _used = 0; // A failed write may be partial. Never append it twice.
+    await _writer!.writeFrom(_buffer!, 0, count);
   }
 
   Future<void> finish() {
@@ -149,6 +170,7 @@ class _PartialFile {
 
   Future<void> _finish() async {
     await _open();
+    await _drain();
     await _writer!.flush();
     await _writer!.close();
     _writer = null;
@@ -250,6 +272,11 @@ class _PartialFile {
   Future<void> _discard() async {
     try { await _pending; } catch (_) { /* Already reported by the caller. */ }
     if (_committed) return;
+    // A disconnect keeps the exact prefix. A cancellation discards it.
+    if (_kept) {
+      try { await _drain(); } on FileSystemException { /* Resume from the actual file length. */ }
+    }
+    _buffer = null;
     try { await _writer?.close(); } on FileSystemException { /* Best effort. */ }
     _writer = null;
     if (_kept) return;
@@ -262,15 +289,18 @@ class _PartialFile {
 // SHA-256 of a file, computed on a background isolate for files of at least
 // [backgroundBytes], so hashing runs on another CPU core in parallel with
 // reading, decryption and the socket. Small files are hashed inline, which
-// avoids the cost of starting an isolate. The digest is the same Dart
-// SHA-256 as in older versions, so offers stay compatible.
+// avoids the cost of starting an isolate. The digest is the same SHA-256 as
+// in older versions, so offers stay compatible.
+// [fast]: transfers let the isolate use BoringSSL (webcrypto) and the CPU's
+// crypto instructions. The Dart SHA-256 was the slowest stage of receiving.
 // add() waits while more than [window] bytes are queued, so a fast disk
 // or network cannot grow memory use. Each chunk is copied to the worker,
 // so callers may reuse their buffers.
 class FileDigest {
-  FileDigest({int size = 0}) {
+  // [probe] runs on the isolate and must be a top-level or static function.
+  FileDigest({int size = 0, bool fast = false, Future<bool> Function() probe = nativeDigestWorks}) {
     if (size >= backgroundBytes) {
-      _worker = _DigestWorker.start()..ignore();
+      _worker = _DigestWorker.start(fast ? probe : null)..ignore();
     } else {
       _sink = Sha256().newHashSink();
     }
@@ -281,6 +311,9 @@ class FileDigest {
   HashSink? _sink;
   Future<_DigestWorker>? _worker;
   bool _closed = false;
+
+  // Whether BoringSSL computes this digest, not Dart.
+  Future<bool> get isNative async => (await _worker)?.isNative ?? false;
 
   // After base64() or abandon() the data is ignored: a write that was in
   // flight during cancellation must finish quietly, as before.
@@ -309,18 +342,62 @@ class FileDigest {
     return base64Encode(await (await _worker!).finish());
   }
 
-  // Ends an unfinished digest and stops its isolate.
+  // Ends an unfinished digest. Its isolate cleans up and stops.
   void abandon() {
     if (_closed) return;
     _closed = true;
-    _worker?.then((worker) => worker.kill(), onError: (Object _) {});
+    _worker?.then((worker) => worker.abandon(), onError: (Object _) {});
   }
 }
 
-void _digestMain(SendPort output) {
+// webcrypto hashes a stream in 4 KiB pieces, data.skip(i).take(n). On a plain
+// Uint8List those are lazy iterables, copied byte by byte: as slow as Dart
+// SHA-256 (the attempt of 0.1.6). These views are copied as whole blocks.
+class HashBlock extends ListBase<int> {
+  HashBlock(this._data);
+  final Uint8List _data;
+  @override
+  int get length => _data.length;
+  @override
+  set length(int value) => throw UnsupportedError('Fixed length');
+  @override
+  int operator [](int index) => _data[index];
+  @override
+  void operator []=(int index, int value) => throw UnsupportedError('Read only');
+  @override
+  Iterable<int> skip(int count) => HashBlock(Uint8List.sublistView(_data, min(count, _data.length)));
+  @override
+  Iterable<int> take(int count) => Uint8List.sublistView(_data, 0, min(count, _data.length));
+}
+
+// False when the native library cannot be used here; Dart takes over.
+Future<bool> nativeDigestWorks() async {
+  try {
+    return base64Encode(await native.Hash.sha256.digestBytes(utf8.encode('abc'))) ==
+        'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=';
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<void> _digestMain((SendPort, Future<bool> Function()?) args) async {
+  final (output, probe) = args;
+  if (probe != null && await probe()) {
+    final input = ReceivePort();
+    output.send((input.sendPort, true));
+    // A block counts as done when the hash asks for the next one.
+    Stream<List<int>> blocks() async* {
+      await for (final message in input) {
+        if (message is! Uint8List) return;
+        yield HashBlock(message);
+        output.send(message.length);
+      }
+    }
+    Isolate.exit(output, await native.Hash.sha256.digestStream(blocks()));
+  }
   final input = ReceivePort();
   final sink = Sha256().newHashSink();
-  output.send(input.sendPort);
+  output.send((input.sendPort, false));
   input.listen((message) async {
     if (message is Uint8List) {
       sink.add(message);
@@ -335,16 +412,16 @@ void _digestMain(SendPort output) {
 }
 
 class _DigestWorker {
-  _DigestWorker._(this._isolate, this._events, this._input);
+  _DigestWorker._(this._input, this.isNative);
 
-  static Future<_DigestWorker> start() async {
+  static Future<_DigestWorker> start(Future<bool> Function()? probe) async {
     final events = ReceivePort();
-    final ready = Completer<SendPort>();
+    final ready = Completer<(SendPort, bool)>();
     _DigestWorker? worker;
-    final isolate = await Isolate.spawn(_digestMain, events.sendPort,
+    await Isolate.spawn(_digestMain, (events.sendPort, probe),
         onError: events.sendPort, onExit: events.sendPort, debugName: 'most-sha256');
     events.listen((message) {
-      if (message is SendPort) {
+      if (message is (SendPort, bool)) {
         ready.complete(message);
       } else if (message is int) {
         final active = worker!;
@@ -361,12 +438,12 @@ class _DigestWorker {
         events.close();
       }
     });
-    return worker = _DigestWorker._(isolate, events, await ready.future);
+    final (input, isNative) = await ready.future;
+    return worker = _DigestWorker._(input, isNative);
   }
 
-  final Isolate _isolate;
-  final ReceivePort _events;
   final SendPort _input;
+  final bool isNative;
   final _result = Completer<Uint8List>();
   Completer<void>? _room;
   int queued = 0;
@@ -399,10 +476,12 @@ class _DigestWorker {
     return _result.future;
   }
 
-  void kill() {
-    _isolate.kill(priority: Isolate.immediate);
-    _events.close();
+  // Releases a waiting add() at once. The isolate is not killed: it finishes
+  // the queued blocks (at most about [FileDigest.window]) and ends by itself,
+  // so webcrypto frees its native memory. The late digest is ignored.
+  void abandon() {
     _fail(StateError('SHA-256 worker abandoned'));
+    _input.send(null);
   }
 }
 
@@ -426,7 +505,7 @@ class IncomingFile {
   final Directory? _staging;
   int length = 0;
   _PartialFile? _part;
-  late final _hash = FileDigest(size: size);
+  late final _hash = FileDigest(size: size, fast: true);
 
   void _validate(Object? offset, List<int> data) {
     if (offset is! int || offset != length || data.isEmpty ||
@@ -450,7 +529,9 @@ class IncomingFile {
       append(offset, data);
     } else {
       _validate(offset, data);
-      await part.write(data);
+      // Write the tail before leaving the resumable receiving phase.
+      final more = length + data.length < size;
+      await part.write(data, batch: binary && size >= FileDigest.backgroundBytes && more);
       await _hash.add(data);
       length += data.length;
     }
@@ -549,7 +630,7 @@ class IncomingFile {
 //
 // Computed natively where the platform offers it (Android: the system
 // SHA-256 with the CPU's crypto instructions; Windows: CNG), otherwise with
-// the Dart digest on a background isolate. Started as soon as files are
+// FileDigest on a background isolate. Started as soon as files are
 // chosen, so the offer usually does not wait. Results are remembered per
 // path, size and modification time; a changed file is hashed again, and the
 // receiver still checks every byte against this digest.
@@ -603,10 +684,10 @@ class FileHashes {
       try {
         return await native(path, progress);
       } catch (_) {
-        // Fall back to the Dart digest below.
+        // Fall back to FileDigest below.
       }
     }
-    final digest = FileDigest(size: size);
+    final digest = FileDigest(size: size, fast: true);
     var count = 0;
     try {
       await for (final data in File(path).openRead()) {

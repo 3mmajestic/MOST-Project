@@ -123,7 +123,7 @@ extension IosDiscovery on MostHomeState {
     if (state == AppLifecycleState.paused) {
       if (socket == null && !starting) return;
       iosResume = true;
-      if (connection == null) stopDiscovery();
+      if (connection == null && !delivering) stopDiscovery();
     } else if (state == AppLifecycleState.resumed) {
       if (iosResume && connection == null) {
         unawaited(iosRestart());
@@ -135,8 +135,9 @@ extension IosDiscovery on MostHomeState {
     }
   }
   Future<void> iosRestart() async {
-    // Again after this session, or when the present start is over.
-    if (!mounted || !iosResume || connection != null || starting || iosRestarting) return;
+    // Again after this session, or when the present start is over. Between two
+    // devices of one delivery is a good moment too, but not while connecting.
+    if (!mounted || !iosResume || connection != null || connecting || starting || iosRestarting) return;
     if (socket != null) {
       iosRestarting = true;
       stopDiscovery(quiet: true);

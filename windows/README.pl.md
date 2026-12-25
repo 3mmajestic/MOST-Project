@@ -6,13 +6,15 @@ Flit dla Windows: bezpośrednie, szyfrowane przesyłanie plików z Androidem i i
 
 > **Wersja rozwojowa.** Flit jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Każda nowa wersja zaczyna od ostrzeżenia o ryzyku. Nie przesyłaj poufnych danych ani jedynych kopii plików.
 
-**Aktualna wersja: 0.1.31-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Plan rozwoju](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Historia wersji](CHANGELOG.md)
+**Aktualna wersja: 0.1.37-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Plan rozwoju](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Historia wersji](CHANGELOG.md)
 
 ## Co już działa
 
 - GUI 3.0: kafle zamiast menu, te same ekrany co na Androidzie. Wybierz pliki, folder albo tekst, a potem urządzenie; każde ma swój kolor i swój ekran.
-- Wykrywanie urządzeń w pobliżu (UDP 45873), kod QR dla telefonu i łączenie adresem IP (TCP 45874).
-- Zaufane urządzenia: po pierwszym porównaniu kodu zapamiętane urządzenie łączy się bez kodu, potwierdzając się podpisem Ed25519 nad każdą sesją.
+- Wykrywanie urządzeń w pobliżu (UDP 45873), kod QR dla telefonu i łączenie adresem IP (TCP 45874). Działa też bez routera i samo wraca po chwilowym zaniku sieci.
+- Zaufane urządzenia: po pierwszym porównaniu kodu zapamiętane urządzenie łączy się bez kodu, potwierdzając się podpisem Ed25519 nad każdą sesją. Gdy wybierzesz z listy urządzenie, a inne ma tę samą nazwę, Flit i tak prosi o kod. Po zmianie nazwy zaufanego urządzenia prosi raz i zapamiętuje nową, jeśli zostawisz zaznaczone „Zapamiętaj to urządzenie”.
+- Odbiór bez pytania od zaufanych urządzeń: domyślnie wyłączony, włączany osobno przy każdym (Ustawienia → Bezpieczeństwo). O programy, skrypty i inne pliki, które mogą coś uruchomić, Flit pyta zawsze. Rozpoznaje je po nazwie.
+- Wysyłanie tych samych plików i tekstu do kilku urządzeń, po kolei. Każde ma własne połączenie, sprawdzenie klucza albo kodu i zgodę, a odbiorcy nie potrzebują najnowszej wersji.
 - Wysyłanie tekstu: linki, notatki i schowek, szyfrowane jak pliki.
 - Foldery pakowane do jednego ZIP-a (przycisk Folder albo upuszczenie).
 - Parowanie przez QR: kod niesie klucz urządzenia i jednorazowy token, więc zeskanowanie zastępuje porównanie kodu; inny klucz przerywa połączenie.
@@ -21,8 +23,10 @@ Flit dla Windows: bezpośrednie, szyfrowane przesyłanie plików z Androidem i i
 - Transfer strumieniowy w szyfrowanych blokach 64 KiB i kolejki plików; suma SHA-256 całego pliku liczy się natywnie w tle i jest sprawdzana przed zapisem.
 - Wznawianie: przerwany transfer rusza od miejsca przerwania, także po awarii. Części są trzymane 1 lub 24 godziny (domyślnie) albo wcale.
 - Upuszczanie plików na ekran startowy, na urządzenie albo na otwarte połączenie. „Dorzuć” dodaje pliki, gdy inne są w drodze.
+- Ctrl+V: pliki skopiowane w Eksploratorze albo obraz ze schowka, na przykład zrzut ekranu. Skopiowany tekst otwiera okno „Wyślij tekst”. Flit czyta schowek tylko po naciśnięciu skrótu.
 - Kontrola wolnego miejsca przed odbiorem, jasne komunikaty i powiadomienia.
 - Typ pliku pokazany ikoną, rodzajem i rozszerzeniem na liście i w prośbach; osobne ostrzeżenie przy plikach, które mogą uruchomić kod.
+- Miniatury zdjęć na liście do wysłania i po odebraniu, tworzone tylko w pamięci.
 - Zasobnik systemowy i powiadomienia Windows bez nazw plików i kodów.
 - Ustawienia → Bezpieczeństwo: aktywne zabezpieczenia, test kryptografii i dziennik bezpieczeństwa tylko w pamięci.
 - Opcjonalna historia lokalna (nazwy plików i urządzeń, rozmiary, daty; nigdy treść plików) i diagnostyka transferu.

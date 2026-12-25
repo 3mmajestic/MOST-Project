@@ -13,6 +13,7 @@ final _contexts = [
   RegExp(r"(?:transfer|connection|discovery)Status = '([^'$]+)'"),
   RegExp(r"[^\w.]error\('([^'$]+)'\)"),
   RegExp(r"stopOutgoing\('([^'$]+)'\)"),
+  RegExp(r"stopEnded\('([^'$]+)'\)"),
   RegExp(r"fail\('([^'$]+)'\)"),
   // Values of the switches that turn errors into statuses.
   RegExp(r"=> '([^'$]*[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ][^'$]*)'"),
@@ -44,6 +45,8 @@ void main() {
       'Odbiorca anulował transfer',
       'Zmieniono sieć. Połączenie zostało zakończone.',
       'Połączenie zostało przerwane. Wyślij plik ponownie, aby dokończyć od miejsca przerwania.',
+      'Nie widać tego urządzenia w sieci',
+      'To urządzenie ma starszą wersję Flita: jeden plik na raz. Ponów, aby wysłać resztę.',
     ]) {
       expect(translateStatus(text), isNot(text));
     }

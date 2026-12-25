@@ -209,6 +209,49 @@ void main() {
     });
   });
 
+  testWidgets('A delivery to several devices goes on after a break', (tester) async {
+    await _onIphone(tester, {}, (state, calls) async {
+      final files = [PlatformFile(name: 'a.txt', path: '/telefon/a.txt', size: 3)];
+      final stop = Stop('a', '192.168.1.182', PeerLook('Laptop', Glyph.laptop, toneBook.of('Laptop')), files, null);
+      final job = state.delivery = Delivery([stop], files, null);
+      job..moving = true ..current = stop ..ended = Completer<String?>();
+
+      // Away while connecting to one of them: nothing is broken off.
+      final port = _Udp();
+      state.socket = port;
+      state.connecting = true;
+      state.iosLifecycle(AppLifecycleState.paused);
+      state.iosLifecycle(AppLifecycleState.resumed);
+      expect(port.closed, isFalse);
+      expect(job.ended!.isCompleted, isFalse);
+      expect(state.iosResume, isTrue);
+
+      // The ports open again when that device is done, before the next one.
+      state.connecting = false;
+      state.connection = _Peer();
+      state.disconnectConnection();
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(port.closed, isTrue);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(state.starts, 1);
+      expect(state.iosResume, isFalse);
+      state.delivery = null;
+    });
+  });
+
+  testWidgets('Without a network the iPhone does not blame its settings', (tester) async {
+    await _onIphone(tester, {}, (state, calls) async {
+      state.update(() {
+        state.socket = _Udp();
+        state.discoveryStatus = iosNetworkDenied;
+        state.noAddress = true;
+      });
+      await _settle(tester);
+      expect(find.text('Brak sieci'), findsWidgets);
+      expect(find.text('Sieć jest zablokowana'), findsNothing);
+    });
+  });
+
   testWidgets('Photos and files come as copies, and a missing one is reported', (tester) async {
     Object? rows;
     final asked = <Object?>[];

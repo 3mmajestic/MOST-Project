@@ -77,6 +77,31 @@ void main() {
     expect(prefs.getStringList('recent'), hasLength(2));
   });
 
+  testWidgets('A device drop never takes text waiting for another device', (tester) async {
+    final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('most-drop-')))!;
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final file = File('${folder.path}${Platform.pathSeparator}a.txt')..writeAsStringSync('a');
+    await tester.pumpWidget(const _Desk());
+    final state = tester.state<_DeskState>(find.byType(_Desk));
+    state.update(() {
+      state.socket = _Udp();
+      state.rememberPeer('a', 'Laptop', '192.168.1.24', {});
+    });
+    for (final duringDrop in [false, true]) {
+      state.update(() => state.waitingText = duringDrop ? null : 'For another device');
+      await tester.runAsync(() async {
+        final drop = state.dropped(_drop([file.path]), peer: 'a');
+        if (duringDrop) state.update(() => state.waitingText = 'For another device');
+        await drop;
+      });
+      expect(state.connection, isNull);
+      expect(state.sendOnConnect, isNull);
+      expect(state.files, isEmpty);
+      expect(state.waitingText, 'For another device');
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Dropped files wait on the start tile, or go straight to a device', (tester) async {
     late Directory folder;
     late String first, second;
@@ -103,6 +128,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.files.single.name, 'a.txt');
     expect(state.connection, isNull);
+    // Another name or address on that tile since the drop: they wait.
+    for (final (name, address) in [('Dom', '192.168.1.24'), ('Laptop salon', '192.168.1.25')]) {
+      state.update(state.files.clear);
+      await tester.runAsync(() async {
+        final drop = state.dropped(_drop([second]), peer: 'a');
+        state.rememberPeer('a', name, address, {});
+        await drop;
+      });
+      expect((state.files.single.name, state.connection, state.shownPage), ('b.txt', null, ''));
+      state.rememberPeer('a', 'Laptop salon', '192.168.1.24', {});
+    }
     // On a device: a connection, and the files only once it is confirmed.
     state.update(state.files.clear);
     await tester.runAsync(() => state.dropped(_drop([first, second]), peer: 'a'));
@@ -131,6 +167,30 @@ void main() {
     expect(state.waitingFiles.single.name, 'd.txt');
     expect(state.following.single.name, 'c.txt');
     state.closeConnectionTransport();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Files dropped on what a device sent before it left join the ones that wait', (tester) async {
+    final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('most-drop-')))!;
+    addTearDown(() => folder.deleteSync(recursive: true));
+    String file(String name) =>
+        (File('${folder.path}${Platform.pathSeparator}$name')..writeAsStringSync(name)).path;
+    await tester.pumpWidget(const _Desk());
+    final state = tester.state<_DeskState>(find.byType(_Desk));
+    await tester.runAsync(() => state.dropped(_drop([file('a.txt')])));
+    state.update(() {
+      state.partedFrom = PeerLook('Laptop salon', Glyph.laptop, toneBook.of('Laptop salon'));
+      state.incomingName = 'raport.pdf';
+      state.transferPhase = 'done';
+      state.page = 'transfer';
+    });
+    await tester.pump();
+    expect(find.text('Od: Laptop salon'), findsOneWidget);
+    await tester.runAsync(() => state.dropped(_drop([file('b.txt')]), session: true));
+    await tester.pump();
+    expect([for (final item in state.waitingFiles) item.name], ['a.txt', 'b.txt']);
+    expect((state.shownPage, state.transferPhase, state.partedFrom), ('', 'idle', null));
+    expect(state.connection, isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
