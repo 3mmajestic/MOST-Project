@@ -12,7 +12,7 @@ Flit dla Windows: bezpośrednie, szyfrowane przesyłanie plików z Androidem i i
 
 - GUI 3.0: kafle zamiast menu, te same ekrany co na Androidzie. Wybierz pliki, folder albo tekst, a potem urządzenie; każde ma swój kolor i swój ekran.
 - Wykrywanie urządzeń w pobliżu (UDP 45873), kod QR dla telefonu i łączenie adresem IP (TCP 45874). Działa też bez routera i samo wraca po chwilowym zaniku sieci.
-- Zaufane urządzenia: po pierwszym porównaniu kodu zapamiętane urządzenie łączy się bez kodu, potwierdzając się podpisem Ed25519 nad każdą sesją. Gdy tę samą nazwę ma więcej niż jedno urządzenie, Flit i tak prosi o kod, a po zmianie nazwy zaufanego urządzenia prosi raz.
+- Zaufane urządzenia: po pierwszym porównaniu kodu zapamiętane urządzenie łączy się bez kodu, potwierdzając się podpisem Ed25519 nad każdą sesją. Gdy wybierzesz z listy urządzenie, a inne ma tę samą nazwę, Flit i tak prosi o kod. Po zmianie nazwy zaufanego urządzenia prosi raz i zapamiętuje nową, jeśli zostawisz zaznaczone „Zapamiętaj to urządzenie”.
 - Odbiór bez pytania od zaufanych urządzeń: domyślnie wyłączony, włączany osobno przy każdym (Ustawienia → Bezpieczeństwo). O programy, skrypty i inne pliki, które mogą coś uruchomić, Flit pyta zawsze. Rozpoznaje je po nazwie.
 - Wysyłanie tych samych plików i tekstu do kilku urządzeń, po kolei. Każde ma własne połączenie, sprawdzenie klucza albo kodu i zgodę, a odbiorcy nie potrzebują najnowszej wersji.
 - Wysyłanie tekstu: linki, notatki i schowek, szyfrowane jak pliki.

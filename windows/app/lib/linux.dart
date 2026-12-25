@@ -14,14 +14,14 @@ bool linuxScreens = false;
 
 const linuxChangelog = <ChangeEntry>[
   ChangeEntry('0.1.3-dev', '25.12.2026', [
-    ('Wysyłanie do kilku urządzeń: zaznacz kółko na każdym z nich, a te same pliki i tekst pójdą do nich po kolei. Flit za każdym razem sprawdza klucz albo prosi o porównanie kodu. „Ponów nieudane” wysyła jeszcze raz tylko tam, gdzie coś nie doszło. Odbiorcy nie muszą mieć nowej wersji.',
-      'Sending to several devices: select the circle on each of them, and the same files and text go to them one after another. Flit checks the key or asks you to compare the code every time. “Try the rest again” sends only where something did not arrive. The recipients do not need the new version.'),
+    ('Wysyłanie do kilku urządzeń: zaznacz kółko na każdym z nich, a te same pliki i tekst pójdą do nich po kolei. Flit za każdym razem sprawdza klucz albo prosi o porównanie kodu. „Ponów nieudane” wysyła jeszcze raz tylko tam, gdzie nie ma potwierdzenia, że wszystko doszło. Odbiorcy nie muszą mieć nowej wersji.',
+      'Sending to several devices: select the circle on each of them, and the same files and text go to them one after another. Flit checks the key or asks you to compare the code every time. “Try the rest again” sends only where there is no confirmation that everything arrived. The recipients do not need the new version.'),
     ('Flit zostaje widoczny, gdy sieć na chwilę zniknie, i sam wraca do szukania urządzeń. Szuka ich też bez routera, na przykład gdy dwa komputery łączy kabel. Zanik sieci nie kończy się już komunikatem „Błąd UDP”.',
       'Flit stays visible when the network disappears for a moment and goes back to looking for devices by itself. It also looks for them without a router, for example when a cable connects two computers. Losing the network no longer ends with “UDP error”.'),
-    ('Gdy kilka urządzeń ma tę samą nazwę, Flit prosi o porównanie kodu, zanim cokolwiek wyśle, także do jednego. Po zmianie nazwy zaufanego urządzenia pyta raz. Nadaj urządzeniom różne nazwy albo usuń stary wpis (Ustawienia → Bezpieczeństwo → Zaufane urządzenia), a przestanie pytać.',
-      'When several devices share a name, Flit asks you to compare the code before it sends anything, also to a single one. After a trusted device gets a new name it asks once. Give the devices different names or remove the old entry (Settings → Security → Trusted devices), and it stops asking.'),
-    ('Po odebraniu plików ekran „Odebrane!” zostaje, dopóki go nie zamkniesz, także gdy nadawca już się rozłączył.',
-      'After files arrive, the “Received!” screen stays until you close it, also when the sender has already disconnected.'),
+    ('Gdy wybierzesz z listy urządzenie, a inne ma tę samą nazwę, Flit prosi o porównanie kodu przy każdym nowym połączeniu, także gdy wysyłasz tylko do jednego. Po zmianie nazwy zaufanego urządzenia pyta raz i zapamiętuje nową, jeśli zostawisz zaznaczone „Zapamiętaj to urządzenie”. Nadaj urządzeniom różne nazwy albo usuń stary wpis (Ustawienia → Bezpieczeństwo → Zaufane urządzenia), a przestanie pytać.',
+      'When you pick a device from the list and another one has the same name, Flit asks you to compare the code on every new connection, also when you send to a single one. After a trusted device gets a new name it asks once and remembers it if “Remember this device” stays selected. Give the devices different names or remove the old entry (Settings → Security → Trusted devices), and it stops asking.'),
+    ('Ekran „Odebrane!” nie znika już, gdy nadawca się rozłączy.',
+      'The “Received!” screen no longer disappears when the sender disconnects.'),
     ('Naprawione: gdy druga osoba potwierdziła kod pierwsza, wybrane pliki i tekst czekały na liście zamiast ruszyć.',
       'Fixed: when the other person confirmed the code first, the chosen files and text stayed on the list instead of going.'),
   ]),

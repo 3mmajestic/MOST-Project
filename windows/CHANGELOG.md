@@ -2,8 +2,8 @@
 
 ## 0.1.37-dev · v52 · 25.12.2026
 
-- Wysyłanie do kilku urządzeń (`several.dart`): zaznaczone urządzenia dostają te same pliki i tekst po kolei, każde w zwykłym połączeniu z własnym sprawdzeniem klucza albo kodu i własnym pytaniem o zgodę. Odbiorcy nie potrzebują nowej wersji. „Ponów nieudane” wysyła tylko to, czego dane urządzenie nie potwierdziło. Pasek zadań pokazuje postęp całej kolejki, a na końcu jest jedno powiadomienie.
-- Zaufany klucz wystarcza bez pytania tylko urządzeniu wybranemu na liście (`Choice`, `openDevice`), także przy jednym. Gdy tę samą nazwę ma więcej niż jedno urządzenie, Flit prosi o porównanie kodu, a po zmianie nazwy zaufanego urządzenia prosi raz.
+- Wysyłanie do kilku urządzeń (`several.dart`): zaznaczone urządzenia dostają te same pliki i tekst po kolei, każde w zwykłym połączeniu, z własnym sprawdzeniem klucza albo kodu i według własnych ustawień odbioru. Odbiorcy nie potrzebują nowej wersji. „Ponów nieudane” wysyła tylko to, czego dane urządzenie nie potwierdziło. Pasek zadań pokazuje postęp całej kolejki, a na końcu jest jedno powiadomienie.
+- Zaufany klucz wystarcza bez pytania tylko urządzeniu wybranemu na liście (`Choice`, `openDevice`), także przy jednym. Gdy tę samą nazwę ma więcej niż jedno urządzenie, Flit prosi o porównanie kodu przy każdym nowym połączeniu, a po zmianie nazwy zaufanego urządzenia raz (z zaznaczonym „Zapamiętaj to urządzenie”).
 - Wykrywanie (`discovery.dart`) samo otwiera port ponownie, a adres, do którego nie ma drogi, pomija przez 30 s. Zamiast „Błąd UDP” jest „Brak sieci”. Działa też bez bramy.
 - Ekran „Odebrane!” zostaje po rozłączeniu nadawcy, a komunikat na końcu podaje prawdziwy powód.
 - Pliki i tekst ruszają także wtedy, gdy druga strona potwierdziła kod pierwsza.
