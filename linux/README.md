@@ -6,7 +6,7 @@ Flit for Linux: direct, encrypted file transfer with Windows, Android and other 
 
 > **Test version.** Flit has not had an independent security audit. Do not send confidential data or the only copy of a file.
 
-**Version: 0.1.2-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Version history](CHANGELOG.md)
+**Version: 0.1.3-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Version history](CHANGELOG.md)
 
 This is the app of [`windows/`](../windows/README.md) with a window and a system side of its own. The screens, encryption and protocol are the same.
 
@@ -15,7 +15,7 @@ This is the app of [`windows/`](../windows/README.md) with a window and a system
 64-bit computers (x86-64). Ubuntu 22.04 or newer, Linux Mint 21 or newer, Debian 12 or newer:
 
 ```bash
-sudo apt install ./MOST-Linux-0.1.2-dev-b3-amd64.deb
+sudo apt install ./MOST-Linux-0.1.3-dev-b4-amd64.deb
 ```
 
 The app is then in the menu as Flit, and in a terminal as `flit-transfer` (Debian already has another package called `flit`). `sudo apt remove flit-transfer` removes it.
@@ -35,7 +35,7 @@ The files are signed with the same key as the Windows version. Its public key: [
 
 ```bash
 openssl dgst -sha256 -verify flit-public-key.pem \
-  -signature MOST-Linux-0.1.2-dev-b3-amd64.deb.sig MOST-Linux-0.1.2-dev-b3-amd64.deb
+  -signature MOST-Linux-0.1.3-dev-b4-amd64.deb.sig MOST-Linux-0.1.3-dev-b4-amd64.deb
 ```
 
 ## What differs from Windows
