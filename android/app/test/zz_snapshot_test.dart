@@ -73,6 +73,7 @@ void _linked(MostHomeState s) {
   s.connection = _Peer();
   s.approval.local = s.approval.remote = true;
   s.peerTrusted = true;
+  s.peerIdentity = PeerIdentity('k', '1A2B 3C4D 5E6F 7081 92A3');
   s.sendFrame = (_) async {};
   s.history = true;
   final now = DateTime.now();
@@ -107,7 +108,7 @@ void _several(MostHomeState s, {bool over = false, bool code = false}) {
     job.stops.last..state = StopState.failed ..reason = 'Odbiorca odrzucił plik';
     return;
   }
-  job..moving = true ..current = now;
+  job..moving = true ..current = now ..ended = Completer<String?>();
   now.state = StopState.active;
   s.connection = _Peer(now.address);
   if (code) {
@@ -132,7 +133,6 @@ void _several(MostHomeState s, {bool over = false, bool code = false}) {
 // chosen one. [trusted]: names on the list, the first one belongs to that key.
 void _doubt(MostHomeState s, List<String> trusted, {bool warning = false}) {
   _several(s, code: true);
-  s.delivery!.ended = Completer<String?>();
   for (final (index, name) in trusted.indexed) {
     s.trust.remember(PeerIdentity(index == 0 ? 'AAAA' : 'other', 'A1B2 C3D4 E5F6 0718 9A0B'), name);
   }
@@ -304,8 +304,8 @@ void main() {
     }),
     '46_english': (phone, (s) { _nearby(s); _files(s); s.language = 'en'; }),
     '47_text_waits': (phone, (s) { _nearby(s); s.waitingText = 'https://example.com'; }),
-    '48_mark': (phone, (s) { _nearby(s); _files(s); s.marked.addAll(['a', 'b']); }),
-    '49_mark_small': (const Size(320, 568), (s) { _nearby(s); _files(s); s.marked.addAll(['a', 'b']); }),
+    '48_mark': (phone, (s) { _nearby(s); _files(s); ['a', 'b'].forEach(s.toggleMark); }),
+    '49_mark_small': (const Size(320, 568), (s) { _nearby(s); _files(s); ['a', 'b'].forEach(s.toggleMark); }),
     '50_several': (phone, (s) { _several(s); s.page = 'several'; }),
     '51_several_over': (phone, (s) { _several(s, over: true); s.page = 'several'; }),
     '52_several_small': (const Size(320, 568), (s) { _several(s); s.page = 'several'; }),

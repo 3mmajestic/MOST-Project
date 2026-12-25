@@ -181,6 +181,7 @@ extension DesktopActions on MostHomeState {
     }
     if (conflicts()) return;
     final link = connection, target = peers[peer];
+    final choice = target == null ? null : _choiceOf(peer!); // as the tiles stand now
     final selection = await read();
     // Reading metadata or packing a folder can take time.
     if (selection == null || selection.isEmpty || !mounted || conflicts()) return;
@@ -190,7 +191,7 @@ extension DesktopActions on MostHomeState {
       // A lost session leaves them waiting on the start screen.
       if (link != null && identical(connection, link) && verified) await offerFile();
     } else if (peer != null && target != null && now?.$1 == target.$1 && now?.$2 == target.$2) {
-      await openDevice(peer); // still the device they were dropped on
+      await openDevice(peer, choice); // still the device they were dropped on
     }
   }
 

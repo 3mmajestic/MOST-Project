@@ -123,7 +123,8 @@ extension Screens on MostHomeState {
   // still decides whether to take it. Names and addresses come from the
   // network, so an open session counts only if it is with the device on that
   // tile (several.dart). Else a new one has the key or the code checked.
-  Future<void> openDevice(String id) async {
+  // [earlier]: the choice, when it was made before this moment.
+  Future<void> openDevice(String id, [Choice? earlier]) async {
     if (delivering) {
       if (delivery!.stops.any((stop) => stop.id == id)) {
         openPage('several');
@@ -134,8 +135,8 @@ extension Screens on MostHomeState {
     }
     final target = peers[id];
     if (target == null || connecting || starting) return;
-    final waiting = waitingNow;
-    if (_linkedWith(id) || connection != null && !verified && linkedAddress == target.$2) {
+    final choice = _choiceOf(id, earlier), waiting = waitingNow;
+    if (_talksWith(choice, target.$2) || connection != null && !verified && linkedAddress == target.$2) {
       if (waiting != null) putAway();
       // An older version ends the session with each file.
       if (connection != null) {
@@ -159,7 +160,7 @@ extension Screens on MostHomeState {
     putAway();
     selectedPeer = id;
     sendOnConnect = waiting;
-    final choice = tapped = _choiceOf(id);
+    tapped = choice;
     openPage('device');
     await connectPeer();
     // Connected, or the network changed and another tap may have followed.
@@ -425,7 +426,8 @@ extension Screens on MostHomeState {
 
   Widget deviceTile(String id, String label, String address, {required bool big}) {
     final look = _lookOf(id, label);
-    final linked = connection != null && linkedAddress == address;
+    // Two tiles can show one address: a session belongs to one of them.
+    final linked = verified ? _linkedWith(id) : connection != null && linkedAddress == address;
     final busy = linked ? !verified : connecting && selectedPeer == id;
     final model = phones[id]?.model ?? '';
     final state = busy ? tr('Łączenie…', 'Connecting…') : linked ? tr('Połączono', 'Connected')
@@ -434,7 +436,7 @@ extension Screens on MostHomeState {
     final over = hoverPeer == id;
     // With something to send, the circle in the corner marks one of several
     // devices. From the first mark on, a tap on a tile does the same.
-    final marking = canMark, chosen = marking && marked.contains(id);
+    final marking = canMark, chosen = marking && _isMarked(id);
     final tile = TileBox(
       key: ValueKey('peer-$id'),
       color: look.tone.tile, outline: over || chosen ? brandOrange : null, padding: _cellPadding,

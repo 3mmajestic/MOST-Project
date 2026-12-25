@@ -319,6 +319,14 @@ class Around {
   Future<void> arrived([String what = 'ordinary transfer']) => until(what, app, () => app.transferPhase == 'done');
   Future<void> ended() => until('end of the session', app, () => app.connection == null);
 
+  // The tiles of the start screen that say "Connected".
+  Future<List<String>> connected() async {
+    app.update(() => app.page = '');
+    await look();
+    return [for (final id in app.peers.keys)
+      if (find.descendant(of: key('peer-$id'), matching: find.text('Połączono')).evaluate().isNotEmpty) id];
+  }
+
   Finder key(String name) => find.byKey(ValueKey(name));
   Future<void> look() => tester.pump(const Duration(milliseconds: 500));
   Future<void> tap(String name) async {
@@ -1265,6 +1273,90 @@ void severalScenarios(Future<MostHomeState> Function(WidgetTester tester) mount)
     await all.arrived();
     all.expectSaved(salon);
     expect(home.offered, isEmpty);
+  });
+
+  scenario('a mark keeps the doubt about its name, also when only one of them is left', (all) async {
+    final app = all.app;
+    final phone = await all.device('Telefon', id: '1'), salon = await all.device('Salon'),
+        other = await all.device('Telefon', id: '2', known: false);
+    all.show(other, id: '2', at: phone);
+    Future<void> asked() async {
+      app.update(() => app.peers.remove('1')); // out of sight since the mark
+      await all.tap('several-send');
+      await all.question('Telefon', warning: false);
+      expect(phone.offered, isEmpty);
+      await all.tap('code-differs');
+    }
+    await all.choose({'a.txt': 10});
+    await all.tap('mark-2');
+    await all.tap('mark-Salon');
+    await asked();
+    await all.over();
+    all.expectSaved(salon);
+    app.closeDelivery();
+    // The same with one mark.
+    all.show(phone, id: '1');
+    await all.choose({'b.txt': 20});
+    await all.tap('mark-2');
+    await asked();
+    await all.ended();
+    expect((phone.offered.length, other.sessions, app.waitingFiles.single.name), (0, 0, 'b.txt'));
+  });
+
+  scenario('a mark is for the device under the name it had', (all) async {
+    final app = all.app;
+    final salon = await all.device('Salon'), office = await all.device('Biuro'), home = await all.device('Dom');
+    void rename() => app.peers['Salon'] = ('Dom', home.address, DateTime.now());
+    app.update(() => app.peers.remove('Dom'));
+    await all.choose({'a.txt': 10});
+    await all.tap('mark-Salon');
+    app.update(rename);
+    await all.look();
+    expect((app.markedNow.length, all.key('several-send').evaluate().length), (0, 0));
+    await all.tap('mark-Salon');
+    expect(find.text('Wyślij do: Dom'), findsOneWidget);
+    await all.tap('mark-Salon');
+    expect(app.markedNow, isEmpty);
+    // The name changes at the very moment of the tap on "Send".
+    all.show(salon);
+    await all.tap('mark-Salon');
+    await all.tap('mark-Biuro');
+    final marked = app.markedNow;
+    app.update(rename);
+    app.deliver(marked);
+    await all.question('Salon', warning: true);
+    await all.tap('code-differs');
+    await all.over();
+    all.expectSaved(office);
+    expect((home.sessions, home.offered.length, salon.sessions), (1, 0, 0));
+  });
+
+  scenario('a single one: of two tiles with one address, only that of the session is connected', (all) async {
+    final app = all.app;
+    final home = await all.device('Dom'), office = await all.device('Biuro');
+    Future<void> ready() => until('session', app, () => app.verified && app.sendFrame != null);
+    all.open('Dom');
+    await ready();
+    all.show(office, at: home);
+    expect(await all.connected(), ['Dom']);
+    app.disconnectConnection();
+    // Without a tile, as if the other side did it: its key tells which one.
+    app.selectedPeer = 'Biuro';
+    await app.connectPeer();
+    await ready();
+    expect(await all.connected(), ['Dom']);
+    app.disconnectConnection();
+    // Two with one name on the way to several: the one whose turn it is.
+    final phone = await all.device('Telefon', id: '1', habit: Habit.asks);
+    all.show(phone, id: '2');
+    await all.choose({'a.txt': 10});
+    app.deliver(['1', 'Dom']);
+    await all.question('Telefon', warning: false);
+    await all.tap('code-same');
+    await until('offer', app, () => phone.offered.isNotEmpty && app.transferPhase == 'offered');
+    expect(await all.connected(), ['1']);
+    app.stopDelivery();
+    await all.over();
   });
 
   scenario('a new identity key ends it', (all) async {

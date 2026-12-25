@@ -757,7 +757,7 @@ class MostHomeState extends State<MostApp> with WidgetsBindingObserver {
   PeerLook? partedFrom;
   // Devices marked on the start screen, and the way of the same files to
   // each of them (several.dart).
-  final marked = <String>{};
+  final marked = <String, Choice>{};
   Delivery? delivery;
   bool get pickerBusy => picking || packing;
   bool pasting = false; // clipboard.dart
