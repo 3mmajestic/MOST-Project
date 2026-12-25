@@ -1,5 +1,14 @@
 # Historia zmian MOST
 
+## 0.1.37-dev · v52 · 25.12.2026
+
+- Wysyłanie do kilku urządzeń (`several.dart`): zaznaczone urządzenia dostają te same pliki i tekst po kolei, każde w zwykłym połączeniu z własnym sprawdzeniem klucza albo kodu i własnym pytaniem o zgodę. Odbiorcy nie potrzebują nowej wersji. „Ponów nieudane” wysyła tylko to, czego dane urządzenie nie potwierdziło. Pasek zadań pokazuje postęp całej kolejki, a na końcu jest jedno powiadomienie.
+- Zaufany klucz wystarcza bez pytania tylko urządzeniu wybranemu na liście (`Choice`, `openDevice`), także przy jednym. Gdy tę samą nazwę ma więcej niż jedno urządzenie, Flit prosi o porównanie kodu, a po zmianie nazwy zaufanego urządzenia prosi raz.
+- Wykrywanie (`discovery.dart`) samo otwiera port ponownie, a adres, do którego nie ma drogi, pomija przez 30 s. Zamiast „Błąd UDP” jest „Brak sieci”. Działa też bez bramy.
+- Ekran „Odebrane!” zostaje po rozłączeniu nadawcy, a komunikat na końcu podaje prawdziwy powód.
+- Pliki i tekst ruszają także wtedy, gdy druga strona potwierdziła kod pierwsza.
+- Szyfrowanie, parowanie i protokół transferu bez zmian.
+
 ## 0.1.36-dev · v51 · 24.12.2026
 
 - Ctrl+V i Shift+Insert (`clipboard.dart`, `most_clipboard.h`): pliki (`CF_HDROP`) albo obraz (PNG, DIBV5, DIB) trafiają tam, gdzie po upuszczeniu na okno, a tekst do okna „Wyślij tekst”. Schowek jest czytany tylko po naciśnięciu skrótu. Limity: 1000 pozycji, 64 MiB i 64 mln pikseli.

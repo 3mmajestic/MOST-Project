@@ -14,6 +14,18 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.3.40-dev', '25.12.2026', [
+    ('Wysyłanie do kilku urządzeń: zaznacz kółko na każdym z nich, a te same pliki i tekst pójdą do nich po kolei. Flit za każdym razem sprawdza klucz albo prosi o porównanie kodu. „Ponów nieudane” wysyła jeszcze raz tylko tam, gdzie coś nie doszło. Odbiorcy nie muszą mieć nowej wersji.',
+      'Sending to several devices: select the circle on each of them, and the same files and text go to them one after another. Flit checks the key or asks you to compare the code every time. “Try the rest again” sends only where something did not arrive. The recipients do not need the new version.'),
+    ('Flit zostaje widoczny, gdy sieć na chwilę zniknie, i sam wraca do szukania urządzeń. Szuka ich też bez routera, na przykład w hotspocie bez internetu. Zanik sieci nie kończy się już komunikatem „Błąd UDP”.',
+      'Flit stays visible when the network disappears for a moment and goes back to looking for devices by itself. It also looks for them without a router, for example on a hotspot without internet. Losing the network no longer ends with “UDP error”.'),
+    ('Gdy kilka urządzeń ma tę samą nazwę, Flit prosi o porównanie kodu, zanim cokolwiek wyśle, także do jednego. Po zmianie nazwy zaufanego urządzenia pyta raz. Nadaj urządzeniom różne nazwy albo usuń stary wpis (Ustawienia → Bezpieczeństwo → Zaufane urządzenia), a przestanie pytać.',
+      'When several devices share a name, Flit asks you to compare the code before it sends anything, also to a single one. After a trusted device gets a new name it asks once. Give the devices different names or remove the old entry (Settings → Security → Trusted devices), and it stops asking.'),
+    ('Po odebraniu plików ekran „Odebrane!” zostaje, dopóki go nie zamkniesz, także gdy nadawca już się rozłączył.',
+      'After files arrive, the “Received!” screen stays until you close it, also when the sender has already disconnected.'),
+    ('Naprawione: gdy druga osoba potwierdziła kod pierwsza, wybrane pliki i tekst czekały na liście zamiast ruszyć.',
+      'Fixed: when the other person confirmed the code first, the chosen files and text stayed on the list instead of going.'),
+  ]),
   ChangeEntry('0.3.39-dev', '24.12.2026', [
     ('Kafelek „Flit” w szybkich ustawieniach telefonu: jedno dotknięcie otwiera listę plików do wysłania. Aby go dodać, rozwiń górny panel telefonu, wejdź w edycję przycisków (zwykle ołówek) i przeciągnij „Flit” do używanych. Zablokowany telefon najpierw poprosi o odblokowanie.',
       'A “Flit” tile in the quick settings of the phone: one tap opens the list of files to send. To add it, pull down the panel at the top of the phone, edit its buttons (usually a pencil) and drag “Flit” to the active ones. A locked phone asks you to unlock it first.'),

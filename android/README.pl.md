@@ -6,16 +6,17 @@ Flit Android to wersja Flit na Androida: bezpośrednie, szyfrowane przesyłanie 
 
 > **Wersja rozwojowa.** Flit jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Każda nowa wersja zaczyna od ostrzeżenia o ryzyku. Nie przesyłaj poufnych danych ani jedynych kopii plików.
 
-**Aktualna wersja: 0.3.39-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Historia wersji przed 0.3.19](CHANGELOG.md) · [English](README.md)
+**Aktualna wersja: 0.3.40-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Historia wersji przed 0.3.19](CHANGELOG.md) · [English](README.md)
 
 ## Co już działa
 
 - GUI 3.0: kafle zamiast menu, te same ekrany co na Windows. Wybierz pliki, folder albo tekst, a potem urządzenie; każde ma swój kolor i swój ekran. „Dorzuć” dodaje pliki, gdy inne są w drodze.
 - Parowanie przez QR: kod niesie klucz urządzenia i jednorazowy token, więc zeskanowanie zastępuje porównanie kodu; inny klucz przerywa połączenie.
 - Klucz tożsamości zapieczętowany przez Android Keystore; lista zaufanych urządzeń chroniona HMAC-SHA256.
-- Wykrywanie urządzeń w pobliżu (UDP 45873) oraz łączenie kodem QR lub adresem IP.
-- Zaufane urządzenia: po pierwszym porównaniu kodu zapamiętane urządzenie łączy się bez kodu, potwierdzając się podpisem Ed25519 nad każdą sesją.
+- Wykrywanie urządzeń w pobliżu (UDP 45873) oraz łączenie kodem QR lub adresem IP. Działa też bez routera i samo wraca po chwilowym zaniku sieci.
+- Zaufane urządzenia: po pierwszym porównaniu kodu zapamiętane urządzenie łączy się bez kodu, potwierdzając się podpisem Ed25519 nad każdą sesją. Gdy tę samą nazwę ma więcej niż jedno urządzenie, Flit i tak prosi o kod, a po zmianie nazwy zaufanego urządzenia prosi raz.
 - Odbiór bez pytania od zaufanych urządzeń: domyślnie wyłączony, włączany osobno przy każdym (Ustawienia → Bezpieczeństwo). O programy, skrypty i inne pliki, które mogą coś uruchomić, Flit pyta zawsze. Rozpoznaje je po nazwie.
+- Wysyłanie tych samych plików i tekstu do kilku urządzeń, po kolei. Każde ma własne połączenie, sprawdzenie klucza albo kodu i zgodę, a odbiorcy nie potrzebują najnowszej wersji.
 - Wysyłanie tekstu: linki, notatki i schowek, szyfrowane jak pliki. Pliki, linki i tekst przyjmuje też z „Udostępnij” w innych aplikacjach.
 - Wzajemna weryfikacja: uzgadnianie kluczy X25519 (wersja 3, z zobowiązaniem klucza i podpisaną tożsamością urządzenia), HKDF-SHA256, AES-256-GCM i 16-znakowy kod porównywany na obu ekranach.
 - Transfer strumieniowy w szyfrowanych blokach 64 KiB, kolejki plików i foldery jako ZIP; przed zapisem sprawdzana jest suma SHA-256 całego pliku.

@@ -6,14 +6,15 @@ Flit dla Windows: bezpośrednie, szyfrowane przesyłanie plików z Androidem i i
 
 > **Wersja rozwojowa.** Flit jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Każda nowa wersja zaczyna od ostrzeżenia o ryzyku. Nie przesyłaj poufnych danych ani jedynych kopii plików.
 
-**Aktualna wersja: 0.1.36-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Plan rozwoju](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Historia wersji](CHANGELOG.md)
+**Aktualna wersja: 0.1.37-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/windows/) · [Plan rozwoju](https://3mmajestic.github.io/MOST-Website/roadmap/) · [Historia wersji](CHANGELOG.md)
 
 ## Co już działa
 
 - GUI 3.0: kafle zamiast menu, te same ekrany co na Androidzie. Wybierz pliki, folder albo tekst, a potem urządzenie; każde ma swój kolor i swój ekran.
-- Wykrywanie urządzeń w pobliżu (UDP 45873), kod QR dla telefonu i łączenie adresem IP (TCP 45874).
-- Zaufane urządzenia: po pierwszym porównaniu kodu zapamiętane urządzenie łączy się bez kodu, potwierdzając się podpisem Ed25519 nad każdą sesją.
+- Wykrywanie urządzeń w pobliżu (UDP 45873), kod QR dla telefonu i łączenie adresem IP (TCP 45874). Działa też bez routera i samo wraca po chwilowym zaniku sieci.
+- Zaufane urządzenia: po pierwszym porównaniu kodu zapamiętane urządzenie łączy się bez kodu, potwierdzając się podpisem Ed25519 nad każdą sesją. Gdy tę samą nazwę ma więcej niż jedno urządzenie, Flit i tak prosi o kod, a po zmianie nazwy zaufanego urządzenia prosi raz.
 - Odbiór bez pytania od zaufanych urządzeń: domyślnie wyłączony, włączany osobno przy każdym (Ustawienia → Bezpieczeństwo). O programy, skrypty i inne pliki, które mogą coś uruchomić, Flit pyta zawsze. Rozpoznaje je po nazwie.
+- Wysyłanie tych samych plików i tekstu do kilku urządzeń, po kolei. Każde ma własne połączenie, sprawdzenie klucza albo kodu i zgodę, a odbiorcy nie potrzebują najnowszej wersji.
 - Wysyłanie tekstu: linki, notatki i schowek, szyfrowane jak pliki.
 - Foldery pakowane do jednego ZIP-a (przycisk Folder albo upuszczenie).
 - Parowanie przez QR: kod niesie klucz urządzenia i jednorazowy token, więc zeskanowanie zastępuje porównanie kodu; inny klucz przerywa połączenie.
