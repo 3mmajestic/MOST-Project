@@ -75,6 +75,7 @@ void _linked(MostHomeState s) {
   s.connection = _Peer();
   s.approval.local = s.approval.remote = true;
   s.peerTrusted = true;
+  s.peerIdentity = PeerIdentity('k', '1A2B 3C4D 5E6F 7081 92A3');
   s.sendFrame = (_) async {};
   s.keepHistory = true;
   final now = DateTime.now();
@@ -120,7 +121,7 @@ void _several(MostHomeState s, {bool over = false, bool code = false}) {
     job.stops.last..state = StopState.failed ..reason = 'Odbiorca odrzucił plik';
     return;
   }
-  job..moving = true ..current = now;
+  job..moving = true ..current = now ..ended = Completer<String?>();
   now.state = StopState.active;
   s.connection = _Peer(now.address);
   if (code) {
@@ -145,7 +146,6 @@ void _several(MostHomeState s, {bool over = false, bool code = false}) {
 // chosen one. [trusted]: names on the list, the first one belongs to that key.
 void _doubt(MostHomeState s, List<String> trusted, {bool warning = false}) {
   _several(s, code: true);
-  s.delivery!.ended = Completer<String?>();
   for (final (index, name) in trusted.indexed) {
     s.trust.remember(PeerIdentity(index == 0 ? 'AAAA' : 'other', 'A1B2 C3D4 E5F6 0718 9A0B'), name);
   }
@@ -255,8 +255,8 @@ void main() {
     '20_news': (const Size(1280, 1100), (s) { _nearby(s); s.showNews = true; }),
     '21_text_out': (wide, (s) { _nearby(s); s.composingText = true; }),
     '22_light_start': (wide, (s) { _nearby(s); s.appearance = 'light'; }),
-    '36_mark': (wide, (s) { _nearby(s); _files(s); s.marked.addAll(['a', 'b']); }),
-    '37_mark_small': (const Size(440, 640), (s) { _nearby(s); _files(s); s.marked.addAll(['a', 'b']); }),
+    '36_mark': (wide, (s) { _nearby(s); _files(s); ['a', 'b'].forEach(s.toggleMark); }),
+    '37_mark_small': (const Size(440, 640), (s) { _nearby(s); _files(s); ['a', 'b'].forEach(s.toggleMark); }),
     '38_several': (wide, (s) { _several(s); s.page = 'several'; }),
     '39_several_code': (wide, (s) { _several(s, code: true); s.page = 'several'; }),
     '40_several_over': (wide, (s) { _several(s, over: true); s.page = 'several'; }),

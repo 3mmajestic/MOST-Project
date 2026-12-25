@@ -7,17 +7,25 @@ part of 'main.dart';
 
 enum StopState { waiting, active, done, failed, skipped }
 
-// One device on the way.
-class Stop {
-  Stop(this.id, this.address, this.look, List<PlatformFile> files, this.text, {this.twin = false})
-      : files = List.of(files), count = files.length, bytes = sizeOf(files);
+// A device chosen from the list, by the name that stood there. Whoever answers
+// has to be this one (runSessionHandshake).
+class Choice {
+  Choice(this.id, this.look, {this.twin = false});
   String id; // another one when Flit was started again there
-  final String address;
   final PeerLook look;
+  // Another device in sight had the same name, when this one was chosen or
+  // when the way to it began.
+  final bool twin;
+}
+
+// One device on the way.
+class Stop extends Choice {
+  Stop(super.id, this.address, super.look, List<PlatformFile> files, this.text, {super.twin})
+      : files = List.of(files), count = files.length, bytes = sizeOf(files);
+  final String address;
   final List<PlatformFile> files; // not confirmed yet
   String? text; // null once sent
   final int count, bytes;
-  final bool twin; // another device in sight had the same name when it was chosen
   StopState state = StopState.waiting;
   String reason = ''; // why it did not work, in Polish (messages.dart)
   bool unsure = false; // the last file went out, but its save was not confirmed
@@ -51,16 +59,30 @@ extension Several on MostHomeState {
   // The device this session is for, from connecting to it until the session
   // ends. Null in between: a session from before gets nothing of this.
   Stop? get _turn => delivery?.ended == null ? null : delivery!.current;
+  // The same for a single device: the one whose tile opened this session.
+  // Null when the other side opened it, or a QR code or an address did.
+  Choice? get _chosen => _turn ?? tapped;
 
   // --------------------------------------------------- Choosing the devices
 
   bool get canMark => peers.length > 1 && waitingNow != null && !delivering && !transferBusy && !connecting && !starting;
-  List<String> get markedNow => [for (final id in peers.keys) if (marked.contains(id)) id];
+  List<String> get markedNow => [for (final id in peers.keys) if (_isMarked(id)) id];
+
+  // Only under the name that stood on the tile.
+  bool _isMarked(String id) {
+    final mark = marked[id];
+    return mark != null && mark.look.name == peers[id]?.$1;
+  }
 
   void toggleMark(String id) {
+    if (!peers.containsKey(id)) return;
     pulse();
     update(() {
-      if (!marked.remove(id)) marked.add(id);
+      if (_isMarked(id)) {
+        marked.remove(id);
+      } else {
+        marked[id] = _choiceOf(id);
+      }
     });
   }
 
@@ -79,11 +101,11 @@ extension Several on MostHomeState {
   void deliver(List<String> ids) {
     final waiting = waitingNow;
     if (waiting == null || delivering || transferBusy || connecting || starting) return;
-    final here = [for (final id in ids) if (peers.containsKey(id)) id];
+    final here = [for (final id in ids) if (peers.containsKey(id)) _choiceOf(id, marked[id])];
     if (here.isEmpty) return;
     if (here.length == 1) {
       update(marked.clear);
-      unawaited(openDevice(here.first));
+      unawaited(openDevice(here.single.id, here.single));
       return;
     }
     for (final file in waiting.files) {
@@ -97,7 +119,8 @@ extension Several on MostHomeState {
     closeDelivery(); // an earlier one: what nobody got from it waits on the list again
     final text = waiting.text;
     final job = Delivery(_inOrder([
-      for (final id in here) Stop(id, peers[id]!.$2, _lookOf(id, peers[id]!.$1), waiting.files, text, twin: _hasTwin(id)),
+      for (final choice in here)
+        Stop(choice.id, peers[choice.id]!.$2, choice.look, waiting.files, text, twin: choice.twin),
     ]), waiting.files, text);
     pulse();
     update(() {
@@ -122,6 +145,12 @@ extension Several on MostHomeState {
     return [for (var i = 0; i < 3; i++) for (final stop in stops) if (turn(stop) == i) stop];
   }
 
+  // [earlier]: how it was chosen before this moment, with a mark or with files
+  // dropped on its tile. A doubt from then stays: the other device with that
+  // name may be out of sight by now.
+  Choice _choiceOf(String id, [Choice? earlier]) => Choice(id, earlier?.look ?? _lookOf(id, peers[id]!.$1),
+      twin: (earlier?.twin ?? false) || _hasTwin(id));
+
   bool _hasTwin(String id) {
     final name = peers[id]!.$1.toLowerCase();
     return peers.entries.any((peer) => peer.key != id && peer.value.$1.toLowerCase() == name);
@@ -130,16 +159,25 @@ extension Several on MostHomeState {
   // Whether this trusted key belongs to the chosen device. Names and
   // addresses come from the network, so the name has to stand for one device
   // only: in sight when it was chosen, and among the trusted ones.
-  bool _isChosen(Stop stop, String key) => !stop.twin && trust.named(stop.look.name)?.key == key;
+  bool _isChosen(Choice choice, String key) => !choice.twin && trust.named(choice.look.name)?.key == key;
 
-  // Whether the open session is with the chosen device, now at [address]: a
-  // trusted one by its key, another one by the name under which its code was
-  // compared, if nobody else has that name.
-  bool _talksWith(Stop stop, String? address) {
-    final key = peerIdentity?.key, name = stop.look.name;
-    if (connection == null || key == null || linkedAddress != address) return false;
-    return trust.find(key) != null ? _isChosen(stop, key)
-        : !stop.twin && sessionName == name && !trust.knowsName(name);
+  // Whether the open session is with the chosen device, now at [address]: it
+  // was opened from the same tile, which had the key or the code checked. Else
+  // a trusted one by its key, and another one by the name under which its code
+  // was compared, if nobody else has that name.
+  bool _talksWith(Choice choice, String? address) {
+    if (connection == null || linkedAddress != address) return false;
+    final key = peerIdentity?.key, name = choice.look.name, opened = _chosen;
+    if (opened?.id == choice.id && opened?.look.name == name) return true;
+    if (key == null) return false;
+    return trust.find(key) != null ? _isChosen(choice, key)
+        : !choice.twin && sessionName == name && !trust.knowsName(name);
+  }
+
+  // The same for a tile of the start screen.
+  bool _linkedWith(String? id) {
+    final peer = peers[id];
+    return id != null && peer != null && _talksWith(_choiceOf(id), peer.$2);
   }
 
   // The same id, else the one device with that name at that address: Flit was

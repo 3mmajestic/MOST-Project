@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:most/main.dart';
 
+import 'clean.dart';
+
 // Small pictures of photos: what gets one, the limits, and the icon otherwise.
 
 Future<List<int>> _png(int width, int height) async {
@@ -74,7 +76,8 @@ List<int> _gif(int width, int height, {required int frames}) {
 void main() {
   late Directory folder;
   setUp(() => folder = Directory.systemTemp.createTempSync('most-thumb-'));
-  tearDown(() => folder.deleteSync(recursive: true));
+  // A picture may still be open for a moment, and then Windows says no.
+  tearDown(() => removeTestFolder(folder));
   String save(String name, List<int> bytes) =>
       (File('${folder.path}${Platform.pathSeparator}$name')..writeAsBytesSync(bytes)).path;
 

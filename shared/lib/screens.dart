@@ -109,7 +109,7 @@ extension Screens on MostHomeState {
   // The device of this session, the one that just left it, or the one being
   // connected to.
   PeerLook get sessionPeer {
-    final certain = partedFrom ?? _turn?.look;
+    final certain = partedFrom ?? _chosen?.look;
     if (certain != null) return certain;
     final address = linkedAddress ?? peers[selectedPeer]?.$2;
     for (final entry in peers.entries) {
@@ -120,8 +120,11 @@ extension Screens on MostHomeState {
 
   // A tap on a device: its screen and a connection to it. What waits on the
   // start screen goes there once the session is confirmed. The other side
-  // still decides whether to take it.
-  Future<void> openDevice(String id) async {
+  // still decides whether to take it. Names and addresses come from the
+  // network, so an open session counts only if it is with the device on that
+  // tile (several.dart). Else a new one has the key or the code checked.
+  // [earlier]: the choice, when it was made before this moment.
+  Future<void> openDevice(String id, [Choice? earlier]) async {
     if (delivering) {
       if (delivery!.stops.any((stop) => stop.id == id)) {
         openPage('several');
@@ -132,8 +135,8 @@ extension Screens on MostHomeState {
     }
     final target = peers[id];
     if (target == null || connecting || starting) return;
-    final waiting = waitingNow;
-    if (connection != null && linkedAddress == target.$2) {
+    final choice = _choiceOf(id, earlier), waiting = waitingNow;
+    if (_talksWith(choice, target.$2) || connection != null && !verified && linkedAddress == target.$2) {
       if (waiting != null) putAway();
       // An older version ends the session with each file.
       if (connection != null) {
@@ -157,10 +160,13 @@ extension Screens on MostHomeState {
     putAway();
     selectedPeer = id;
     sendOnConnect = waiting;
+    tapped = choice;
     openPage('device');
     await connectPeer();
-    if (!mounted || connection != null) return;
+    // Connected, or the network changed and another tap may have followed.
+    if (!mounted || connection != null || !identical(tapped, choice)) return;
     sendOnConnect = null;
+    tapped = null;
     update(leaveSession);
   }
 
@@ -420,7 +426,8 @@ extension Screens on MostHomeState {
 
   Widget deviceTile(String id, String label, String address, {required bool big}) {
     final look = _lookOf(id, label);
-    final linked = connection != null && linkedAddress == address;
+    // Two tiles can show one address: a session belongs to one of them.
+    final linked = verified ? _linkedWith(id) : connection != null && linkedAddress == address;
     final busy = linked ? !verified : connecting && selectedPeer == id;
     final model = phones[id]?.model ?? '';
     final state = busy ? tr('Łączenie…', 'Connecting…') : linked ? tr('Połączono', 'Connected')
@@ -429,7 +436,7 @@ extension Screens on MostHomeState {
     final over = hoverPeer == id;
     // With something to send, the circle in the corner marks one of several
     // devices. From the first mark on, a tap on a tile does the same.
-    final marking = canMark, chosen = marking && marked.contains(id);
+    final marking = canMark, chosen = marking && _isMarked(id);
     final tile = TileBox(
       key: ValueKey('peer-$id'),
       color: look.tone.tile, outline: over || chosen ? brandOrange : null, padding: _cellPadding,

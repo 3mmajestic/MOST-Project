@@ -12,6 +12,31 @@ const guardedFailures = {
   'QR mismatch', 'QR expired', 'Unverified transfer', 'Handshake timeout', 'Handshake frame too large',
 };
 
+// The socket of a session closes in the background, maybe after the next one
+// to that device opened, and Flit refuses a second connection. So the device
+// gets a moment to notice the end.
+class EndedSessions {
+  static const moment = Duration(milliseconds: 300);
+  final _clock = Stopwatch()..start();
+  final _ended = <String, Duration>{};
+
+  void add(String? address) {
+    if (address != null) _ended[address] = _clock.elapsed;
+  }
+
+  // How long ago the last session with [address] ended.
+  Duration? since(String address) {
+    final ended = _ended[address];
+    return ended == null ? null : _clock.elapsed - ended;
+  }
+
+  // Before the next connection to [address].
+  Future<void> noticed(String address) async {
+    final since = this.since(address);
+    if (since != null && since < moment) await Future<void>.delayed(moment - since);
+  }
+}
+
 extension SessionFlow on MostHomeState {
   // Settings → Security → "New identity key": a new key, and no device is
   // trusted any more (trust.dart).
@@ -40,9 +65,11 @@ extension SessionFlow on MostHomeState {
     partedFrom = parted;
     leaveSession();
     sendOnConnect = null;
+    tapped = null;
     // The field first: closing ends the reading of this session at once, and
     // that must not look like the other side leaving.
     final link = connection;
+    endedSessions.add(linkedAddress);
     connection = null;
     link?.destroy();
   }
@@ -137,7 +164,10 @@ extension SessionFlow on MostHomeState {
       final shownAt = codeShownAt;
       if (shownAt != null && !verified) {
         final waited = handshakeClock.elapsedMilliseconds - shownAt;
-        if (codeHeld && waited >= (confirmsItself ? 750 : 200)) update(() => codeHeld = false);
+        if (codeHeld && waited >= (confirmsItself ? 750 : 200)) {
+          hideMessage(); // of the session before: it would lie on the answers
+          update(() => codeHeld = false);
+        }
         if (waited >= 750) {
           codeShownAt = null;
           // Each app tells the user in its own way (Windows: a shell notice;
@@ -179,10 +209,10 @@ extension SessionFlow on MostHomeState {
       if (checking != null) await checking;
       if (!active()) return;
       final known = trust.find(peer.key);
-      // When the files go to several devices (several.dart), a trusted key is
-      // the answer only if it belongs to the chosen one beyond doubt. Any
-      // other has its code compared.
-      final chosen = _turn, peerName = sessionPeerName(peerAddress);
+      // For a device chosen from the list (several.dart), a trusted key is the
+      // answer only if it belongs to that device beyond doubt. Any other has
+      // its code compared.
+      final chosen = _chosen, peerName = sessionPeerName(peerAddress);
       final taken = trust.impersonates(peerName, peer.key);
       peerIdentity = peer;
       peerTrusted = known != null && (chosen == null || _isChosen(chosen, peer.key));
@@ -291,10 +321,10 @@ extension SessionFlow on MostHomeState {
     }
   }
 
-  // What the other device is called: the chosen one while the files go to
-  // several, else the one with that address on the list.
+  // What the other device is called: as it stood on the list when it was
+  // chosen there, else the one with that address.
   String sessionPeerName(String address) {
-    final chosen = _turn;
+    final chosen = _chosen;
     if (chosen != null) return chosen.look.name;
     for (final peer in peers.values) {
       if (peer.$2 == address) return peer.$1;

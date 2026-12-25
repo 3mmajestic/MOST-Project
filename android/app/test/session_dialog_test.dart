@@ -65,6 +65,10 @@ class _PhoneState extends MostHomeState {
       connection = client;
       verificationCode = codeReady ? _code : null;
       approval.local = approval.remote = approved;
+      if (approved) { // whose session it is
+        peerIdentity = PeerIdentity('AAAA', 'A1B2 C3D4 E5F6 0718 9A0B');
+        sessionName = sessionPeer.name;
+      }
       sendFrame = (message) async => sent.add(message['type'] as String);
       approveSession = () async {
         accepts++;
