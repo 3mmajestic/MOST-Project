@@ -80,7 +80,7 @@ Numer build zawsze rośnie. Istniejące wydanie nie jest nadpisywane.
 
 - `check.yml`: analiza i testy obu aplikacji po pushu na gałąź, tylko przy zmianach w `android/`, `windows/`, `shared/` lub w nim samym. `[snap]` w opisie commita dodaje zrzuty ekranu do logu.
 - `windows.yml` i `android.yml`: pełny build po zmianach na `main` w folderze danej platformy, w `shared/` lub w samym workflow. Publikują tylko podpisaną paczkę z nowym tagiem, jako pre-release.
-- `ios.yml`: analiza, testy w symulatorze i niepodpisana paczka prototypu po pushu na gałąź `claude/ios-…` albo ręcznie. Nic nie publikuje i nie używa kluczy.
+- `ios.yml`: analiza, testy w symulatorze i niepodpisana paczka prototypu po pushu na gałąź `claude/ios-…` albo ręcznie. Nic nie publikuje i nie używa kluczy. Gdy GitHub nie ma wolnego Maca, te same kroki robi `codemagic.yaml` na codemagic.io, tylko ręcznie. Zmieniaj oba pliki razem.
 - `linux.yml`: build, testy i instalacja paczki na pięciu systemach po pushu na każdą gałąź. Klucz podpisu widzi tylko zadanie `publish` na `main`.
 - Uruchomione ręcznie z gałęzi `windows.yml` i `android.yml` nie publikują, ale mają dostęp do kluczy podpisu.
 - Akcje są przypięte do commitów, z `persist-credentials: false`. Tak zostaw.
