@@ -15,11 +15,11 @@ void main() {
       addTearDown(tester.view.reset);
       var accepted = 0, quit = 0;
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: RiskNotice(
-        english: english, version: '9.9.9-dev',
+        english: english, version: '9.9.9-beta',
         onAccept: () => accepted++, onQuit: () => quit++,
       ))));
-      expect(find.text(english ? 'Development build' : 'Wersja rozwojowa'), findsOneWidget);
-      expect(find.textContaining('9.9.9-dev'), findsOneWidget);
+      expect(find.text(english ? 'Beta version' : 'Wersja beta'), findsOneWidget);
+      expect(find.textContaining('9.9.9-beta'), findsOneWidget);
       expect(find.textContaining(english ? 'the author is not liable' : 'autor nie ponosi odpowiedzialności'), findsOneWidget);
       expect(tester.takeException(), isNull);
       expect(find.text(english ? 'Close' : 'Zamknij'), findsOneWidget);

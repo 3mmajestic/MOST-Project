@@ -36,6 +36,13 @@ void main() {
     expect(pickUpdate({'message': 'rate limited'}, 1), isNull);
   });
 
+  test('A beta and a version without a suffix follow the development builds', () {
+    final beta = [release('android-0.4.0-beta-b53'), release('android-0.3.40-dev-b52')];
+    expect(pickUpdate(beta, 52)!.version, '0.4.0-beta');
+    expect(pickUpdate(beta, 53), isNull);
+    expect(pickUpdate([release('android-1.0.0-b60'), ...beta], 53)!.version, '1.0.0');
+  });
+
   test('Unexpected releases and assets are skipped', () {
     for (final bad in [
       release('android-0.3.9-dev-b25', draft: true),

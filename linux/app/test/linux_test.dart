@@ -93,6 +93,9 @@ void main() {
       _release('linux-0.1.0-dev-b1', 'MOST-Linux-0.1.0-dev-b1-amd64.deb'),
     ];
     expect(pickLinuxRelease(good, 1), (version: '0.1.2-dev', build: 3));
+    final beta = [_release('linux-0.4.0-beta-b5', 'MOST-Linux-0.4.0-beta-b5-amd64.deb'), ...good];
+    expect(pickLinuxRelease(beta, 4), (version: '0.4.0-beta', build: 5));
+    expect(pickLinuxRelease(beta, 5), isNull);
     expect(pickLinuxRelease(good, 3), isNull);
     for (final bad in <Object?>[
       _release('linux-0.1.2-dev-b3', 'MOST-Linux-0.1.2-dev-b3-amd64.deb', draft: true),

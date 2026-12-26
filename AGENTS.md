@@ -7,7 +7,7 @@ Te zasady obowiązują każdego agenta, który zmienia to repozytorium. Do wła�
 ## Zgoda właściciela
 
 - Bez jego wyraźnej zgody: żadnego merge, publikacji wersji ani zmian na `main`.
-- **Merge do `main` z podbitą wersją publikuje wydanie**, a CI usuwa wtedy wydania danej platformy starsze niż pięć najnowszych, razem z tagami. W prośbie o zgodę napisz wprost, co merge uruchomi.
+- **Merge do `main` z podbitą wersją publikuje wydanie**. CI nie usuwa starych wydań. W prośbie o zgodę napisz wprost, co merge uruchomi.
 - Przed kodem przedstaw plan i uzyskaj zgodę: szyfrowanie, protokół, aktualizator, klucze (także `updatePublicKey`), `.github/workflows`, duże zmiany architektury, nowe platformy.
 - iOS i instalator Windows tylko na prośbę właściciela.
 
@@ -70,16 +70,16 @@ Nowe pola protokołu są opcjonalne i ogłaszane flagą. Starsza wersja nie moż
 | Co | Gdzie |
 | --- | --- |
 | Windows | `appVersion` i `appBuild` w `windows/app/lib/main.dart` |
-| Android | `appVersion` w `android/app/lib/main.dart` oraz `version: x.y.z-dev+N` w `android/app/pubspec.yaml` |
+| Android | `appVersion` w `android/app/lib/main.dart` oraz `version: x.y.z-beta+N` w `android/app/pubspec.yaml` |
 | Linux | `linuxVersion` i `linuxBuild` w `windows/app/lib/linux.dart` |
 | Opisy | `news.dart` obu aplikacji, `linuxChangelog` w `linux.dart`, `windows/CHANGELOG.md`, `linux/CHANGELOG.md`, README po polsku i angielsku |
 
-Numer build zawsze rośnie. Istniejące wydanie nie jest nadpisywane.
+Numer wersji jest wspólny dla Windows, Androida i Linuksa, a numer build każda platforma ma swój i zawsze rośnie. Dopisek po numerze to same małe litery i cyfry bez kropki (`-beta`, `-beta2`), bo innego aktualizatory nie rozpoznają. Istniejące wydanie nie jest nadpisywane.
 
 ## CI
 
 - `check.yml`: analiza i testy obu aplikacji po pushu na gałąź, tylko przy zmianach w `android/`, `windows/`, `shared/` lub w nim samym. `[snap]` w opisie commita dodaje zrzuty ekranu do logu.
-- `windows.yml` i `android.yml`: pełny build po zmianach na `main` w folderze danej platformy, w `shared/` lub w samym workflow. Publikują tylko podpisaną paczkę z nowym tagiem, jako pre-release.
+- `windows.yml` i `android.yml`: pełny build po zmianach na `main` w folderze danej platformy, w `shared/` lub w samym workflow. Publikują tylko podpisaną paczkę z nowym tagiem, jako pre-release. Starych wydań nie kasują.
 - `linux.yml`: build, testy i instalacja paczki na pięciu systemach po pushu na każdą gałąź. Klucz podpisu widzi tylko zadanie `publish` na `main`.
 - Uruchomione ręcznie z gałęzi nie publikują, ale mają dostęp do kluczy podpisu.
 - Akcje są przypięte do commitów, z `persist-credentials: false`. Tak zostaw.

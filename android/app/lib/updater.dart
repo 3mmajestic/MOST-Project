@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-// Development updates are published as pre-releases of the public
+// Beta updates are published as pre-releases of the public
 // MOST-Project repository (until 0.1.28 / 0.3.30: MOST-Website). MOST asks GitHub for the release list only when
 // the user checks for updates or enables the startup check. Android installs
 // an update only if the APK carries the same signing key as this app.
@@ -214,7 +214,7 @@ extension _Updates on MostHomeState {
     final size = next == null ? '' : sizeLabel(next.size);
     final label = next == null ? '' : '${next.version} (build ${next.build})';
     return switch (u.phase) {
-      UpdatePhase.idle => tr('Wersje testowe z GitHuba (MOST-Project).', 'Test builds from GitHub (MOST-Project).'),
+      UpdatePhase.idle => tr('Wersje beta z GitHuba (MOST-Project).', 'Beta versions from GitHub (MOST-Project).'),
       UpdatePhase.checking => tr('Sprawdzanie…', 'Checking…'),
       UpdatePhase.current => tr('Masz najnowszą wersję.', 'You have the latest version.'),
       UpdatePhase.available => tr('Dostępna $label · $size', '$label is available · $size'),

@@ -1,5 +1,11 @@
 # Historia zmian Flit dla Linuksa
 
+## 0.4.0-beta · b5 · 26.12.2026
+
+- Pierwsza beta. Numer wersji jest wspólny dla Windows, Androida i Linuksa; numery build zostają osobne.
+- Ostrzeżenie przy starcie mówi „Wersja beta”. Nadal nie ma niezależnego audytu bezpieczeństwa.
+- Szyfrowanie, parowanie i protokół transferu bez zmian.
+
 ## 0.1.3-dev · b4 · 25.12.2026
 
 - Wysyłanie do kilku urządzeń (`several.dart`): zaznaczone urządzenia dostają te same pliki i tekst po kolei, każde w zwykłym połączeniu, z własnym sprawdzeniem klucza albo kodu i według własnych ustawień odbioru. Odbiorcy nie potrzebują nowej wersji. „Ponów nieudane” wysyła tylko to, czego dane urządzenie nie potwierdziło. Na końcu jest jedno powiadomienie.
