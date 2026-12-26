@@ -155,9 +155,9 @@ Future<void> main() async {
 const maxFileBytes = 0x1fffffffffffff;
 const chunkBytes = 16 * 1024;
 // The Linux app has numbers of its own (linux.dart).
-const appVersion = '0.1.37-dev';
+const appVersion = '0.4.0-beta';
 // Build number of this version. CI builds and publishes with it.
-const appBuild = 52;
+const appBuild = 53;
 
 bool validTransferName(String name) =>
     name.isNotEmpty &&

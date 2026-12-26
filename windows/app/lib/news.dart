@@ -14,6 +14,12 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.4.0-beta', '26.12.2026', [
+    ('Flit na Windows, Androidzie i Linuksie ma teraz wspólny numer wersji beta. Numery kompilacji mogą się różnić.',
+      'Flit now shares one beta version number across Windows, Android and Linux. Build numbers may differ.'),
+    ('Nadal testujemy aplikację. Zachowaj kopie plików i nie przesyłaj poufnych danych.',
+      'Testing is still in progress. Keep copies of your files and avoid sending sensitive data.'),
+  ]),
   ChangeEntry('0.1.37-dev', '25.12.2026', [
     ('Wysyłanie do kilku urządzeń: zaznacz kółko na każdym z nich, a te same pliki i tekst pójdą do nich po kolei. Flit za każdym razem sprawdza klucz albo prosi o porównanie kodu. „Ponów nieudane” wysyła jeszcze raz tylko tam, gdzie nie ma potwierdzenia, że wszystko doszło. Odbiorcy nie muszą mieć nowej wersji.',
       'Sending to several devices: select the circle on each of them, and the same files and text go to them one after another. Flit checks the key or asks you to compare the code every time. “Try the rest again” sends only where there is no confirmation that everything arrived. The recipients do not need the new version.'),
@@ -343,8 +349,8 @@ extension _News on MostHomeState {
     const SizedBox(height: 10),
     ],
     card([
-      quiet(tr('Wersja rozwojowa bez niezależnego audytu bezpieczeństwa. Testuj na plikach bez poufnych danych.',
-        'Development build without an independent security audit. Test with non-sensitive files.')),
+      quiet(tr('Wersja beta bez niezależnego audytu bezpieczeństwa. Testuj na plikach bez poufnych danych.',
+        'Beta version without an independent security audit. Test with non-sensitive files.')),
       // Only after an update, like on Android; not when opened from About.
       if (!newsFromAbout) CheckboxListTile(
         key: const ValueKey('news-never'),

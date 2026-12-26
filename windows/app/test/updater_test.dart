@@ -29,6 +29,22 @@ Map<String, Object?> release(String tag, {bool draft = false, bool signature = t
 }
 
 void main() {
+  test('Windows build 52 accepts the beta build 53 and its matching manifest', () {
+    final releases = [
+      release('windows-0.1.37-dev-b52'),
+      release('windows-0.4.0-beta-b53')..['prerelease'] = true,
+    ];
+    final target = pickUpdate(releases, 52)!;
+    expect(target.version, '0.4.0-beta');
+    expect(target.build, 53);
+    expect(pickUpdate(releases, 53), isNull);
+    const manifest = 'product=MOST-Windows\nversion=0.4.0-beta\nbuild=53\n'
+        'file=MOST-Windows-0.4.0-beta-b53.zip\n'
+        'sha256=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n';
+    expect(checkReleaseManifest(manifest, target), 'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=');
+    expect(checkReleaseManifest(manifest.replaceFirst('version=0.4.0-beta', 'version=0.4.0'), target), isNull);
+  });
+
   test('Picks the newest Windows build above the installed one', () {
     final picked = pickUpdate([
       release('windows-0.1.8-dev-b23'),
