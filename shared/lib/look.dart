@@ -108,6 +108,7 @@ enum Glyph {
   pause('M9 6v12M15 6v12'),
   play('M8 5l11 7-11 7z'),
   lock('M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3'),
+  share('M12 14V3M8 7l4-4 4 4M7 10H5v11h14V10h-2'),
   minimize('M5 12h14'),
   square('M6 6h12v12H6z');
 

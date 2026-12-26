@@ -270,7 +270,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   final sentFiles = <TransferEntry, PlatformFile>{};
   // Private copies of chosen files made since the start (phone_copies.dart).
   final copies = <String>{};
-  late bool ownsCopies = Platform.isAndroid && widget.live;
+  late bool ownsCopies = (Platform.isAndroid || onIphone) && widget.live;
   Timer? purgeTimer;
   final phones = <String,PhoneProfile>{};
   String hardwareModel = '';
@@ -301,7 +301,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     if (widget.live && (Platform.isAndroid || onIphone)) {
       try {
         final hardware = await androidChannel.invokeMapMethod<String,String>('hardwareModel');
-        hardwareModel = PhoneProfile.hardware(hardware?['brand'],hardware?['model']);
+        hardwareModel = onIphone ? iphoneModel(hardware?['model'])
+            : PhoneProfile.hardware(hardware?['brand'],hardware?['model']);
       } catch (_) { /* A manual model can still be entered. */ }
     }
     profile = PhoneProfile(hardwareModel);
@@ -336,7 +337,11 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   bool get androidTransfers => Platform.isAndroid;
   // Only on iPhone (ios_support.dart).
   int iosBeat = 0;
-  bool iosResume = false;
+  bool iosResume = false, iosRestarting = false, iosAsking = false;
+  // The last received file or group, for the share menu, and the place of
+  // the last file in it.
+  final receivedPaths = <String>[];
+  ({Socket client, int index, int count})? receivedLast;
   // Changes for each validated offer, including retries with the same name.
   int offerSerial = 0;
   ServerSocket? connectionServer;
@@ -379,7 +384,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       setState(() => connectionStatus = 'TCP gotowe · port 45874');
     } catch (e) {
       if (mounted && generation == connectionGeneration) {
-        setState(() => connectionStatus = portInUse(e) ? 'Port połączeń jest zajęty przez poprzednie uruchomienie Flit. Zamknij Flit przyciskiem Wstecz i otwórz ponownie.' : 'Błąd portu TCP: $e');
+        setState(() => connectionStatus = !portInUse(e) ? 'Błąd portu TCP: $e'
+            : onIphone ? 'Port połączeń jest zajęty. Zamknij Flit na liście aplikacji i otwórz ponownie.'
+            : 'Port połączeń jest zajęty przez poprzednie uruchomienie Flit. Zamknij Flit przyciskiem Wstecz i otwórz ponownie.');
       }
     }
   }
@@ -567,13 +574,17 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   String get folderWord => onIphone ? tr('Zdjęcia', 'Photos') : 'Folder';
   Glyph get folderGlyph => onIphone ? Glyph.photo : Glyph.folder;
   // [more] as in [pick].
-  Future<void> pickFolder({bool more = false}) => onIphone ? pickPhotos() : folderAction('zipFolder');
+  Future<void> pickFolder({bool more = false}) => onIphone ? iosPick(photos: true) : folderAction('zipFolder');
   Widget dropZone({required Widget child, String? peer, bool session = false}) => child;
   String get deviceHint => '';
   // A system dialog for the folder is open while an accepted file starts.
   bool get asksFolder => !androidTransfers && !onIphone && consent == null;
-  VoidCallback? get openSaved => null;
-  String get savedWhere => onIphone ? tr('Plik jest w aplikacji Pliki, w folderze Flit.', 'The file is in the Files app, in the Flit folder.')
+  // What can be done with a received file: the words, the icon, the action.
+  (String, Glyph, VoidCallback)? get savedAction => receivedPaths.isEmpty ? null
+      : (tr('Udostępnij lub zapisz', 'Share or save'), Glyph.share, () => unawaited(iosShare()));
+  // Opens the system settings when they stand in the way (iPhone only).
+  VoidCallback? get networkFix => discoveryStatus == iosNetworkDenied ? iosSettings : null;
+  String get savedWhere => onIphone ? iosSavedWhere
       : folderLabel.isEmpty || folderMissing ? tr('Plik jest tam, gdzie go zapisano.', 'The file is where you saved it.')
       : tr('Zapisano w: $folderLabel', 'Saved to: $folderLabel');
   String get receiveWhere => onIphone ? tr('Trafi do folderu Flit w aplikacji Pliki.', 'Goes to the Flit folder in the Files app.')
@@ -596,6 +607,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     if (on) {
       unawaited(startDiscovery());
     } else {
+      iosResume = false;
       stopDiscovery();
     }
   }
@@ -635,18 +647,34 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     return folderMissing ? null : await receiveFolder();
   }
   bool get hasReadyFolder => onIphone || folderLabel.isNotEmpty;
-  String stagingFolder(String chosen) => androidTransfers ? Directory.systemTemp.path : chosen;
+  String stagingFolder(String chosen) => androidTransfers ? Directory.systemTemp.path : onIphone ? iosParts : chosen;
   Future<void> saveIncoming(IncomingFile buffer, Socket client, String name,
       Future<void> Function(String path, {bool marked}) saved) async {
     bool active() => mounted && identical(connection, client);
     final hash = incomingHash!, size = transferTotal;
     if (!androidTransfers) {
+      final index = incomingIndex, count = incomingCount;
       await buffer.save(
         destination: Directory(destination!),
         name: name,
         expectedHash: hash,
         active: active,
-        onSaved: (file) => saved(file.path),
+        // On iPhone into the Flit folder itself, not a folder for each file.
+        flat: onIphone,
+        onSaved: (file) {
+          if (onIphone) {
+            // Together only with earlier files of the same group: another
+            // device or a new group starts the list anew.
+            final last = receivedLast;
+            if (last == null || !identical(last.client, client) || last.count != count ||
+                index <= last.index) {
+              receivedPaths.clear();
+            }
+            receivedLast = (client: client, index: index, count: count);
+            receivedPaths.add(file.path);
+          }
+          return saved(file.path);
+        },
       );
       return;
     }
@@ -734,7 +762,11 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
         if (!delivering) error(connectionStatus);
       }
     } finally {
-      if (mounted && generation == connectionGeneration) setState(() => connecting = false);
+      if (mounted && generation == connectionGeneration) {
+        setState(() => connecting = false);
+        // Put off while connecting; after a success the end of the session does it.
+        if (iosResume && appVisible) unawaited(Future<void>(iosRestart));
+      }
     }
   }
   // [parted]: see endSession.
@@ -754,6 +786,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       }
     }
     stopEnded(reason);
+    // The ports may be dead after a break in the background (ios_support.dart).
+    if (iosResume && appVisible) unawaited(Future<void>(iosRestart));
   }
   void closeConnectionTransport() {
     endSession(partedFrom);
@@ -896,10 +930,17 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
           networkLog('UDP $stage: $e');
         });
       }
-    } finally { if (mounted) setState(() => starting = false); }
+    } finally {
+      if (mounted) {
+        setState(() => starting = false);
+        // The app was away during the start (ios_support.dart).
+        if (iosResume && appVisible) unawaited(iosRestart());
+      }
+    }
   }
-  String udpProblem(Object e, String other) => portInUse(e)
-    ? 'Port wykrywania jest zajęty przez poprzednie uruchomienie Flit. Zamknij Flit przyciskiem Wstecz i otwórz ponownie.' : other;
+  String udpProblem(Object e, String other) => !portInUse(e) ? other
+    : onIphone ? 'Port wykrywania jest zajęty. Zamknij Flit na liście aplikacji i otwórz ponownie.'
+    : 'Port wykrywania jest zajęty przez poprzednie uruchomienie Flit. Zamknij Flit przyciskiem Wstecz i otwórz ponownie.';
   void announce() {
     final s = socket;
     if (s == null || !mounted) return;
@@ -1008,8 +1049,8 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
     }
   }
 
-  void stopDiscovery() {
-    sayGoodbye();
+  void stopDiscovery({bool quiet = false}) {
+    if (!quiet) sayGoodbye();
     _knownAddresses = null;
     noAddress = false;
     closeConnectionTransport();
@@ -1052,7 +1093,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       if (!mounted) return;
       await loadProfile(prefs);
       if (!mounted) return;
-      savedName = prefs.getString('deviceName') ?? Platform.localHostname;
+      // The host name of an iPhone says nothing.
+      savedName = prefs.getString('deviceName') ??
+          (onIphone && hardwareModel.isNotEmpty ? hardwareModel : Platform.localHostname);
       name.text = savedName;
       appearance = prefs.getString('appearance') ?? 'dark';
       // A new installation follows the phone; one from before 0.3.32 keeps
@@ -1091,8 +1134,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
       // Loaded early: the QR code carries the identity key.
       if (widget.live) unawaited(identities.identity.then((_) => update(() {})));
       // Leftovers of a crash or a forced close in MOST's private folder.
-      if (widget.live && androidTransfers) {
-        unawaited(removeOrphanParts(Directory.systemTemp, partials).catchError((Object _) => 0));
+      if (widget.live && (androidTransfers || onIphone)) {
+        unawaited(removeOrphanParts(onIphone ? Directory(iosParts) : Directory.systemTemp, partials)
+            .catchError((Object _) => 0));
       }
       welcome = widget.live && !(prefs.getBool('onboarded') ?? false);
       showNews = widget.live && !welcome && prefs.getString('newsSeen') != appVersion;
@@ -1113,7 +1157,9 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
         update(trimHistory);
         unawaited(cleanPartials());
       });
-      if (Platform.isAndroid) {
+      if (onIphone) {
+        await importShared();
+      } else if (Platform.isAndroid) {
         try {
           folderLabel = await androidChannel.invokeMethod<String>('folderLabel') ?? '';
           await importShared();
@@ -1191,6 +1237,7 @@ class MostHomeState extends State<MostHome> with WidgetsBindingObserver {
   // [more]: during a transfer, for the next one.
   Future<void> pick({bool more = false}) async {
     if (picking || (!more && transferPhase != 'idle')) return;
+    if (onIphone) return iosPick(photos: false);
     setState(() => picking = true);
     try {
       final result = await FilePicker.platform.pickFiles(allowMultiple: true, withData: false, withReadStream: Platform.isAndroid);

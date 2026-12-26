@@ -86,6 +86,13 @@ void _linked(MostHomeState s) {
   s.sentFiles[s.recent.first] = PlatformFile(name: 'wakacje.zip', path: '/x', size: 1);
 }
 
+// The same screens on an iPhone.
+void Function(MostHomeState s) _iphone(void Function(MostHomeState s) setup) => (s) {
+  iphoneForTests = '/x';
+  addTearDown(() => iphoneForTests = null);
+  setup(s);
+};
+
 // The same files for three devices. The first has them all and the second is
 // getting them; [over]: the last one did not want them.
 void _several(MostHomeState s, {bool over = false, bool code = false}) {
@@ -315,6 +322,22 @@ void main() {
     '56_code_other_name': (phone, (s) => _doubt(s, ['Telefon służbowy'])),
     '57_code_same_name': (phone, (s) => _doubt(s, ['Pixel 9', 'Pixel 9'])),
     '58_code_taken_small': (const Size(320, 568), (s) => _doubt(s, ['Telefon służbowy', 'Pixel 9'], warning: true)),
+    '59_iphone_start': (phone, _iphone((s) { _nearby(s); _files(s); })),
+    '60_iphone_blocked': (phone, _iphone((s) {
+      s.socket = _Udp();
+      s.addresses = ['192.168.1.112'];
+      s.discoveryStatus = iosNetworkDenied;
+    })),
+    '61_iphone_received': (phone, _iphone((s) {
+      _linked(s);
+      s.page = 'transfer';
+      s.incomingName = 'IMG_4127.HEIC';
+      s.receivedPaths.add(s.lastSavedPath = '/x/Documents/IMG_4127 (2).HEIC');
+      s.transferPhase = 'done';
+      s.transferTotal = s.transferBytes = 3145728;
+    })),
+    '62_iphone_settings': (const Size(412, 2300), _iphone((s) => s.page = 'settings')),
+    '63_iphone_security': (const Size(412, 1500), _iphone((s) => s.page = 'security')),
     '32_transferdiag': (const Size(412, 1300), (s) {
       s.page = 'transferdiag';
       s.transferDiag.records.add(TransferRecord(sent: false, size: 1326291000, at: DateTime(2026, 12, 17))

@@ -115,6 +115,10 @@ class _TextComposerState extends State<TextComposer> {
     final text = controller.text;
     final tooLong = text.trim().isNotEmpty && !fitsSharedText(text);
     final peer = widget.peerName;
+    // Above the keyboard of a phone the field is lower, so that the buttons
+    // stay in sight. The rest of the window takes about 340, a line about 24.
+    final room = MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom - 340;
+    final lines = (room / 24).floor().clamp(2, 10);
     return _TextPanel(children: [
       _textHeader(context, t('Wyślij tekst', 'Send text'), peer == null
         ? t('Za chwilę wybierzesz urządzenie.', 'You choose the device next.')
@@ -124,8 +128,8 @@ class _TextComposerState extends State<TextComposer> {
         key: const ValueKey('text-compose'),
         controller: controller,
         autofocus: true,
-        minLines: 4,
-        maxLines: 10,
+        minLines: lines < 4 ? lines : 4,
+        maxLines: lines,
         keyboardType: TextInputType.multiline,
         onChanged: (_) => setState(() {}),
         decoration: InputDecoration(

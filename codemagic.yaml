@@ -1,0 +1,99 @@
+# The iPhone prototype on codemagic.io: the same steps as
+# .github/workflows/ios.yml, for the time when GitHub has no free Mac.
+# Change both together. Builds start only by hand, because the free minutes are
+# few. No keys, no signing, nothing is published.
+workflows:
+  ios:
+    name: Flit for iPhone (unsigned)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      flutter: 3.32.8
+      xcode: 16.4
+      cocoapods: default
+    scripts:
+      - name: Generate the iOS scaffold
+        working_directory: ios
+        script: |
+          #!/bin/bash
+          set -eo pipefail
+          flutter create --platforms=ios --project-name most --org pl.majestic --no-pub generated
+          rm -rf generated/test
+          cp app/pubspec.yaml generated/pubspec.yaml
+          cat ../shared/fonts/fonts.yaml >> generated/pubspec.yaml
+          mkdir -p generated/fonts generated/logs
+          cp ../shared/fonts/*.ttf ../shared/fonts/*.txt generated/fonts/
+          cp ../android/app/analysis_options.yaml generated/analysis_options.yaml
+          cp ../android/app/lib/*.dart ../shared/lib/*.dart generated/lib/
+          cp -R app/integration_test generated/integration_test
+          cp app/AppDelegate.swift generated/ios/Runner/AppDelegate.swift
+          plist=generated/ios/Runner/Info.plist
+          set_key() { /usr/libexec/PlistBuddy -c "Delete :$1" "$plist" 2>/dev/null || true; /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "$plist"; }
+          set_key CFBundleDisplayName string Flit
+          set_key NSLocalNetworkUsageDescription string "Flit wysyła i odbiera pliki bezpośrednio między Twoimi urządzeniami w tej samej sieci Wi-Fi."
+          set_key NSCameraUsageDescription string "Aparat skanuje kod QR z drugiego urządzenia."
+          set_key NSPhotoLibraryUsageDescription string "Wybierasz zdjęcia i filmy do wysłania."
+          set_key UIFileSharingEnabled bool true
+          set_key LSSupportsOpeningDocumentsInPlace bool true
+          set_key NSPhotoLibraryAddUsageDescription string "Flit zapisuje w Zdjęciach odebrane zdjęcia i filmy, gdy wybierzesz to w menu udostępniania."
+          # "Open in Flit" for any file.
+          for entry in ":CFBundleDocumentTypes array" ":CFBundleDocumentTypes:0 dict" \
+            ":CFBundleDocumentTypes:0:CFBundleTypeName string File" ":CFBundleDocumentTypes:0:CFBundleTypeRole string Viewer" \
+            ":CFBundleDocumentTypes:0:LSHandlerRank string Alternate" ":CFBundleDocumentTypes:0:LSItemContentTypes array" \
+            ":CFBundleDocumentTypes:0:LSItemContentTypes:0 string public.data"; do
+            /usr/libexec/PlistBuddy -c "Add $entry" "$plist"
+          done
+          # CryptoKit and the packages need a newer iOS than Flutter's default.
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/' generated/ios/Runner.xcodeproj/project.pbxproj
+          sed "s/^# *platform :ios.*/platform :ios, '15.0'/" "$FLUTTER_ROOT/packages/flutter_tools/templates/cocoapods/Podfile-ios-swift" > generated/ios/Podfile
+          grep -q "^platform :ios, '15.0'" generated/ios/Podfile
+          cd generated/ios/Runner/Assets.xcassets/AppIcon.appiconset
+          for f in *.png; do
+            size=$(sips -g pixelWidth "$f" | awk '/pixelWidth/{print $2}')
+            sips -z "$size" "$size" "$CM_BUILD_DIR/ios/app/icon.png" --out "$f" > /dev/null
+          done
+      - name: Dependencies
+        working_directory: ios/generated
+        script: |
+          #!/bin/bash
+          set -eo pipefail
+          flutter pub get
+      - name: Analyze
+        working_directory: ios/generated
+        script: |
+          #!/bin/bash
+          set -eo pipefail
+          flutter analyze
+      # Before the simulator: a mistake in Swift shows up here, early.
+      - name: Build the unsigned app for iPhone
+        working_directory: ios/generated
+        script: |
+          #!/bin/bash
+          set -eo pipefail
+          flutter build ios --release --no-codesign 2>&1 | tee logs/build.log
+          mkdir -p Payload && cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry MOST-iOS-unsigned.ipa Payload
+          ls -lh MOST-iOS-unsigned.ipa
+      - name: Test in the iPhone simulator
+        working_directory: ios/generated
+        script: |
+          #!/bin/bash
+          set -eo pipefail
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k in sorted(d) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone")][-1])')
+          echo "SIMULATOR=$device" >> "$CM_ENV"
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device"
+          flutter test integration_test/ios_test.dart -d "$device" --timeout 5m 2>&1 | tee logs/simulator.log
+      - name: Screenshot of the running app
+        working_directory: ios/generated
+        script: |
+          #!/bin/bash
+          set -eo pipefail
+          flutter build ios --simulator --debug
+          xcrun simctl install "$SIMULATOR" build/ios/iphonesimulator/Runner.app
+          xcrun simctl launch "$SIMULATOR" pl.majestic.most
+          sleep 20
+          xcrun simctl io "$SIMULATOR" screenshot --type=jpeg logs/start.jpg
+    artifacts:
+      - ios/generated/MOST-iOS-unsigned.ipa
+      - ios/generated/logs/*

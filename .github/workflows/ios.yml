@@ -1,11 +1,15 @@
 name: MOST iOS prototype
-# On hold: started by hand only (Actions > MOST iOS prototype > Run workflow).
+# Starts by itself after a push to a claude/ios-… branch, or by hand
+# (Actions > MOST iOS prototype > Run workflow). It publishes nothing.
 on:
+  push:
+    branches: ['claude/ios-**']
+    paths: ['ios/**', 'android/app/lib/**', 'shared/**', '.github/workflows/ios.yml']
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS runner (another one when macos-15 is busy)
-        default: macos-15
+        description: macOS runner (another one when this one is busy)
+        default: macos-15-intel
 permissions:
   contents: read
 concurrency:
@@ -13,7 +17,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: ${{ inputs.runner || 'macos-15' }}
+    # An Intel Mac: GitHub is short of Apple silicon ones, and jobs for them
+    # waited for hours or were never picked up.
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 60
     # The iPhone app is the mobile app of android/app/lib with shared/lib and
     # its own native side in ios/app.
@@ -49,9 +55,17 @@ jobs:
           set_key NSPhotoLibraryUsageDescription string "Wybierasz zdjęcia i filmy do wysłania."
           set_key UIFileSharingEnabled bool true
           set_key LSSupportsOpeningDocumentsInPlace bool true
+          set_key NSPhotoLibraryAddUsageDescription string "Flit zapisuje w Zdjęciach odebrane zdjęcia i filmy, gdy wybierzesz to w menu udostępniania."
+          # "Open in Flit" for any file.
+          for entry in ":CFBundleDocumentTypes array" ":CFBundleDocumentTypes:0 dict" \
+            ":CFBundleDocumentTypes:0:CFBundleTypeName string File" ":CFBundleDocumentTypes:0:CFBundleTypeRole string Viewer" \
+            ":CFBundleDocumentTypes:0:LSHandlerRank string Alternate" ":CFBundleDocumentTypes:0:LSItemContentTypes array" \
+            ":CFBundleDocumentTypes:0:LSItemContentTypes:0 string public.data"; do
+            /usr/libexec/PlistBuddy -c "Add $entry" "$plist"
+          done
           # CryptoKit and the packages need a newer iOS than Flutter's default.
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/' generated/ios/Runner.xcodeproj/project.pbxproj
-          sed "s/^# *platform :ios.*/platform :ios, '15.0'/" "$FLUTTER_ROOT/packages/flutter_tools/templates/cocoapods/Podfile-ios" > generated/ios/Podfile
+          sed "s/^# *platform :ios.*/platform :ios, '15.0'/" "$FLUTTER_ROOT/packages/flutter_tools/templates/cocoapods/Podfile-ios-swift" > generated/ios/Podfile
           grep -q "^platform :ios, '15.0'" generated/ios/Podfile
           cd generated/ios/Runner/Assets.xcassets/AppIcon.appiconset
           for f in *.png; do

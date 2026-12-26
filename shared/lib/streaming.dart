@@ -176,47 +176,72 @@ class _PartialFile {
     _writer = null;
   }
 
-  // [flat]: straight into the chosen folder instead of a folder of its own.
-  Future<File> publish(String name, bool Function() active, {bool flat = false}) {
-    final result = _publish(name, active, flat);
+  // [into]: straight into this folder instead of a folder of its own.
+  Future<File> publish(String name, bool Function() active, {Directory? into}) {
+    final result = _publish(name, active, into);
     _pending = result.then<void>((_) {}, onError: (Object _) {});
     return result;
   }
 
-  Future<File> _publish(String name, bool Function() active, bool flat) async {
+  Future<File> _publish(String name, bool Function() active, Directory? into) async {
     final folder = _directory!;
     if (!active() || _cleanup != null) throw const FormatException('Cancelled');
     if (name == '.most-part') {
       _committed = true;
       return file!;
     }
-    var result = flat ? await _reserve(name) : null;
+    var result = into == null ? null : await _reserve(name, into);
     final beside = result != null;
+    // A folder of its own is the staging folder, or a new one when staging
+    // happens where the user would not look for the file.
+    Directory? own;
     if (result == null) {
-      // Reserve the final name exclusively in our fresh per-transfer directory.
-      result = File('${folder.path}${Platform.pathSeparator}$name');
-      await result.create(exclusive: true);
+      if (into != null && !sameFolder(into.path, root.path)) own = await into.createTemp('MOST-');
+      // Reserve the final name exclusively in this fresh directory.
+      result = File('${(own ?? folder).path}${Platform.pathSeparator}$name');
+      try {
+        await result.create(exclusive: true);
+      } on FileSystemException {
+        await _removeEmpty(own);
+        rethrow;
+      }
     }
     try {
       if (!active() || _cleanup != null) throw const FormatException('Cancelled');
+      // Another program wrote to the reserved file: it is not ours any more.
+      while (!await _untouched(result!)) {
+        result = beside ? await _reserve(name, into!) : null;
+        if (result == null) throw const FileSystemException('Name taken');
+      }
       await file!.rename(result.path);
       _committed = true;
     } finally {
-      if (!_committed) await result.delete();
+      if (!_committed && result != null) {
+        if (await _untouched(result)) await result.delete();
+        await _removeEmpty(own);
+      }
     }
-    if (beside) {
-      // The staging folder is empty now. Never delete it recursively.
-      try { await folder.delete(); } on FileSystemException { /* Not empty. */ }
-    }
+    // The staging folder is empty now.
+    if (beside || own != null) await _removeEmpty(folder);
     return result;
+  }
+
+  // A reserved file is empty until the received one takes its place.
+  Future<bool> _untouched(File reserved) async {
+    try { return await reserved.length() == 0; } on FileSystemException { return false; }
+  }
+
+  // Never deletes recursively.
+  Future<void> _removeEmpty(Directory? folder) async {
+    try { await folder?.delete(); } on FileSystemException { /* Not empty. */ }
   }
 
   // The final name in the chosen folder itself, "name (2).ext" when it is
   // taken: an existing file is never replaced. Null when nothing could be
   // reserved; the file then stays in a folder of its own.
-  Future<File?> _reserve(String name) async {
+  Future<File?> _reserve(String name, Directory into) async {
     final slash = Platform.pathSeparator;
-    final base = root.path.endsWith(slash) ? root.path : '${root.path}$slash';
+    final base = into.path.endsWith(slash) ? into.path : '${into.path}$slash';
     final dot = name.lastIndexOf('.');
     final stem = dot > 0 ? name.substring(0, dot) : name;
     final ending = dot > 0 ? name.substring(dot) : '';
@@ -461,7 +486,7 @@ class _DigestWorker {
 }
 
 class IncomingFile {
-  IncomingFile(this.size, {Directory? staging, this.binary = false, File? resume}) {
+  IncomingFile(this.size, {Directory? staging, this.binary = false, File? resume}) : _staging = staging {
     if (!validTransferSize(size)) throw const FormatException('Invalid size');
     // Keep the existing fast path for tiny messages. Never allocate a buffer
     // proportional to an untrusted, unbounded offer.
@@ -477,6 +502,7 @@ class IncomingFile {
   final int size;
   final bool binary;
   late final Uint8List bytes;
+  final Directory? _staging;
   int length = 0;
   _PartialFile? _part;
   late final _hash = FileDigest(size: size, fast: true);
@@ -584,14 +610,14 @@ class IncomingFile {
     try {
       await _verify(name, expectedHash);
       if (!active()) return;
-      final part = _part ??= _PartialFile(destination);
+      final part = _part ??= _PartialFile(_staging ?? destination);
       if (size <= memoryThreshold) {
         await part.write(bytes);
         if (!active()) return;
         await part.finish();
       }
       if (!active()) return;
-      final saved = await part.publish(name, active, flat: flat);
+      final saved = await part.publish(name, active, into: flat ? destination : null);
       // The completed file is durable even if the acknowledgement fails.
       await onSaved(saved);
     } finally {

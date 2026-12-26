@@ -331,7 +331,8 @@ extension Screens on MostHomeState {
         if (delivery != null) _severalTile(),
         if (moving) _movingTile(),
         _historyTile(),
-        _discoveryNote(problem),
+        // The large tile already says it.
+        _discoveryNote(shown.isEmpty && networkFix != null ? null : problem),
       ];
       // Under the list, so it is there wherever the list was scrolled to.
       final send = chosen.isEmpty ? null : Padding(padding: EdgeInsets.only(top: gap, bottom: edge), child: ActionTile(
@@ -476,10 +477,15 @@ extension Screens on MostHomeState {
   // At least [height]; more when the letters are large.
   Widget _nobodyTile(double height) {
     final off = socket == null;
+    final fix = off || noNetwork ? null : networkFix;
     final (title, detail) = off
         ? (tr('Nikogo nie widać', 'Nobody in sight'), tr('Włącz widoczność na obu urządzeniach.', 'Turn visibility on on both devices.'))
         : noNetwork
         ? (tr('Brak sieci', 'No network'), tr('Połącz się z Wi-Fi lub inną siecią, a Flit sam zacznie szukać.', 'Connect to Wi-Fi or another network and Flit starts looking.'))
+        : fix != null
+        ? (tr('Sieć jest zablokowana', 'The network is blocked'),
+            tr('iPhone nie wpuszcza Flit do sieci lokalnej, więc nie widać innych urządzeń. W ustawieniach Flit włącz „Sieć lokalna”.',
+              'iPhone keeps Flit out of the local network, so no device can be found. Turn on “Local Network” in the settings of Flit.'))
         : (tr('Rozglądam się…', 'Looking around…'),
             tr('Otwórz Flit na drugim urządzeniu w tej samej sieci.', 'Open Flit on the other device, on the same network.'));
     return PanelTile(key: const ValueKey('nobody'), child: ConstrainedBox(
@@ -488,10 +494,12 @@ extension Screens on MostHomeState {
       mainAxisSize: MainAxisSize.min, children: [
         BigTitle(title, size: 28, weight: FontWeight.w700),
         const SizedBox(height: 6),
-        Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(height: 1.35)),
+        Text(detail, maxLines: fix != null ? 5 : 2, overflow: TextOverflow.ellipsis, style: const TextStyle(height: 1.35)),
         const SizedBox(height: 10),
         if (off) PillRow(children: [Pill(tr('Włącz', 'Turn on'), key: const ValueKey('visible-on'),
           fill: brandOrange, ink: tileInk, onPressed: starting ? null : () => setVisible(true))])
+        else if (fix != null) PillRow(children: [Pill(tr('Otwórz Ustawienia', 'Open Settings'), key: const ValueKey('network-settings'),
+          fill: brandOrange, ink: tileInk, onPressed: fix)])
         else if (!noNetwork && widget.live && animate) const LinearProgressIndicator(minHeight: 4),
       ])));
   }
@@ -536,18 +544,21 @@ extension Screens on MostHomeState {
   // Why nobody can be found, when it is this device's fault.
   String? get discoveryProblem {
     bool bad(String value) => value.startsWith('Nie udało') || value.startsWith('Port ') || value.startsWith('Błąd');
-    if (socket == null) return bad(discoveryStatus) ? discoveryStatus : null;
-    return connection == null && bad(connectionStatus) ? connectionStatus : null;
+    if (bad(discoveryStatus)) return discoveryStatus;
+    return socket != null && connection == null && bad(connectionStatus) ? connectionStatus : null;
   }
 
   Widget _discoveryNote(String? problem) {
     final look = Look.mode(light);
+    final fix = problem == null ? null : networkFix;
     return Padding(padding: const EdgeInsets.fromLTRB(10, 0, 0, 6), child: Row(children: [
       Expanded(child: Text(problem != null ? translate(problem)
           : tr('Nazwy pochodzą z sieci. Znane urządzenie potwierdza się kluczem, z nowym porównacie kod.',
               'Names come from the network. A known device proves its key; with a new one you compare a code.'),
         style: TextStyle(color: problem != null ? look.warn : look.muted, fontSize: 13, height: 1.4))),
-      IconButton(tooltip: tr('Odśwież', 'Refresh'), onPressed: socket == null ? null : () {
+      if (fix != null) IconButton(key: const ValueKey('network-settings'), tooltip: tr('Otwórz Ustawienia', 'Open Settings'),
+        onPressed: fix, icon: const Icon(Icons.settings_outlined))
+      else IconButton(tooltip: tr('Odśwież', 'Refresh'), onPressed: socket == null ? null : () {
         wakeDiscovery();
         unawaited(refreshDiscovery());
       }, icon: const Icon(Icons.refresh_rounded)),
@@ -761,7 +772,7 @@ extension Screens on MostHomeState {
     final stats = moving && !paused ? liveStats : done ? finalStats : '';
     // The header sits on the dark field until the colour reaches it.
     final reached = level > .92;
-    final open = openSaved;
+    final saved = savedAction;
     final stoppable = !done && phase != 'saving' && phase != 'confirming' && phase != 'choosing';
     return LayoutBuilder(builder: (context, box) {
       final wide = isWide(box);
@@ -852,8 +863,8 @@ extension Screens on MostHomeState {
             label: tr('Wyślij dalej', 'Send the rest'), onPressed: continueQueue)
           else if (done) ActionTile(key: const ValueKey('transfer-done'), big: true, color: brandOrange, glyph: Glyph.check,
             label: older ? tr('Zakończ', 'Finish') : tr('Gotowe', 'Done'), onPressed: finishTransfer),
-          if (done && !sending && open != null) ActionTile(key: const ValueKey('open-saved'), glyph: Glyph.folder,
-            label: tr('Pokaż w folderze', 'Show in folder'), onPressed: open),
+          if (done && !sending && saved != null) ActionTile(key: const ValueKey('open-saved'), glyph: saved.$2,
+            label: saved.$1, onPressed: saved.$3),
           if (!done && wide) ...[stop, if (add != null) add]
           else if (!done) Row(children: [
             Expanded(child: stop),

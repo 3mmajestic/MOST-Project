@@ -48,6 +48,35 @@ void main() {
     expect(closed, isTrue);
   });
 
+  // Phones: the screen, the notch and the keyboard.
+  for (final (size, notch, keyboard) in const [
+    (Size(390, 844), 47.0, 336.0), (Size(375, 667), 20.0, 260.0), (Size(360, 780), 24.0, 300.0),
+  ]) {
+    testWidgets('The keyboard does not cover the send button at ${size.width.round()}x${size.height.round()}', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      tester.view.padding = FakeViewPadding(top: notch);
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      addTearDown(tester.view.reset);
+      String? sent;
+      await tester.pumpWidget(MaterialApp(home: Material(child: OverlayWindow(child: TextComposer(
+        english: false, peerName: 'Laptop', onSend: (text) async { sent = text; return true; }, onClose: () {},
+      )))));
+      await tester.pumpAndSettle();
+      final button = find.byKey(const ValueKey('text-send'));
+      final free = size.height - keyboard;
+      expect(tester.getRect(button).bottom, lessThanOrEqualTo(free));
+      // Also when the text is long.
+      final text = List.filled(30, 'linia').join('\n');
+      await tester.enterText(find.byKey(const ValueKey('text-compose')), text);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(button).bottom, lessThanOrEqualTo(free));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(sent, text);
+    });
+  }
+
   test('A long text becomes a .txt file with the same content', () {
     final text = 'Zażółć gęślą jaźń 🔐\n' * 3000;
     final file = textAsFile(text, english: false, now: DateTime(2026, 1, 5, 9, 7));
