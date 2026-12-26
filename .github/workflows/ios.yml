@@ -65,7 +65,7 @@ jobs:
           done
           # CryptoKit and the packages need a newer iOS than Flutter's default.
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/' generated/ios/Runner.xcodeproj/project.pbxproj
-          sed "s/^# *platform :ios.*/platform :ios, '15.0'/" "$FLUTTER_ROOT/packages/flutter_tools/templates/cocoapods/Podfile-ios" > generated/ios/Podfile
+          sed "s/^# *platform :ios.*/platform :ios, '15.0'/" "$FLUTTER_ROOT/packages/flutter_tools/templates/cocoapods/Podfile-ios-swift" > generated/ios/Podfile
           grep -q "^platform :ios, '15.0'" generated/ios/Podfile
           cd generated/ios/Runner/Assets.xcassets/AppIcon.appiconset
           for f in *.png; do
