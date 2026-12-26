@@ -23,7 +23,7 @@ Flit przesyła pliki i tekst prosto między Twoimi komputerami i telefonami w si
 
 1. **Wybierz** pliki, folder, zdjęcie albo tekst.
 2. **Dotknij urządzenia.** Te z tej samej sieci pojawiają się same. Działa też kod QR i adres IP.
-3. **Porównaj kod.** Za pierwszym razem oba ekrany pokazują te same 16 znaków. Możesz zapamiętać urządzenie i później to pominąć.
+3. **Porównaj kod.** Za pierwszym razem sprawdź, czy wszystkie 16 znaków jest takich samych na obu ekranach, i rozłącz się, jeśli choć jeden się różni. Zeskanowanie kodu QR z drugiego urządzenia zastępuje to porównanie. Możesz zapamiętać urządzenie i później to pominąć.
 4. **Gotowe.** Druga osoba się zgadza, a pliki lecą prosto na jej urządzenie.
 
 <p align="center">
@@ -36,9 +36,9 @@ Flit przesyła pliki i tekst prosto między Twoimi komputerami i telefonami w si
 
 - **Pliki, foldery i tekst.** Całe kolejki plików, folder jako jeden ZIP, linki, notatki i schowek. Kolejne pliki dorzucisz w trakcie wysyłania.
 - **Kilka urządzeń za jednym razem.** Flit wyśle te same pliki do każdego z nich, po kolei.
-- **Wznawianie.** Przerwany transfer rusza od miejsca, w którym stanął, także po zamknięciu aplikacji.
+- **Wznawianie.** Po przerwaniu wyślij ten sam plik jeszcze raz, a ruszy od miejsca, w którym stanął, o ile drugie urządzenie nadal ma odebraną część.
 - **Nietknięte pliki.** Zdjęcia nie są konwertowane ani kompresowane, a przed zapisem Flit sprawdza SHA-256 całego pliku.
-- **Zaufane urządzenia.** Łączą się bez kodu. Wybranemu możesz pozwolić wysyłać bez pytania, ale o programy i skrypty Flit zapyta zawsze.
+- **Zaufane urządzenia.** Łączą się bez kodu, chyba że kilka urządzeń ma tę samą nazwę. Wybranemu możesz pozwolić wysyłać bez pytania, ale o programy i skrypty Flit zapyta zawsze.
 - **Skróty Twojego systemu.** Przeciąganie i Ctrl+V na komputerze, Udostępnij i kafelek w szybkich ustawieniach na Androidzie.
 - **Po polsku i angielsku, ciemny i jasny.**
 
@@ -49,7 +49,7 @@ Flit przesyła pliki i tekst prosto między Twoimi komputerami i telefonami w si
 ## Bezpieczeństwo w skrócie
 
 - Każde połączenie ma własne klucze: X25519, HKDF-SHA256 i AES-256-GCM.
-- 16-znakowy kod albo kod QR potwierdza, że nikt nie stoi między urządzeniami.
+- Nikt nie wejdzie niezauważony między urządzenia, jeśli porównasz wszystkie 16 znaków albo zeskanujesz kod QR z drugiego urządzenia.
 - Zapamiętane urządzenie potwierdza się podpisem Ed25519. Kluczy pilnuje system: DPAPI, Android Keystore, pęk kluczy iPhone'a albo Linuksa, jeśli jest dostępny.
 - Historia jest domyślnie wyłączona i nigdy nie przechowuje kopii plików.
 

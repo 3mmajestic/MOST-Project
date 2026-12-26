@@ -23,7 +23,7 @@ Flit sends files and text straight between your computers and phones over the lo
 
 1. **Choose** files, a folder, a photo or a text.
 2. **Tap a device.** The ones on the same network appear by themselves. A QR code or an IP address works too.
-3. **Compare the code.** The first time, both screens show the same 16 characters. You can remember the device and skip this later.
+3. **Compare the code.** The first time, check that all 16 characters are the same on both screens, and disconnect if even one differs. Scanning the QR code from the other device replaces this check. You can remember the device and skip it later.
 4. **Done.** The other person accepts, and the files go straight to their device.
 
 <p align="center">
@@ -36,9 +36,9 @@ Flit sends files and text straight between your computers and phones over the lo
 
 - **Files, folders and text.** Whole queues of files, folders as one ZIP, links, notes and the clipboard. You can add more while others are on their way.
 - **Several devices in one go.** Flit sends the same files to each of them, one after another.
-- **Resuming.** An interrupted transfer continues where it stopped, also after the app was closed.
+- **Resuming.** Send the same file again after an interruption and it continues where it stopped, as long as the other device still keeps the received part.
 - **Untouched files.** Photos are not converted or compressed, and SHA-256 of the whole file is checked before it is saved.
-- **Trusted devices.** They connect without the code. You can let a chosen one send files without asking; Flit still asks about programs and scripts.
+- **Trusted devices.** They connect without the code, unless several devices share the same name. You can let a chosen one send files without asking; Flit still asks about programs and scripts.
 - **Your system's shortcuts.** Drag and drop and Ctrl+V on a computer, Share and a quick settings tile on Android.
 - **Polish and English, dark and light.**
 
@@ -49,7 +49,7 @@ Flit sends files and text straight between your computers and phones over the lo
 ## Security in short
 
 - Each connection has its own keys: X25519, HKDF-SHA256 and AES-256-GCM.
-- The 16-character code or the QR code shows that nobody stands between the two devices.
+- Nobody can stand between the two devices unnoticed, as long as you compare all 16 characters or scan the QR code from the other device.
 - A remembered device proves itself with an Ed25519 signature. The keys are protected by the system: DPAPI, Android Keystore, the iPhone Keychain or the Linux keyring when there is one.
 - The history is off by default and never keeps copies of files.
 
