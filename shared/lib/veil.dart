@@ -23,7 +23,8 @@ class Veil extends StatelessWidget {
 }
 
 // A window over Flit: the veil, then [child] centred, scrolling when it is
-// taller than the space, fading and scaling in.
+// taller than the space, fading and scaling in. It stays above the keyboard
+// of a phone; when it does not fit there, its end with the buttons shows first.
 class OverlayWindow extends StatelessWidget {
   const OverlayWindow({super.key, required this.child, this.onDismiss, this.maxWidth = 620});
   final Widget child;
@@ -33,7 +34,9 @@ class OverlayWindow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
     Positioned.fill(child: Veil(onDismiss: onDismiss)),
-    SafeArea(child: Center(child: SingleChildScrollView(
+    Padding(padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(child: Center(child: SingleChildScrollView(
+      reverse: MediaQuery.viewInsetsOf(context).bottom > 0,
       padding: const EdgeInsets.all(14),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
@@ -45,6 +48,6 @@ class OverlayWindow extends StatelessWidget {
           child: child,
         ),
       ),
-    ))),
+    )))),
   ]);
 }

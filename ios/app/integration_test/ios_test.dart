@@ -1,12 +1,13 @@
 // Runs in the iPhone simulator on CI: the native side (AppDelegate.swift) and
 // the shared cryptography on iOS, and a real transfer over the loopback.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:most/main.dart';
@@ -124,5 +125,15 @@ void main() {
     b.disconnectConnection();
     await server.close();
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // Last, because the window stays open.
+  test('The photo window opens and Flit waits for the choice', () async {
+    var answered = false;
+    Future<Object?> pick() => androidChannel.invokeMethod<Object?>('pickFiles', {'photos': true});
+    unawaited(pick().then((_) => answered = true, onError: (Object _) => answered = true));
+    await Future<void>.delayed(const Duration(seconds: 5));
+    expect(answered, isFalse);
+    await expectLater(pick(), throwsA(isA<PlatformException>()));
   });
 }

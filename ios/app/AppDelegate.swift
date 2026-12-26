@@ -20,6 +20,7 @@ import UniformTypeIdentifiers
   // The answer that an open picker owes, and whether its files are being copied.
   private var picked: FlutterResult?
   private var copying = false
+  private var pickNumber = 0
   // Files from "Open in Flit" that the app has not taken yet.
   private var opened: [[String: Any]] = []
   private var probe: NWConnection?
@@ -65,7 +66,7 @@ import UniformTypeIdentifiers
       result(opened)
       opened = []
     case "shareFiles":
-      result(share(args["paths"] as? [String] ?? []))
+      share(args["paths"] as? [String] ?? [], result)
     case "localNetworkDenied":
       askLocalNetwork(args["host"] as? String ?? "", result)
     case "openSettings":
@@ -178,6 +179,20 @@ import UniformTypeIdentifiers
     return top
   }
 
+  // Opens a system window over [top] and says whether it is there. iOS refuses
+  // silently while another window is still closing. Only the completion is
+  // sure: right after present() a window that opens may look like a refused one.
+  private func show(_ next: UIViewController, over top: UIViewController, _ answer: @escaping (Bool) -> Void) {
+    var waiting = true
+    let once: (Bool) -> Void = { shown in
+      guard waiting else { return }
+      waiting = false
+      answer(shown)
+    }
+    top.present(next, animated: true) { once(true) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { once(next.viewIfLoaded?.window != nil) }
+  }
+
   // The system pickers need no permission: Flit gets only what was chosen.
   private func pick(photos: Bool, _ result: @escaping FlutterResult) {
     guard picked == nil, let top = topController else {
@@ -202,22 +217,38 @@ import UniformTypeIdentifiers
     }
     picked = result
     copying = false
+    pickNumber += 1
+    let number = pickNumber
     picker.presentationController?.delegate = self
-    top.present(picker, animated: true)
-    // iOS refuses while another window is still closing.
-    if picker.presentingViewController == nil { finishPick(nil) }
+    show(picker, over: top) { [weak self] shown in
+      if !shown { self?.giveUp(number) }
+    }
+  }
+
+  // That picker closed without a choice, or never opened.
+  private func giveUp(_ number: Int) {
+    if number == pickNumber && !copying { finishPick(nil) }
   }
 
   private func finishPick(_ rows: [[String: Any]]?) {
     let answer = picked
     picked = nil
     copying = false
-    answer?(rows)
+    if let answer = answer {
+      answer(rows)
+    } else if let rows = rows, !rows.isEmpty {
+      // Chosen after the app was told that nothing was: the files wait on the
+      // start screen, like those from "Open in Flit".
+      opened += rows
+      channel?.invokeMethod("shared", arguments: nil)
+    }
   }
 
-  // Closed with a swipe; the pickers do not always say so.
+  // Closed with a swipe; the pickers do not always say so. A choice that is
+  // reported a moment later still counts.
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-    if !copying { finishPick(nil) }
+    let number = pickNumber
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.giveUp(number) }
   }
 
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finishPick(nil) }
@@ -342,18 +373,17 @@ import UniformTypeIdentifiers
 
   // Received files go to Photos, AirDrop or other apps through the system
   // menu. Only files from the Flit folder.
-  private func share(_ paths: [String]) -> Bool {
+  private func share(_ paths: [String], _ result: @escaping FlutterResult) {
     let root = Self.documents.resolvingSymlinksInPath().path + "/"
     let urls = paths.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
       .filter { $0.path.hasPrefix(root) && FileManager.default.isReadableFile(atPath: $0.path) }
-    guard !urls.isEmpty, let top = topController else { return false }
+    guard !urls.isEmpty, let top = topController else { return result(false) }
     let menu = UIActivityViewController(activityItems: urls, applicationActivities: nil)
     // An iPad shows it as a bubble, which needs a place to point at.
     menu.popoverPresentationController?.sourceView = top.view
     menu.popoverPresentationController?.sourceRect = CGRect(
       x: top.view.bounds.midX, y: top.view.bounds.maxY, width: 0, height: 0)
-    top.present(menu, animated: true)
-    return menu.presentingViewController != nil
+    show(menu, over: top) { result($0) }
   }
 
   // iOS does not tell apps whether they may use the local network. A
