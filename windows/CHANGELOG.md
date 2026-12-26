@@ -1,5 +1,10 @@
 # Historia zmian MOST
 
+## 0.4.0-beta · v53 · 26.12.2026
+
+- Wspólny numer wersji beta dla Windows, Androida i Linuksa. Każda platforma zachowuje własną numerację kompilacji.
+- W aplikacji zmieniliśmy opisy wersji. Ostrzeżenie o ryzyku pozostaje.
+
 ## 0.1.37-dev · v52 · 25.12.2026
 
 - Wysyłanie do kilku urządzeń (`several.dart`): zaznaczone urządzenia dostają te same pliki i tekst po kolei, każde w zwykłym połączeniu, z własnym sprawdzeniem klucza albo kodu i według własnych ustawień odbioru. Odbiorcy nie potrzebują nowej wersji. „Ponów nieudane” wysyła tylko to, czego dane urządzenie nie potwierdziło. Pasek zadań pokazuje postęp całej kolejki, a na końcu jest jedno powiadomienie.

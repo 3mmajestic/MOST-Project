@@ -1053,8 +1053,8 @@ extension _Updates on MostHomeState {
       return tr('Aktualizacje będą dostępne w kolejnej wersji.', 'Updates will be available in a later version.');
     }
     return switch (u.phase) {
-      UpdatePhase.idle => tr('Wersje testowe z GitHuba (MOST-Project), podpisane kluczem Flit.',
-        'Test builds from GitHub (MOST-Project), signed with the Flit key.'),
+      UpdatePhase.idle => tr('Wersje beta z GitHuba (MOST-Project), podpisane kluczem Flit.',
+        'Beta versions from GitHub (MOST-Project), signed with the Flit key.'),
       UpdatePhase.checking => tr('Sprawdzanie…', 'Checking…'),
       UpdatePhase.current => tr('Masz najnowszą wersję.', 'You have the latest version.'),
       UpdatePhase.available => u.problem == 'cancelled'
