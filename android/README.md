@@ -4,9 +4,9 @@
 
 Flit Android is the Android edition of Flit: direct, encrypted file sharing with Windows over a local network, without accounts or cloud storage.
 
-> **Development build.** Flit is still being tested and has not had an independent security audit. Every new version starts with a risk warning. Do not send confidential data or the only copy of a file.
+> **Beta version.** Flit is still being tested and has not had an independent security audit. Every new version starts with a risk warning. Do not send confidential data or the only copy of a file.
 
-**Current version: 0.3.40-dev** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Version history before 0.3.19](CHANGELOG.md) · [Polski](README.pl.md)
+**Current version: 0.4.0-beta** · [Download](https://3mmajestic.github.io/MOST-Website/download/) · [Devlog](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Version history before 0.3.19](CHANGELOG.md) · [Polski](README.pl.md)
 
 ## What works today
 
@@ -28,7 +28,7 @@ Flit Android is the Android edition of Flit: direct, encrypted file sharing with
 - Background connection with a foreground service and generic lock-screen notifications.
 - Settings → Security: active protections, a cryptography self-test and a memory-only security log.
 - Optional local history (file and device names, sizes, dates; never file contents) and transfer diagnostics.
-- Self-updates from signed test builds (Settings → Updates).
+- Self-updates from signed beta versions (Settings → Updates).
 
 The version history of each build is in the app under **Settings → About → Changelog**.
 
@@ -88,7 +88,7 @@ Before publishing, confirm the permanent application ID (`pl.majestic.most`), cr
 ## Manual verification
 
 1. Confirm that GitHub Actions analysis and tests pass.
-2. Install the APK on a physical Android device and accept the development build warning.
+2. Install the APK on a physical Android device and accept the beta warning.
 3. Verify Android ↔ Windows discovery in both directions.
 4. Transfer files in both directions and compare their SHA-256 hashes.
 5. Test cancelling, declining, disconnects, resuming, background/foreground transitions and different Wi-Fi routers.

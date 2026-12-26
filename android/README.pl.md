@@ -4,9 +4,9 @@
 
 Flit Android to wersja Flit na Androida: bezpośrednie, szyfrowane przesyłanie plików z Windows w sieci lokalnej, bez kont i chmury.
 
-> **Wersja rozwojowa.** Flit jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Każda nowa wersja zaczyna od ostrzeżenia o ryzyku. Nie przesyłaj poufnych danych ani jedynych kopii plików.
+> **Wersja beta.** Flit jest wciąż testowany i nie przeszedł niezależnego audytu bezpieczeństwa. Każda nowa wersja zaczyna od ostrzeżenia o ryzyku. Nie przesyłaj poufnych danych ani jedynych kopii plików.
 
-**Aktualna wersja: 0.3.40-dev** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Historia wersji przed 0.3.19](CHANGELOG.md) · [English](README.md)
+**Aktualna wersja: 0.4.0-beta** · [Pobierz](https://3mmajestic.github.io/MOST-Website/download/) · [Dziennik rozwoju](https://3mmajestic.github.io/MOST-Website/devlog/android/) · [Historia wersji przed 0.3.19](CHANGELOG.md) · [English](README.md)
 
 ## Co już działa
 
@@ -28,13 +28,13 @@ Flit Android to wersja Flit na Androida: bezpośrednie, szyfrowane przesyłanie 
 - Połączenie w tle (usługa pierwszoplanowa) i ogólne powiadomienia na ekranie blokady.
 - Ustawienia → Bezpieczeństwo: aktywne zabezpieczenia, test kryptografii i dziennik bezpieczeństwa tylko w pamięci.
 - Opcjonalna historia lokalna (nazwy plików i urządzeń, rozmiary, daty; nigdy treść plików) i diagnostyka transferu.
-- Aktualizacje z podpisanych wersji testowych (Ustawienia → Aktualizacje).
+- Aktualizacje z podpisanych wersji beta (Ustawienia → Aktualizacje).
 
 Historia zmian każdej wersji jest w aplikacji: **Ustawienia → O aplikacji → Dziennik zmian**.
 
 ## Budowanie i testowanie
 
-GitHub Actions uruchamia analizę i testy Flutter, buduje APK w trybie release podpisany stałym kluczem Flit z sekretów repozytorium i publikuje go jako wersję testową w [Releases](https://github.com/3mmajestic/MOST-Project/releases). Bez tych sekretów APK jest podpisany kluczem debug i służy tylko do testów lokalnych.
+GitHub Actions uruchamia analizę i testy Flutter, buduje APK w trybie release podpisany stałym kluczem Flit z sekretów repozytorium i publikuje go jako wersję beta w [Releases](https://github.com/3mmajestic/MOST-Project/releases). Bez tych sekretów APK jest podpisany kluczem debug i służy tylko do testów lokalnych.
 
 Uruchom workflow w **Actions → Flit Android · CI and release build → Run workflow** i pobierz artefakt `MOST-Android-build`.
 
@@ -88,7 +88,7 @@ Przed publikacją należy potwierdzić docelowy identyfikator aplikacji (`pl.maj
 ## Ręczna lista testów
 
 1. Sprawdź, czy analiza i testy w GitHub Actions przechodzą.
-2. Zainstaluj APK na fizycznym urządzeniu i zaakceptuj ostrzeżenie o wersji rozwojowej.
+2. Zainstaluj APK na fizycznym urządzeniu i zaakceptuj ostrzeżenie o wersji beta.
 3. Sprawdź wykrywanie Android ↔ Windows w obu kierunkach.
 4. Prześlij pliki w obie strony i porównaj sumy SHA-256.
 5. Sprawdź anulowanie, odrzucenie, rozłączenie, wznawianie, przejścia tło/pierwszy plan i różne routery Wi-Fi.

@@ -14,6 +14,14 @@ class ChangeEntry {
 }
 
 const changelog = <ChangeEntry>[
+  ChangeEntry('0.4.0-beta', '26.12.2026', [
+    ('Flit przechodzi z wersji „dev” do bety. To nadal wersja do testów, bez niezależnego audytu bezpieczeństwa.',
+      'Flit moves from “dev” versions to a beta. It is still a version for testing, without an independent security audit.'),
+    ('Windows, Android i Linux mają teraz ten sam numer wersji.',
+      'Windows, Android and Linux now have the same version number.'),
+    ('Szyfrowanie i sposób przesyłania się nie zmieniły, więc Flit łączy się też z ostatnimi wersjami „dev”.',
+      'The encryption and the way files are sent have not changed, so Flit also connects to the latest “dev” versions.'),
+  ]),
   ChangeEntry('0.3.40-dev', '25.12.2026', [
     ('Wysyłanie do kilku urządzeń: zaznacz kółko na każdym z nich, a te same pliki i tekst pójdą do nich po kolei. Flit za każdym razem sprawdza klucz albo prosi o porównanie kodu. „Ponów nieudane” wysyła jeszcze raz tylko tam, gdzie nie ma potwierdzenia, że wszystko doszło. Odbiorcy nie muszą mieć nowej wersji.',
       'Sending to several devices: select the circle on each of them, and the same files and text go to them one after another. Flit checks the key or asks you to compare the code every time. “Try the rest again” sends only where there is no confirmation that everything arrived. The recipients do not need the new version.'),

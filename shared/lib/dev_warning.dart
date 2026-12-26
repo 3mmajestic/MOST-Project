@@ -1,7 +1,7 @@
 part of 'main.dart';
 
 // Shown when Flit starts, before anything else, until the user accepts the
-// risk of a development build. It returns after every update. Declining
+// risk of a beta version. It returns after every update. Declining
 // closes the app. The same widget is used on Windows and Android.
 const riskRed = Color(0xffc4313a);
 
@@ -45,7 +45,7 @@ class _RiskNoticeState extends State<RiskNotice> {
               crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const Align(alignment: Alignment.centerLeft, child: Icon(Icons.warning_amber_rounded, size: 40, color: Colors.white)),
                 const SizedBox(height: 14),
-                Text(t('Wersja rozwojowa', 'Development build'), style: displayStyle(narrow ? 30 : 36, weight: FontWeight.w800)),
+                Text(t('Wersja beta', 'Beta version'), style: displayStyle(narrow ? 30 : 36, weight: FontWeight.w800)),
                 const SizedBox(height: 4),
                 Text('Flit ${widget.version}, ${t('do testów', 'for testing')}', style: const TextStyle(fontWeight: FontWeight.w500)),
               ])),
