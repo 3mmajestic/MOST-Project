@@ -80,8 +80,10 @@ void main() {
   testWidgets('A file goes from one MOST to another and lands in the MOST folder', (tester) async {
     SharedPreferences.setMockInitialValues({'onboarded': true, 'newsSeen': appVersion});
     final left = GlobalKey<MostHomeState>(), right = GlobalKey<MostHomeState>();
-    await tester.pumpWidget(MaterialApp(home: Row(children: [
-      Expanded(child: MostHome(key: left)), Expanded(child: MostHome(key: right)),
+    // One on top of the other, so that each has the whole screen: half of an
+    // iPhone's width is narrower than any phone.
+    await tester.pumpWidget(MaterialApp(home: Stack(fit: StackFit.expand, children: [
+      MostHome(key: left), MostHome(key: right),
     ])));
     final a = left.currentState!, b = right.currentState!;
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
